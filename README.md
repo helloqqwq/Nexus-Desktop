@@ -11,7 +11,7 @@ Windows 10 / 11 · 安装即用 · 数据本地加密 · MIT 开源
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D4)](https://github.com/helloqqwq/Nexus-Desktop/releases)
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB)](https://www.python.org/)
 
-[下载安装包](https://github.com/helloqqwq/Nexus-Desktop/releases/latest) · [官网](https://37jn10d54xg2snsh7sl.traesite.cn) · [更新日志](CHANGELOG.md) · [开发文档](docs/) · [接口文档](docs/06-接口文档.md)
+[下载安装包](https://github.com/helloqqwq/Nexus-Desktop/releases/latest) · [官网](https://37jmt4lc56smldk1fs2.traesite.cn) · [更新日志](CHANGELOG.md) · [开发文档](docs/) · [接口文档](docs/06-接口文档.md)
 
 </div>
 
@@ -196,7 +196,7 @@ docs\                  开发规划、设计、进度、日志、接口文档
 
 Windows 10 / 11 · Installer included · Local encryption · MIT licensed
 
-[Download](https://github.com/helloqqwq/Nexus-Desktop/releases/latest) · [Website](https://37jn10d54xg2snsh7sl.traesite.cn) · [Changelog](CHANGELOG.md) · [Docs](docs/)
+[Download](https://github.com/helloqqwq/Nexus-Desktop/releases/latest) · [Website](https://37jmt4lc56smldk1fs2.traesite.cn) · [Changelog](CHANGELOG.md) · [Docs](docs/)
 
 </div>
 
