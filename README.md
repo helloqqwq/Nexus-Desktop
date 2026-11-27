@@ -218,7 +218,7 @@ Windows 10 / 11 · Installer included · Local encryption · MIT licensed
 
 ### Demo
 
-![Nexus demo](docs/screenshots/nexus-demo.gif)
+![Nexus demo](docs/screenshots/nexus-demo-en.gif)
 
 A 20-second recording: ask it to fix the connection — Nexus diagnoses the DNS failure, applies the fix after one confirmation, re-checks the result, and writes a repair report to the side panel.
 
