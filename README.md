@@ -348,7 +348,7 @@ docs\                  planning, design, progress, changelog, API docs
 ### Contributing
 
 - Open an issue with the version, reproduction steps, and relevant logs; remove API keys and personal data first.
-- To add a reusable skill or system prompt, create it in the app or check the [API docs](docs/06-接口文档.md).
+- To add a reusable skill or system prompt, create it in the app or check the [API reference](docs/06-api-reference.md).
 - Run `python app\main.py --selftest` before submitting changes; all checks must pass.
 - If Nexus solves a problem for you, a star helps others find it.
 
