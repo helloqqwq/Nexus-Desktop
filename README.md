@@ -1,35 +1,63 @@
-# Nexus 桌面助手 / Nexus Desktop Assistant
+<div align="center">
 
-本地优先的 Windows 桌面 AI 助手。它可以聊天、诊断电脑、生成文档与单文件网页、截图提问，也能通过 Windows UI 自动化替你操作软件界面。
+# Nexus
 
-A local-first AI assistant for Windows. It chats, diagnoses your PC, writes documents and single-file web pages, answers questions about screenshots, and can operate application UIs through Windows UI Automation.
+**一个真正能操作 Windows 的本地 AI 助手：读写文件、执行命令、点击界面，全部在你的电脑上完成。**
 
-[简体中文](#简体中文) · [English](#english)
+Windows 10 / 11 · 安装即用 · 数据本地加密 · MIT 开源
+
+[![Release](https://img.shields.io/github/v/release/helloqqwq/Nexus-Desktop?label=release&color=4176e6)](https://github.com/helloqqwq/Nexus-Desktop/releases)
+[![License](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D4)](https://github.com/helloqqwq/Nexus-Desktop/releases)
+[![Python](https://img.shields.io/badge/Python-3.11-3776AB)](https://www.python.org/)
+
+[下载安装包](https://github.com/helloqqwq/Nexus-Desktop/releases/latest) · [官网](https://37jn10d54xg2snsh7sl.traesite.cn) · [更新日志](CHANGELOG.md) · [开发文档](docs/) · [接口文档](docs/06-接口文档.md)
+
+</div>
 
 ---
 
-## 简体中文
+## 30 秒了解
 
-### 获取与安装
+- **数据留在本机。** 对话、设置、API Key 全部加密存放，密钥由 Windows DPAPI 绑定当前账户；没有云端账号，没有遥测。
+- **真的能操作电脑。** 通过 Windows UI Automation 读取界面树、定位控件并点击输入，不是靠截图猜坐标，也不会盲点。
+- **能力可以长出来。** 技能、系统提示词、长期记忆与定时任务都可复用；模型在对话中自己决定何时调用，不需要你写工作流。
 
-官方发行版**只提供安装包** `Nexus-Setup-<版本>.exe`：双击运行，安装向导可自选安装位置，默认 `%LOCALAPPDATA%\Programs\Nexus`，无需管理员权限。
+它面向的是「想让 AI 直接把这台电脑上的事做完」的人：排查网络、整理文件、生成文档、做单文件网页、重复的软件操作。
 
-源码以 MIT 协议开放，可以自行运行、修改和构建。构建脚本也会在本地生成绿色包，但绿色包仅供本地测试，不作为官方发行物提供。
+## 它和常见的 AI 客户端有什么不同
 
-程序采用分体式结构：`Nexus.exe` 只是启动入口，依赖库在 `_internal\`，业务字节码在 `lib\app\`。请勿单独移动 `Nexus.exe`，否则无法启动。`lib\app\` 中只有编译后的 `.pyc`，不含 `.py` 源码。
+| | 常见聊天客户端 | 浏览器类 Agent | Nexus |
+| --- | --- | --- | --- |
+| 数据位置 | 云端同步为主 | 云端 | 本机加密，密钥不出本机 |
+| 操作范围 | 只能对话 | 只能操作网页 | 本机文件、命令、桌面软件界面 |
+| 权限控制 | 通常只有开关 | 通常全权 | 安全 / 监管 / 全部下放三级，逐条确认 |
+| 扩展方式 | 固定功能 | 固定流程 | 技能、系统提示词与长期记忆 |
+| 依赖 | 需要账号 | 需要账号 | 只需一个你自己的模型 API Key |
 
-### 首次使用
+## 界面演示
 
-1. 首次启动会打开独立的引导窗口：Nexus 轨道标志会带你依次完成称呼与界面语言、头像上传或默认头像、模型连接、外观与开机启动，最后给助手起名并确认它该怎么称呼你。
-2. 完成引导后会打开主界面；也可以按 `Ctrl+Alt+Space` 随时唤起。已有 API Key 的老用户会直接进入主界面，不会重复走引导。
-3. API Key 用 Windows DPAPI 加密保存，不写日志；没有真实账号系统，昵称、头像和助手名称只保存在本机。助手名称与你指定的称呼会写入系统提示词。
-4. 试试这些说法：
-   - “我电脑上不了网，帮我看看”
-   - “帮我写一份本周网络维护周报”
-   - “做一个单文件网页，展示我的读书清单”
-   - “打开记事本，帮我输入今天的待办”
+![Nexus 界面演示](docs/screenshots/nexus-demo.gif)
 
-### 主要功能
+20 秒实录：只说一句「帮我修好」，Nexus 自己诊断出 DNS 故障、确认后改好设置、复检生效，并把修复报告留在右侧。
+
+## 开始使用
+
+1. 从 [Releases](https://github.com/helloqqwq/Nexus-Desktop/releases/latest) 下载 `Nexus-Setup-<版本>.exe`，双击安装，无需管理员权限。
+2. 首次启动会打开引导窗口：称呼与语言、头像、模型连接、外观与开机启动，最后给助手起名。
+3. 之后按 `Ctrl+Alt+Space` 随时唤起主界面；`Ctrl+Alt+V` 开始或结束本地语音输入。
+
+试试这些说法：
+
+- “我电脑上不了网，帮我修好”
+- “帮我写一份本周网络维护周报”
+- “做一个单文件网页，展示我的读书清单”
+- “打开记事本，帮我输入今天的待办”
+
+## 能力一览
+
+<details>
+<summary>展开完整功能表</summary>
 
 | 能力 | 说明 |
 | --- | --- |
@@ -37,24 +65,26 @@ A local-first AI assistant for Windows. It chats, diagnoses your PC, writes docu
 | 中英文 | 设置里切换简体中文 / English / 跟随系统，主界面、设置、历史、快捷浮窗、托盘和引导页同步 |
 | 本地账号 | 昵称、头像上传或默认头像、助手名称，只保存在本机 |
 | 设置中心 | 账号与语言、模型与 API、上下文、运行时、快捷键、通知与外观、文件与数据、性能、关于与更新九组 |
-| 上下文压缩 | 128K / 1M 两档；对话状态栏实时显示 token 与圆环占用占比，点击圆环即可压缩；达到 50% 自动把整个会话统一总结为摘要，也可关闭自动压缩 |
+| 上下文压缩 | 128K / 1M 两档；状态栏实时显示 token 与圆环占用，点击圆环即可压缩；达到 50% 自动把整个会话统一总结为摘要，也可关闭 |
 | 输出上限 | 64K / 128K 两档，按所选上限发送请求 |
-| 性能监控 | 设置 > 性能实时显示后端、整个应用（含 WebView2）和系统的 CPU / 内存；记录上次对话平均 CPU 与用时 |
+| 性能监控 | 实时显示后端、整个应用（含 WebView2）与系统的 CPU / 内存，记录上次对话平均 CPU 与用时 |
 | API 报错详情 | 保留友好提示，可展开查看 HTTP 状态码与服务端原始错误 |
 | 电脑诊断 | 系统信息、进程、服务、网络 ping / DNS / IP / 代理 / 端口 |
 | 网络修复 | 清 DNS、重新获取 IP、释放 IP、重置 Winsock（每次确认） |
-| 文件与文档 | 读写、编辑、搜索、批量查找，生成 Markdown / CSV / 文本 |
+| 文件与文档 | 读写、编辑、搜索、批量查找，生成 Markdown / CSV / 文本，预览与编辑 Word / Excel / PPT / PDF |
 | 单文件网页 | CSS / JS / 图片全部内联，双击即可打开，不依赖外网 |
 | 截图提问 | 全屏截图、自绘区域截图，随消息发给模型分析 |
 | 语音输入 | 本地 SenseVoice 模型，`Ctrl+Alt+V` 开始/结束，不经过系统语音 |
-| 电脑操作 | 枚举窗口、读取界面、查找控件、点击与输入（每次确认） |
+| 电脑操作 | 枚举窗口、读取界面树、查找控件、点击与输入；执行时屏幕边缘光晕提示，`Esc` 随时接管 |
 | 联网搜索 | DeepSeek Search / Fetch，读取网页正文 |
 | 定时任务 | 延时或定时执行一次性提示词任务，可在设置里查看与取消 |
-| 技能与提示词 | 用 `/` 调用可复用技能（SKILL.md / JSON）；可创建多条 Markdown 系统提示词，左侧编辑、右侧实时预览；模型会记住你的偏好，记忆可查看、编辑、删除 |
-| 运行时权限 | 安全（只读）/ 监管（执行命令、运行程序需确认，写文件免确认）/ 全部下放（自主执行任何命令，责任自负） |
-| 自动更新 | 优先读取自建更新服务的 `update.json`，也可配置 GitHub `owner/repo` 检查 Releases；可立即更新或暂不更新，下载后先校验 SHA-256 |
+| 技能与提示词 | 用 `/` 调用可复用技能；可创建多条 Markdown 系统提示词并实时预览；模型记住稳定偏好，记忆可查看、编辑、删除 |
+| 运行时权限 | 安全（只读）/ 监管（执行命令、运行程序需确认，写文件免确认）/ 全部下放（自主执行，责任自负） |
+| 自动更新 | 优先读取自建更新服务的 `update.json`，也可配置 GitHub `owner/repo` 检查 Releases；下载后先校验 SHA-256 |
 
-### 数据与隐私
+</details>
+
+## 数据与隐私
 
 默认数据目录：`%APPDATA%\Nexus`。绿色包在程序目录下使用 `data\`。
 
@@ -69,18 +99,21 @@ A local-first AI assistant for Windows. It chats, diagnoses your PC, writes docu
 | `webview\` | WebView2 缓存 |
 
 - 旧版本的明文 `config.json` 和明文历史会在首次启动时自动迁移为加密格式。
-- 主密钥由 Windows DPAPI 保护，**绑定当前 Windows 账户和电脑**。把数据目录复制到别的电脑或换成别的 Windows 账户时，旧数据无法解密：程序会把 `config.dat`、`nexus.db` 等备份到 `backup-<时间>` 目录，然后以全新状态启动。
+- 主密钥由 Windows DPAPI 保护，绑定当前 Windows 账户和电脑。把数据目录复制到别的电脑或换成别的 Windows 账户时，旧数据无法解密：程序会把 `config.dat`、`nexus.db` 等备份到 `backup-<时间>` 目录，然后以全新状态启动。
 - 加密用于防止数据文件被直接拷走或读取；它不能防御已经以你的账户运行的恶意软件。
 - 对话内容只在本机保存；调用模型时，消息会发送给你配置的模型服务（默认 DeepSeek）。
 
-### 安装、升级与卸载
+## 安装、升级与卸载
 
-- 安装包会自动创建开始菜单快捷方式，安装向导可勾选桌面快捷方式。
-- 升级时直接运行新安装包覆盖安装即可；设置与历史会保留。
-- 在「设置 → 关于与更新」填写更新服务地址或 GitHub `owner/repo` 后，Nexus 会自动检查新版本；发现新版本可立即更新或暂不更新。更新包下载后先校验 SHA-256 再执行安装。
-- 在「设置 → 应用和功能」或安装目录的 `uninstall.exe` 卸载。卸载时会询问是否删除 `%APPDATA%\Nexus` 中的数据；选择“否”可保留数据供以后重装使用。
+官方发行版只提供安装包 `Nexus-Setup-<版本>.exe`：安装向导可自选安装位置，默认 `%LOCALAPPDATA%\Programs\Nexus`，无需管理员权限。
 
-### 常见问题
+- 升级时直接运行新安装包覆盖安装，设置与历史会保留。
+- 在「设置 → 关于与更新」填写更新服务地址或 GitHub `owner/repo` 后，Nexus 会自动检查新版本，下载后先校验 SHA-256 再安装。
+- 卸载从「设置 → 应用和功能」或安装目录的 `uninstall.exe` 执行；卸载时会询问是否删除 `%APPDATA%\Nexus` 中的数据，选择“否”可保留数据。
+
+程序采用分体式结构：`Nexus.exe` 只是启动入口，依赖库在 `_internal\`，业务字节码在 `lib\app\`。请勿单独移动 `Nexus.exe`。`lib\app\` 中只有编译后的 `.pyc`，不含 `.py` 源码。
+
+## 常见问题
 
 **双击后没有窗口？**  
 程序默认显示悬浮球。查看屏幕右下角；若被其他窗口挡住，按 `Ctrl+Alt+Space` 打开主界面。
@@ -89,7 +122,7 @@ A local-first AI assistant for Windows. It chats, diagnoses your PC, writes docu
 Windows 10/11 通常自带 WebView2。若精简系统缺失，请安装 Microsoft Edge WebView2 Runtime。
 
 **SmartScreen 提示未知发布者？**  
-当前安装包没有代码签名证书，选择“更多信息 → 仍要运行”。正式分发建议购买代码签名证书。
+当前安装包没有代码签名证书，选择“更多信息 → 仍要运行”。
 
 **悬浮球不见了？**  
 右键悬浮球选择“打开主界面”，或在托盘图标菜单里重新显示。
@@ -97,7 +130,7 @@ Windows 10/11 通常自带 WebView2。若精简系统缺失，请安装 Microsof
 **可以只复制 Nexus.exe 吗？**  
 不可以。`_internal\` 和 `lib\app\` 都是运行必需目录。
 
-### 从源码运行
+## 从源码运行
 
 环境：Windows 10/11、Python 3.11、Microsoft Edge WebView2 Runtime。
 
@@ -113,7 +146,7 @@ python app\main.py
 python app\main.py --selftest
 ```
 
-### 构建安装包
+## 构建安装包
 
 需要额外安装 `pyinstaller`、`markdown` 与 NSIS（`makensis`）。
 
@@ -124,7 +157,7 @@ python build\build_release.py
 
 产物写入 `release\`：`Nexus-Setup-<版本>.exe`、`Nexus-Portable-<版本>.zip`、`SHA256SUMS.txt`。绿色包只用于本地测试，不作为官方发行物；构建脚本不会把 `data\` 打进压缩包。
 
-### 项目结构
+## 项目结构
 
 ```text
 app\main.py            启动器与 --selftest
@@ -136,7 +169,18 @@ site\                  官网（静态站，可在浏览器里直接试用）
 docs\                  开发规划、设计、进度、日志、接口文档
 ```
 
-### 许可证
+## 路线图
+
+- **下一步**：浏览器页面级操作、命令白名单与审计复核、快捷键自定义、代码签名。
+
+## 参与
+
+- 遇到问题请提 issue，附上版本号、复现步骤和相关日志；日志与截图请先移除 API Key 与个人信息。
+- 想添加可复用的技能或系统提示词，可以在应用内创建，也可以参考 [接口文档](docs/06-接口文档.md)。
+- 提交代码前请先跑一遍 `python app\main.py --selftest`，保持全部通过。
+- 如果 Nexus 解决了你的问题，点一个 Star 能让更多人找到它。
+
+## 许可证
 
 源代码以 [MIT 许可证](LICENSE) 发布，Copyright (c) 2026 donghai。
 
@@ -146,49 +190,73 @@ docs\                  开发规划、设计、进度、日志、接口文档
 
 ## English
 
-### Get and install
+<div align="center">
 
-Official releases ship **the installer only**, `Nexus-Setup-<version>.exe`: run it, pick an install location if you like (default `%LOCALAPPDATA%\Programs\Nexus`), no administrator rights required.
+**A local-first AI assistant that actually operates Windows: reads and writes files, runs commands, clicks real UI — all on your machine.**
 
-The source is open under MIT, so you can run, modify, and build it yourself. The build script can also produce a portable folder locally, but the portable package is not an official release.
+Windows 10 / 11 · Installer included · Local encryption · MIT licensed
 
-The app uses a split layout: `Nexus.exe` is only the entry point, dependencies live in `_internal\`, and application bytecode lives in `lib\app\`. Do not move `Nexus.exe` by itself. `lib\app\` contains compiled `.pyc` files only, with no `.py` sources.
+[Download](https://github.com/helloqqwq/Nexus-Desktop/releases/latest) · [Website](https://37jn10d54xg2snsh7sl.traesite.cn) · [Changelog](CHANGELOG.md) · [Docs](docs/)
 
-### First run
+</div>
 
-1. On first launch Nexus opens a separate onboarding window: the Nexus orb guides you through your name and interface language, an uploaded or default avatar, model setup, appearance and launch-at-login, then naming the assistant and confirming how it should address you. Existing users with an API key go straight to the main window and skip onboarding.
-2. After onboarding, the main window opens. Press `Ctrl+Alt+Space` anytime to open it again. Your name, avatar, and assistant name stay on this PC; there is no cloud account. The assistant name and your preferred form of address are written into the system prompt.
-3. The API key is encrypted with Windows DPAPI and never written to logs.
-4. Try prompts such as:
-   - "My PC cannot access the internet, please check it."
-   - "Write a weekly report about network maintenance."
-   - "Create a single-file web page for my reading list."
-   - "Open Notepad and type today's to-do list."
+### Why Nexus
+
+- **Your data stays here.** Conversations, settings, and API keys are encrypted on disk; the master key is bound to your Windows account via DPAPI. No cloud account, no telemetry.
+- **It really operates the PC.** Windows UI Automation reads the accessibility tree, finds controls, then clicks and types — no screenshot guessing, no blind coordinates.
+- **It grows through skills.** Skills, system prompts, long-term memory, and scheduled tasks are all reusable; the model decides when to use them, so you never write a workflow.
+
+### How it differs
+
+| | Typical chat client | Browser agent | Nexus |
+| --- | --- | --- | --- |
+| Data | Cloud sync | Cloud | Local, encrypted; keys never leave the PC |
+| Reach | Chat only | Web pages only | Local files, commands, desktop app UIs |
+| Control | On/off | Usually unrestricted | Three permission tiers with per-action confirmation |
+| Extension | Fixed features | Fixed flows | Skills, system prompts, long-term memory |
+| Requirement | An account | An account | Just your own model API key |
+
+### Demo
+
+![Nexus demo](docs/screenshots/nexus-demo.gif)
+
+A 20-second recording: ask it to fix the connection — Nexus diagnoses the DNS failure, applies the fix after one confirmation, re-checks the result, and writes a repair report to the side panel.
+
+### Get started
+
+1. Download `Nexus-Setup-<version>.exe` from [Releases](https://github.com/helloqqwq/Nexus-Desktop/releases/latest) and run it. No administrator rights required.
+2. The first launch opens an onboarding window: name and language, avatar, model connection, appearance and launch-at-login, then naming the assistant.
+3. Press `Ctrl+Alt+Space` anytime to open the main window; `Ctrl+Alt+V` starts or stops local voice input.
 
 ### Features
+
+<details>
+<summary>Expand the full feature list</summary>
 
 | Capability | Description |
 | --- | --- |
 | Chat | Streaming replies, stop, reasoning view, tool-call cards; no tool-round cap and the model decides when to reason; Markdown renders while streaming, with tables, headings, code blocks, quotes, and images |
-| Chinese / English | Switch between Simplified Chinese, English, or Follow system; applies to the main window, Settings, History, quick panel, tray, and onboarding |
+| Chinese / English | Switch between Simplified Chinese, English, or Follow system across the app |
 | Local profile | Display name, uploaded or default avatar, and assistant name, stored only on this PC |
 | Settings center | Nine groups: account/language, model/API, context, runtime, shortcuts, notifications/appearance, files/data, performance, about/updates |
 | Context compression | 128K / 1M tiers with live usage and a status-bar ring; click the ring to compress; at 50% the whole conversation becomes one summary; can be disabled |
 | Output limit | Two tiers, 64K / 128K, sent as the request limit |
-| Performance monitor | Settings > Performance shows live CPU/memory for the backend, the whole app (including WebView2), and the system, plus the last run’s average CPU and duration |
+| Performance monitor | Live CPU/memory for the backend, the whole app (including WebView2), and the system, plus the last run’s average CPU and duration |
 | API error details | Friendly message plus expandable HTTP status and raw server response |
 | Diagnostics | System info, processes, services, ping / DNS / IP / proxy / ports |
 | Network repair | Flush DNS, renew/release IP, reset Winsock (confirmation required) |
-| Files & documents | Read, write, edit, search, batch lookup; Markdown / CSV / text output |
+| Files & documents | Read, write, edit, search, batch lookup; preview and edit Word / Excel / PPT / PDF |
 | Single-file pages | Inline CSS / JS / images; opens offline with a double-click |
 | Screenshot Q&A | Full-screen or region screenshots sent to the model |
 | Voice input | Local SenseVoice model; `Ctrl+Alt+V` to start/stop; no system speech service |
-| PC automation | Enumerate windows, read UI trees, find controls, click and type (confirmation required) |
+| PC automation | Enumerate windows, read UI trees, find controls, click and type; screen-edge glow while active, `Esc` takes back control |
 | Web search | DeepSeek Search / Fetch with page text extraction |
 | Scheduled tasks | One-shot delayed or timed prompt runs, visible and cancellable in Settings |
-| Skills & prompts | Call reusable skills with `/` (SKILL.md or JSON); create multiple Markdown system prompts with a live preview; the model remembers stable preferences, and memories can be viewed, edited, and deleted |
-| Runtime permissions | Safe (read-only) / Supervised (commands and program launches need approval; file writes do not) / Full access (autonomous; you bear the risk) |
-| Auto update | Reads `update.json` from a self-hosted update service first, or checks GitHub Releases for a configured `owner/repo`; update now or postpone, with SHA-256 verification before install |
+| Skills & prompts | Call reusable skills with `/`; multiple Markdown system prompts with live preview; stable preferences are remembered and editable |
+| Runtime permissions | Safe (read-only) / Supervised (commands and app launches need approval; file writes do not) / Full access (autonomous; you bear the risk) |
+| Auto update | Reads `update.json` from a self-hosted service first, or checks GitHub Releases for a configured `owner/repo`; SHA-256 verified before install |
+
+</details>
 
 ### Data and privacy
 
@@ -205,16 +273,19 @@ Default data folder: `%APPDATA%\Nexus`. The portable build uses `data\` next to 
 | `webview\` | WebView2 cache |
 
 - Legacy plaintext `config.json` and history are migrated to the encrypted format automatically on first launch.
-- The master key is protected by Windows DPAPI and is **bound to the current Windows account and PC**. If you copy the data folder to another PC or another Windows account, the old data cannot be decrypted: Nexus moves `config.dat`, `nexus.db`, etc. into `backup-<timestamp>` and starts fresh.
+- The master key is protected by Windows DPAPI and is bound to the current Windows account and PC. If you copy the data folder to another PC or another Windows account, the old data cannot be decrypted: Nexus moves `config.dat`, `nexus.db`, etc. into `backup-<timestamp>` and starts fresh.
 - Encryption protects data files from being copied and read directly. It cannot defend against malware already running under your account.
 - Chat history stays on this PC. When calling the model, messages are sent to the model service you configure (DeepSeek by default).
 
 ### Install, upgrade and uninstall
 
-- The installer creates a Start Menu shortcut and offers an optional desktop shortcut.
+Official releases ship the installer only, `Nexus-Setup-<version>.exe`: pick an install location if you like (default `%LOCALAPPDATA%\Programs\Nexus`), no administrator rights required.
+
 - To upgrade, run the new installer over the old installation. Settings and history are preserved.
-- Fill in an update service URL or a GitHub `owner/repo` under Settings → About and updates to check for new versions. Nexus can update now or postpone, and verifies SHA-256 before installing.
-- Uninstall from Settings → Apps or `uninstall.exe` in the install folder. The uninstaller asks whether to delete `%APPDATA%\Nexus`; choose No to keep your data for a later reinstall.
+- Fill in an update service URL or a GitHub `owner/repo` under Settings → About and updates; Nexus verifies SHA-256 before installing.
+- Uninstall from Settings → Apps or `uninstall.exe` in the install folder. The uninstaller asks whether to delete `%APPDATA%\Nexus`.
+
+The app uses a split layout: `Nexus.exe` is only the entry point, dependencies live in `_internal\`, and application bytecode lives in `lib\app\`. Do not move `Nexus.exe` by itself. `lib\app\` contains compiled `.pyc` files only.
 
 ### FAQ
 
@@ -225,7 +296,7 @@ Nexus shows the floating orb by default. Look at the bottom-right corner of the 
 Windows 10/11 usually includes it. On trimmed systems, install the Microsoft Edge WebView2 Runtime.
 
 **SmartScreen warns about an unknown publisher?**  
-The installer is not code-signed yet. Choose "More info → Run anyway". Code signing is recommended for public distribution.
+The installer is not code-signed yet. Choose "More info → Run anyway".
 
 **The orb disappeared?**  
 Right-click the tray icon and choose to show the orb again.
@@ -256,7 +327,7 @@ pip install pyinstaller markdown
 python build\build_release.py
 ```
 
-Artifacts are written to `release\`: `Nexus-Setup-<version>.exe`, `Nexus-Portable-<version>.zip`, and `SHA256SUMS.txt`. The portable package is for local testing only and is not an official release; the build never packs `data\` into the zip.
+Artifacts are written to `release\`: `Nexus-Setup-<version>.exe`, `Nexus-Portable-<version>.zip`, and `SHA256SUMS.txt`. The portable package is for local testing only and is not an official release.
 
 ### Project layout
 
@@ -269,6 +340,17 @@ build\                 build scripts, PyInstaller spec, NSIS installer script
 site\                  official website (static, with an in-browser demo)
 docs\                  planning, design, progress, changelog, API docs
 ```
+
+### Roadmap
+
+- **Next**: page-level browser control, command allowlist and audit review, customizable shortcuts, code signing.
+
+### Contributing
+
+- Open an issue with the version, reproduction steps, and relevant logs; remove API keys and personal data first.
+- To add a reusable skill or system prompt, create it in the app or check the [API docs](docs/06-接口文档.md).
+- Run `python app\main.py --selftest` before submitting changes; all checks must pass.
+- If Nexus solves a problem for you, a star helps others find it.
 
 ### License
 
