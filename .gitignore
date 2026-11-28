@@ -10,6 +10,19 @@ __pycache__/
 /build/bundle_imports.py
 /build/spec/version_info.txt
 
+# Remotion 演示项目依赖、导出的 v0.2.0 前端、录屏帧与渲染中间产物
+/build/remotion/node_modules/
+/build/remotion/out/
+/build/remotion/rec/
+/build/remotion/rec-en/
+/build/remotion/scene/
+/build/remotion/public/
+
+# 其他项目与临时工作区（不属于 Nexus 仓库）
+/pixel-card-docs/
+/tmp/
+/experiments/
+
 # 本地运行数据与密钥（绝不提交）
 data/
 secret.key
@@ -20,6 +33,9 @@ backup-*/
 
 # 第三方参考资料
 /参考/
+
+# AI Passport 固件开发工作区（独立仓库与工具链，不随本仓库提交）
+/ai-passport/
 
 # 版本归档（源码包与历史安装包，不随仓库上传）
 /archive/

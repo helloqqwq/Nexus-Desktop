@@ -19,12 +19,20 @@
     "GitHub 发布页": "GitHub release",
     "技能（Skills）：内置会议纪要、电脑排查、单页网页与周报，可用 / 或 + 调用，也能导入自己的 SKILL.md":
       "Skills: built-in meeting notes, PC triage, single-page site, and weekly report; invoke with / or +, or add your own SKILL.md",
-    "系统提示词库：多条 Markdown 规则独立启停，左侧编辑、右侧实时预览，名称留空自动命名":
-      "Prompt library: multiple Markdown prompts with per-item toggles, live preview, and automatic naming when left empty",
-    "长期记忆：记住你明确说过的偏好与习惯，下次对话自动带上，内容加密保存在本机":
-      "Long-term memory: remembers preferences you state and applies them in later chats; stored encrypted on this PC",
-    "更准确的上下文计量：系统提示词、工具定义与真实 API 用量一起计入，占用环与实际请求一致":
-      "Accurate context metering: system prompt, tool schemas, and real API usage counted together; the ring matches the actual request",
+    "插件系统：Plugins 文件夹或 ZIP 放入即用，约 4 秒自动加载；插件可加工具、技能、命令、面板与主界面注入，面板支持多窗口、标签、拖动、缩放":
+      "Plugin system: drop a folder or ZIP into Plugins and it loads in about 4 seconds; plugins add tools, skills, commands, panels, and main-window UI, with multi-window panels, tabs, drag, and resize",
+    "插件创作：内置插件创作技能与完整插件 API，AI 可以按规范写插件并立即热加载":
+      "Plugin Creator: a built-in skill and complete plugin API let the AI write a plugin to spec and hot-load it",
+    "Agent 循环 V3：explore / plan / general 三种子代理、循环守卫与真实 Token 用量统计":
+      "Agent loop V3: explore / plan / general sub-agents, loop guards, and real provider token usage",
+    "电脑控制模式：控制期间只开放桌面工具，按 Esc 可随时拿回键鼠，对话不中断":
+      "Computer Control mode: only desktop tools while controlling; Esc returns the mouse and keyboard without ending the chat",
+    "完整历史：分段提取全部消息并显示进度，工具参数、结果与思考过程加密保存":
+      "Full history: every message is paged in with progress; tool arguments, results, and reasoning are stored encrypted",
+    "插件系统": "Plugin system",
+    "放入即用": "Drop-in",
+    "说一句「帮我把网修好」或「把这堆资料做成 PPT」，Nexus 就去做。30+ 个工具接在桌面上：查网络、理文件、写文档、做网页、点按钮，都不用再一层层找菜单。插件放进 Plugins 就热加载，能力可以自己长出来。":
+      "Say “fix my network” or “turn this pile into a deck” and Nexus does it. 30+ tools sit on your desktop: diagnose, tidy files, write documents, build pages, click buttons. Drop a plugin into Plugins and it hot-loads — the assistant can grow new abilities.",
     "从 GitHub 下载安装包": "Download from GitHub",
     "查看源代码": "View source",
     "当前版本": "Current version",
@@ -35,8 +43,6 @@
     "下载 Windows 版": "Download for Windows",
     "把电脑，": "Your PC,",
     "交给一句话。": "handled in one sentence.",
-    "说一句「帮我把网修好」或「把这堆资料做成 PPT」，Nexus 就去做。30+ 个工具接在桌面上：查网络、理文件、写文档、做网页、点按钮，都不用再一层层找菜单。":
-      "Say “fix my network” or “turn this pile into a deck” and Nexus does it. 30+ tools sit on your desktop: diagnose, tidy files, write documents, build pages, click buttons — no menu digging.",
     "在浏览器里试用": "Try in your browser",
     "30+ 个工具": "30+ tools",
     "9 家模型厂商": "9 model providers",

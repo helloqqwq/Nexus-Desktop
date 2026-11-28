@@ -122,10 +122,12 @@ def _read_skill_file(path: Path, source: str) -> dict | None:
 
 
 class Skills:
-    """同时读取内置与用户技能；同名 id 时用户技能覆盖内置。"""
+    """同时读取内置、插件与用户技能；同名 id 时用户技能优先。"""
 
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, plugins=None):
         self.config = config
+        self.plugins = plugins if plugins is not None else getattr(
+            config, "plugin_manager", None)
         self.user_dir = Path(config.dir) / "skills"
         self.builtin = builtin_dir()
         self.state_file = Path(config.dir) / "skills_state.json"
@@ -185,12 +187,19 @@ class Skills:
             skill = dict(skill)
             skill["enabled"] = skill["enabled"] and sid not in disabled
             merged[sid] = skill
+        if self.plugins is not None:
+            try:
+                for skill in self.plugins.skills():
+                    merged[skill["id"]] = dict(skill)
+            except Exception:
+                pass
         for sid, skill in user.items():
             merged[sid] = skill
         items = list(merged.values())
 
         def order(item: dict) -> tuple:
-            return (0 if item["source"] == "user" else 1, item["name"].lower())
+            rank = {"user": 0, "plugin": 1, "builtin": 2}.get(item.get("source"), 3)
+            return (rank, item["name"].lower())
 
         return sorted(items, key=order)
 
@@ -215,6 +224,8 @@ class Skills:
     def save(self, data: dict) -> dict:
         sid = _clean(data.get("id"), 60) or _slug(data.get("name") or data.get("id"))
         existing = self.get(sid)
+        if existing and existing["source"] == "plugin":
+            return {"ok": False, "error": "插件技能由插件维护，请在插件设置中停用"}
         if existing and existing["source"] == "builtin":
             existing = None  # 覆盖内置：在用户目录创建同名副本
         name = _clean(data.get("name"), MAX_NAME)
@@ -256,6 +267,8 @@ class Skills:
         skill = self.get(sid)
         if not skill:
             return {"ok": False, "error": "技能不存在"}
+        if skill["source"] == "plugin":
+            return {"ok": False, "error": "插件技能由插件维护，请在插件设置中停用"}
         if skill["source"] != "user":
             return {"ok": False, "error": "内置技能不能删除，可以停用"}
         path = Path(skill.get("path") or "")
@@ -274,6 +287,8 @@ class Skills:
         skill = self.get(sid)
         if not skill:
             return {"ok": False, "error": "技能不存在"}
+        if skill["source"] == "plugin":
+            return {"ok": False, "error": "插件技能由插件维护，请在插件设置中停用"}
         if skill["source"] == "builtin":
             state = self._state()
             disabled = {str(item) for item in (state.get("disabled") or [])}

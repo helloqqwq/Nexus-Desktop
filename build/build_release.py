@@ -33,6 +33,9 @@ MAKENSIS = Path(
     or r"C:\Program Files (x86)\NSIS\makensis.exe"
 )
 
+# 仅用于开发/自检、不随发行版分发的内置插件
+RELEASE_EXCLUDED_PLUGINS = ("core-usage",)
+
 
 def version() -> str:
     text = (APP / "__init__.py").read_text(encoding="utf-8")
@@ -149,6 +152,39 @@ def build_pyinstaller() -> None:
          str(SPEC)])
 
 
+def prune_bundle() -> None:
+    """删掉运行时用不到的数据，避免把整包体积撑大。
+
+    - Pythonwin：pywin32 自带的 MFC 图形界面，附带 5.4MB mfc140u.dll，未被使用；
+    - pypinyin / Cython / gevent：本机其它项目带入的间接依赖；
+    - tcl/tk 的时区库、示例与消息目录：Nexus 只用 tkinter 画一次框选蒙层。
+    """
+    targets = [
+        "_internal/Pythonwin",
+        "_internal/pypinyin",
+        "_internal/Cython",
+        "_internal/gevent",
+        "_internal/_tcl_data/tzdata",
+        "_internal/_tcl_data/msgs",
+        "_internal/_tcl_data/opt0.4",
+        "_internal/_tcl_data/http1.0",
+        "_internal/_tk_data/msgs",
+    ]
+    saved = 0
+    for rel in targets:
+        path = DIST / rel
+        if not path.exists():
+            continue
+        if path.is_dir():
+            saved += sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            saved += path.stat().st_size
+            path.unlink()
+    if saved:
+        print(f"已裁剪无用数据：{saved / 1048576:.1f} MB", flush=True)
+
+
 def stage_bytecode() -> None:
     """把 app 源码编译成 .pyc 放到 lib/app，并删除 .py，确保不随包分发源码。"""
     log("外置业务字节码 lib\\app")
@@ -171,6 +207,29 @@ def stage_bytecode() -> None:
     if list(lib_app.rglob("*.py")):
         raise SystemExit("lib\\app 中仍残留 .py 源码")
     print(f"已编译 {len(pyc)} 个 .pyc，删除 {removed} 个 .py", flush=True)
+
+
+def sync_web_assets() -> None:
+    """把最新前端资源同步进 dist，保证 --skip-build 也不会漏掉前端改动。"""
+    src = APP / "web"
+    dest = DIST / "_internal" / "app" / "web"
+    if not src.is_dir():
+        return
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(src, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    print(f"已同步前端资源：{dest}", flush=True)
+
+
+def drop_release_excluded_plugins() -> None:
+    """发行版不打包仅用于测试的内置插件（如成本审计）。"""
+    base = DIST / "lib" / "app" / "plugins"
+    for name in RELEASE_EXCLUDED_PLUGINS:
+        target = base / name
+        if target.exists():
+            shutil.rmtree(target, ignore_errors=True)
+            print(f"已排除仅测试用途的插件：{name}", flush=True)
 
 
 def render_readme(ver: str) -> None:
@@ -229,15 +288,23 @@ def copy_docs() -> None:
         shutil.copy2(ROOT / name, DIST / name)
 
 
+def _user_data_files(out_dir: Path) -> int:
+    total = 0
+    for name in ("data", "Plugins", "GameData"):
+        path = out_dir / name
+        if path.exists():
+            total += sum(1 for p in path.rglob("*") if p.is_file())
+    return total
+
+
 def build_portable(ver: str) -> Path:
-    """覆盖式更新绿色包目录，data 目录原地不动（绝不移动或删除用户数据）。"""
+    """覆盖式更新绿色包目录，data 与 Plugins 原地不动（绝不删除用户数据）。"""
     log("生成绿色包")
     out_dir = RELEASE / f"Nexus-Portable-{ver}"
     out_dir.mkdir(parents=True, exist_ok=True)
-    kept = sum(1 for p in (out_dir / "data").rglob("*") if p.is_file()) \
-        if (out_dir / "data").exists() else 0
+    kept = _user_data_files(out_dir)
     for entry in list(out_dir.iterdir()):
-        if entry.name == "data":
+        if entry.name in ("data", "Plugins", "GameData"):
             continue
         try:
             if entry.is_dir():
@@ -247,7 +314,7 @@ def build_portable(ver: str) -> Path:
         except OSError as e:
             raise SystemExit(f"无法更新绿色包，请先关闭正在运行的 Nexus：{e}")
     for src in DIST.iterdir():
-        if src.name == "data":
+        if src.name in ("data", "Plugins", "GameData"):
             continue
         dest = out_dir / src.name
         if src.is_dir():
@@ -258,18 +325,18 @@ def build_portable(ver: str) -> Path:
     zip_path = RELEASE / f"Nexus-Portable-{ver}.zip"
     if zip_path.exists():
         zip_path.unlink()
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for path in sorted(out_dir.rglob("*")):
             if not path.is_file():
                 continue
             rel = path.relative_to(out_dir)
-            if rel.parts and rel.parts[0] == "data":
+            if rel.parts and rel.parts[0] in ("data", "Plugins", "GameData"):
                 continue
             zf.write(path, path.relative_to(out_dir.parent))
     print(f"绿色包：{out_dir}\n压缩包：{zip_path}", flush=True)
     if kept:
-        after = sum(1 for p in (out_dir / "data").rglob("*") if p.is_file())
-        print(f"已保留用户数据：{after}/{kept} 个文件（配置、密钥、会话仍可继续使用）", flush=True)
+        after = _user_data_files(out_dir)
+        print(f"已保留用户数据：{after}/{kept} 个文件（配置、密钥、会话与插件仍可继续使用）", flush=True)
     return zip_path
 
 
@@ -313,7 +380,10 @@ def main() -> int:
         build_pyinstaller()
     if not DIST.exists():
         raise SystemExit("dist\\Nexus 不存在，请先运行完整构建")
+    prune_bundle()
     stage_bytecode()
+    sync_web_assets()
+    drop_release_excluded_plugins()
     render_readme(ver)
     copy_docs()
     zip_path = build_portable(ver)

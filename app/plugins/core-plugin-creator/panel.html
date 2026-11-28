@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>插件创作</title>
+<style>
+  :root {
+    --bg: var(--nx-bg, #ffffff);
+    --panel: var(--nx-layer1, #ffffff);
+    --soft: var(--nx-layer2, #f5f6f8);
+    --line: var(--nx-border1, #e7e9ee);
+    --text: var(--nx-text, #0f1115);
+    --text2: var(--nx-text2, #61666b);
+    --text3: var(--nx-text3, #8b9199);
+    --accent: var(--nx-accent, #4176e6);
+    --accent-soft: var(--nx-accent-soft, rgba(65, 118, 230, .12));
+    --ok: var(--nx-success, #1f9d63);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { min-height: 100%; padding: 22px 26px 24px; display: flex; flex-direction: column; gap: 14px; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
+  .eyebrow { font-size: 10.5px; letter-spacing: 1.7px; color: var(--text3); text-transform: uppercase; }
+  h1 { margin: 7px 0 4px; font-size: 25px; line-height: 1.15; letter-spacing: -.5px; }
+  .sub { margin: 0; color: var(--text2); font-size: 12.5px; line-height: 1.55; }
+  .chip { flex: 0 0 auto; font-size: 11.5px; padding: 5px 10px; border-radius: 99px;
+    color: var(--accent); background: var(--accent-soft); white-space: nowrap; }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .step, .card { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+  .step { padding: 12px 14px; }
+  .step em { font-style: normal; font-size: 10.5px; font-weight: 700; color: var(--accent); }
+  .step b { display: block; margin: 7px 0 4px; font-size: 13.5px; }
+  .step span { color: var(--text3); font-size: 11.5px; line-height: 1.5; }
+  .grid { display: grid; grid-template-columns: 1.08fr .92fr; gap: 12px; }
+  .card { padding: 14px 16px; min-width: 0; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  h2 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text2); }
+  button { font: inherit; border: 1px solid var(--line); background: var(--soft); color: var(--text);
+    border-radius: 8px; padding: 5px 9px; font-size: 11.5px; cursor: pointer; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  pre { margin: 0; padding: 12px 13px; border-radius: 9px; background: var(--soft);
+    color: var(--text2); font-family: "JetBrains Mono", Consolas, monospace;
+    font-size: 11.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+  #apiOut { margin-top: 10px; max-height: 190px; overflow: auto; }
+  .list { display: flex; flex-direction: column; gap: 1px; }
+  .item { display: flex; align-items: center; gap: 9px; padding: 8px 2px; border-top: 1px solid var(--line); }
+  .item:first-child { border-top: 0; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: 0 0 7px; }
+  .dot.off { background: var(--text3); }
+  .item b { font-size: 12px; font-weight: 600; }
+  .item small { margin-left: auto; color: var(--text3); font-size: 11px; white-space: nowrap; }
+  .empty { color: var(--text3); font-size: 12px; padding: 10px 0; }
+  .foot { margin-top: auto; color: var(--text3); font-size: 11.5px; line-height: 1.6; }
+  code { font-family: "JetBrains Mono", Consolas, monospace; font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <div class="eyebrow">PLUGIN CREATOR</div>
+      <h1>插件创作 · Plugin Creator</h1>
+      <p class="sub">把一句需求写成可运行插件：设计清单 → 生成文件 → 自检 → 热加载。<br>
+        Turn one request into a working plugin: manifest → files → self-check → hot reload.</p>
+    </div>
+    <span class="chip" id="status">就绪</span>
+  </div>
+
+  <div class="steps">
+    <div class="step"><em>01</em><b>设计清单</b><span>id、工具、面板与权限 / id, tools, panel, permissions</span></div>
+    <div class="step"><em>02</em><b>生成文件</b><span>plugin.json / main.py / panel.html</span></div>
+    <div class="step"><em>03</em><b>自检并热加载</b><span>调用工具验证，几秒内生效 / verify after reload</span></div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="card-head"><h2>最小清单 · Manifest</h2></div>
+      <pre>{
+  "name": "我的插件",
+  "tools": [{
+    "name": "my_tool",
+    "description": "做什么",
+    "parameters": { "type": "object", "properties": {} }
+  }]
+}</pre>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>已安装插件 · Installed</h2><button id="refresh" type="button">刷新</button></div>
+      <div class="list" id="list"><div class="empty">正在读取…</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>插件 API · Field reference</h2>
+      <button id="apiBtn" type="button">查看清单字段</button></div>
+    <pre id="apiOut" hidden></pre>
+  </div>
+
+  <div class="foot">把插件文件夹或 ZIP 放进 <code>Plugins</code>，几秒内自动加载。<br>
+    Drop a folder or ZIP into <code>Plugins</code>; it loads within seconds.</div>
+</div>
+
+<script>
+(function () {
+  var NP = window.NexusPlugin;
+  var listEl = document.getElementById("list");
+  var statusEl = document.getElementById("status");
+  var apiOut = document.getElementById("apiOut");
+
+  function esc(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function render(items) {
+    if (!items || !items.length) {
+      listEl.innerHTML = '<div class="empty">还没有安装插件 / No plugins installed</div>';
+      return;
+    }
+    listEl.innerHTML = items.slice(0, 8).map(function (item) {
+      var on = item.enabled !== false;
+      var c = item.contributions || {};
+      var bits = [];
+      if (c.tools) bits.push(c.tools + " tools");
+      if (c.panels) bits.push(c.panels + " panels");
+      if (c.commands) bits.push(c.commands + " commands");
+      return '<div class="item"><span class="dot' + (on ? "" : " off") + '"></span>' +
+        '<b>' + esc(item.name || item.id) + '</b>' +
+        '<small>' + esc(bits.join(" · ") || (item.source || "plugin")) + '</small></div>';
+    }).join("");
+  }
+
+  async function loadList() {
+    if (!NP || typeof NP.callTool !== "function") {
+      listEl.innerHTML = '<div class="empty">面板桥未就绪 / Bridge not ready</div>';
+      return;
+    }
+    listEl.innerHTML = '<div class="empty">正在读取…</div>';
+    try {
+      var result = await NP.callTool("plugin_list", {});
+      if (!result || result.ok === false) throw new Error((result && result.error) || "读取失败");
+      render(result.items || []);
+      statusEl.textContent = "已连接";
+    } catch (error) {
+      listEl.innerHTML = '<div class="empty">' + esc(error && error.message ? error.message : error) + '</div>';
+      statusEl.textContent = "读取失败";
+    }
+  }
+
+  document.getElementById("refresh").addEventListener("click", loadList);
+  document.getElementById("apiBtn").addEventListener("click", async function () {
+    apiOut.hidden = false;
+    apiOut.textContent = "正在读取…";
+    try {
+      var result = await NP.callTool("plugin_api", { section: "manifest" });
+      apiOut.textContent = (result && (result.output || result.content)) || JSON.stringify(result, null, 2);
+    } catch (error) {
+      apiOut.textContent = String(error && error.message ? error.message : error);
+    }
+  });
+
+  loadList();
+})();
+</script>
+</body>
+</html>

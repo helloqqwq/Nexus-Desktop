@@ -7,8 +7,6 @@ import re
 import time
 from pathlib import Path
 
-from PIL import Image, ImageOps, UnidentifiedImageError
-
 NAME = "avatar.png"
 SIZE = 256
 MAX_BYTES = 8 * 1024 * 1024
@@ -22,6 +20,8 @@ def path_for(data_dir: Path) -> Path:
 
 def save(data_dir: Path, data_url: str) -> int:
     """保存 data URL 图片，返回新的版本号；格式或大小不合法时抛 ValueError。"""
+    # PIL 只在真正处理头像时才导入，避免拖慢应用启动
+    from PIL import Image, ImageOps, UnidentifiedImageError
     if not isinstance(data_url, str) or not _DATA_URL.match(data_url):
         raise ValueError("仅支持 PNG、JPG 或 WebP 图片")
     try:

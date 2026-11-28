@@ -8,12 +8,13 @@ from ..store import Store
 from .registry import Registry, Tool
 
 
-def register(reg: Registry, config: Config, safety: Safety, store: Store | None = None) -> None:
+def register(reg: Registry, config: Config, safety: Safety, store: Store | None = None,
+             plugins=None) -> None:
     def skill_use(args: dict) -> dict:
         key = str(args.get("id") or args.get("name") or "").strip()
         if not key:
             return {"ok": False, "error": "缺少技能 id 或名称"}
-        skills = Skills(config)
+        skills = Skills(config, plugins)
         skill = skills.get(key)
         if not skill:
             skill = next((item for item in skills.list() if item["name"] == key), None)

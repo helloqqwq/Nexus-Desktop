@@ -58,6 +58,11 @@ DEFAULTS: dict = {
         },
         "notify_done": True,
         "show_api_errors": True,
+        "background": "",           # 用户背景图片路径
+        "background_dim": 35,       # 0-90
+        "background_blur": 0,       # 0-24
+        "motion": True,             # 界面动效
+        "custom_css": "",           # 用户自定义样式
         "context_limit": 131072,   # 仅两档：128K / 1M
         "context_compress": True,   # 自动压缩（达到档位 50% 触发）
         "onboarded": False,
@@ -79,6 +84,12 @@ DEFAULTS: dict = {
     },
     "memory": {
         "enabled": True,           # 是否允许模型写入长期记忆
+    },
+    "plugins": {
+        "enabled": True,           # 插件系统总开关
+        "allow_user": True,        # 是否允许安装第三方插件
+        "allow_ui": True,          # 是否允许第三方插件修改主界面
+        "idle_seconds": 180,       # 第三方 worker 空闲退出时间
     },
     "update": {
         # 自建更新服务：读取该地址下的 update.json；优先级高于 GitHub Releases

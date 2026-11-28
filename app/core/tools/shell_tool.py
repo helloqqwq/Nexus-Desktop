@@ -176,7 +176,7 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
             code, text, cancelled, timed_out = _run_process(
                 ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
                 timeout, getattr(reg, "cancel_event", None),
-                cwd=str(config.output_dir), env=env,
+                cwd=str(safety.default_dir()), env=env,
             )
         except OSError as e:
             return {"ok": False, "error": f"命令启动失败：{e}"}
@@ -220,7 +220,7 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
     reg.add(Tool(
         name="shell_exec",
         description=(
-            "执行任意 PowerShell 命令（监管模式下需要用户确认）。"
+            "执行任意 PowerShell 命令（受限制模式下需要用户确认）。"
             "会修改系统或文件，务必让用户看清完整命令。"
         ),
         parameters={

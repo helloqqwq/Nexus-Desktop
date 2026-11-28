@@ -1,0 +1,31 @@
+{
+  "api": 1,
+  "id": "core-usage",
+  "name": "用量与计费",
+  "version": "1.0.0",
+  "description": "实时统计供应商回传的真实 Token 用量，按内置最新价格估算当前会话、今日与全部费用，并查询支持公开接口的账户余额。",
+  "author": "Nexus",
+  "entry": "bundle.py",
+  "activation": "startup",
+  "permissions": ["tools", "skills", "commands", "panels"],
+  "panels": [
+    {
+      "id": "main",
+      "title": "Token 消耗",
+      "path": "usage.html",
+      "width": 880,
+      "height": 720,
+      "toolbar": true,
+      "icon": "◔"
+    }
+  ],
+  "skills": [
+    {
+      "id": "cost-audit",
+      "name": "成本审计",
+      "description": "查看真实 Token 用量、按最新价格估算费用、查询余额并给出降本建议",
+      "when_to_use": "用户询问 Token 消耗、费用、余额、成本，或想优化用量与模型选择时",
+      "path": "skills/cost-audit.md"
+    }
+  ]
+}

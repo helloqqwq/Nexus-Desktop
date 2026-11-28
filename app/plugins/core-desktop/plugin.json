@@ -1,0 +1,11 @@
+{
+  "api": 1,
+  "id": "core-desktop",
+  "name": "桌面操作",
+  "version": "1.0.0",
+  "description": "枚举窗口、读取 UI 树、点击与输入，操作时显示光晕并屏蔽用户输入。",
+  "author": "Nexus",
+  "entry": "bundle.py",
+  "activation": "startup",
+  "permissions": ["tools"]
+}

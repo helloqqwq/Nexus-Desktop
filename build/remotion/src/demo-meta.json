@@ -1,0 +1,37 @@
+{
+  "fps": 30,
+  "frames": 362,
+  "duration": 12.066666666666666,
+  "marks": [
+    {
+      "name": "intro",
+      "t": 0.911
+    },
+    {
+      "name": "typing",
+      "t": 2.414
+    },
+    {
+      "name": "thinking",
+      "t": 3.186
+    },
+    {
+      "name": "tool1",
+      "t": 3.798
+    },
+    {
+      "name": "answer",
+      "t": 9.949
+    },
+    {
+      "name": "panel",
+      "t": 11.076
+    },
+    {
+      "name": "preview",
+      "t": 12.283
+    }
+  ],
+  "width": 1600,
+  "height": 900
+}

@@ -4,9 +4,17 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..config import Config
-from ..office import docx_doc, html2pptx, kind_of, pdf_doc, pptx_doc, xlsx_doc
+from ..office import kind_of
 from ..safety import Safety
 from .registry import Registry, Tool
+
+
+def _office(name: str):
+    """按需加载办公子模块，避免启动即把 docx / pptx / openpyxl 拉进内存。"""
+    from .. import office
+
+    return getattr(office, name)
+
 
 _SLIDE_DOC = "slides 每项支持 layout(cover/section/content/closing)、title、subtitle、bullets、" \
              "paragraphs、table(二维数组)、image(图片路径)、notes。"
@@ -37,14 +45,14 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
 
     def office_read_dispatch(path: Path, kind: str, args: dict) -> dict:
         if kind == "pdf":
-            return pdf_doc.text(path, max_chars=int(args.get("max_chars") or 12000))
+            return _office("pdf_doc").text(path, max_chars=int(args.get("max_chars") or 12000))
         if kind == "docx":
-            return docx_doc.text(path, max_chars=int(args.get("max_chars") or 14000))
+            return _office("docx_doc").text(path, max_chars=int(args.get("max_chars") or 14000))
         if kind == "xlsx":
-            return xlsx_doc.read(path, sheet=args.get("sheet"),
-                                 max_rows=int(args.get("max_rows") or 60),
-                                 max_cols=int(args.get("max_cols") or 24))
-        return pptx_doc.read(path, max_chars=int(args.get("max_chars") or 12000))
+            return _office("xlsx_doc").read(path, sheet=args.get("sheet"),
+                                            max_rows=int(args.get("max_rows") or 60),
+                                            max_cols=int(args.get("max_cols") or 24))
+        return _office("pptx_doc").read(path, max_chars=int(args.get("max_chars") or 12000))
 
     def _vetted_image(raw: str) -> str:
         return str(safety.resolve(raw, for_write=False))
@@ -60,7 +68,7 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
                     block["path"] = _vetted_image(str(block["path"]))
         except PermissionError as e:
             return {"ok": False, "error": str(e)}
-        docx_doc.create(target, str(args.get("title") or target.stem), blocks)
+        _office("docx_doc").create(target, str(args.get("title") or target.stem), blocks)
         return _file_result(target, f"已生成 Word 文档：{target.name}", blocks=len(blocks))
 
     def xlsx_write(args: dict) -> dict:
@@ -71,7 +79,7 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
         for spec in sheets:
             if not isinstance(spec, dict) or not isinstance(spec.get("rows"), list):
                 return {"ok": False, "error": "每个 sheet 需要 rows 二维数组"}
-        xlsx_doc.create(target, sheets, freeze_header=bool(args.get("freeze_header", True)))
+        _office("xlsx_doc").create(target, sheets, freeze_header=bool(args.get("freeze_header", True)))
         return _file_result(target, f"已生成 Excel 工作簿：{target.name}", sheets=len(sheets))
 
     def pptx_write(args: dict) -> dict:
@@ -89,7 +97,7 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
                     spec["images"] = [_vetted_image(str(p)) for p in spec["images"] if p]
         except PermissionError as e:
             return {"ok": False, "error": str(e)}
-        pptx_doc.create(target, slides, str(args.get("title") or target.stem))
+        _office("pptx_doc").create(target, slides, str(args.get("title") or target.stem))
         return _file_result(target, f"已生成演示文稿：{target.name}", slides=len(slides))
 
     def html_to_pptx(args: dict) -> dict:
@@ -97,8 +105,8 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
         if not source.is_file():
             return {"ok": False, "error": f"HTML 文件不存在：{source}"}
         target = _target(args, "pptx")
-        result = html2pptx.convert(source, target, str(args.get("title") or ""),
-                                    str(args.get("selector") or ""))
+        result = _office("html2pptx").convert(source, target, str(args.get("title") or ""),
+                                              str(args.get("selector") or ""))
         if not result.get("ok"):
             return result
         return _file_result(target, f"已把 {source.name} 转成 {result.get('slides')} 页 PPT：{target.name}",
@@ -118,13 +126,13 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
                        for op in ops if str(op.get("kind") or "docx_text") == "docx_text"]
             if not updates:
                 return {"ok": False, "error": "Word 只支持 kind=docx_text 的段落文本修改"}
-            out = docx_doc.update_paragraphs(path, updates)
+            out = _office("docx_doc").update_paragraphs(path, updates)
         elif kind == "xlsx":
             updates = [{"sheet": op.get("sheet"), "cell": op.get("cell"), "value": op.get("value", "")}
                        for op in ops if str(op.get("kind") or "xlsx_cell") == "xlsx_cell"]
             if not updates:
                 return {"ok": False, "error": "Excel 只支持 kind=xlsx_cell 的单元格修改"}
-            out = xlsx_doc.update_cells(path, updates)
+            out = _office("xlsx_doc").update_cells(path, updates)
         elif kind == "pptx":
             updates = [{"slide": op.get("slide"), "shape": op.get("shape"), "text": op.get("text", "")}
                        for op in ops if str(op.get("kind") or "pptx_text") == "pptx_text"]
@@ -134,9 +142,9 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
                     appended = op.get("slides") or []
             if not updates and not appended:
                 return {"ok": False, "error": "PowerPoint 支持 pptx_text 改字或 pptx_append 追加页面"}
-            out = pptx_doc.update_texts(path, updates) if updates else {"ok": True, "updated": 0}
+            out = _office("pptx_doc").update_texts(path, updates) if updates else {"ok": True, "updated": 0}
             if appended:
-                extra = pptx_doc.append(path, appended)
+                extra = _office("pptx_doc").append(path, appended)
                 if not extra.get("ok"):
                     return extra
                 out["appended"] = extra.get("appended", len(appended))

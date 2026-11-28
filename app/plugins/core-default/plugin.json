@@ -1,0 +1,12 @@
+{
+  "api": 1,
+  "id": "core-default",
+  "name": "默认能力",
+  "version": "1.0.0",
+  "description": "文件、命令、诊断、应用、联网、交互、办公、技能、定时任务与插件开发工具。默认启用，不可停用或删除。",
+  "author": "Nexus",
+  "entry": "bundle.py",
+  "activation": "startup",
+  "protected": true,
+  "permissions": ["tools"]
+}

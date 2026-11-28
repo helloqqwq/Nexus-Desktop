@@ -7,6 +7,8 @@
     :root {
       --ink: #0f1115; --text: #1b1f27; --muted: #8a94a6;
       --line: #e5e8ef; --accent: #4176e6; --bg: #ffffff;
+      --ease-standard: cubic-bezier(.2, 0, 0, 1);
+      --ease-enter: cubic-bezier(.16, 1, .3, 1);
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; width: 100%; height: 100%; background: var(--bg); overflow: hidden;
@@ -21,23 +23,42 @@
     .btn {
       width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line);
       background: #fff; color: var(--muted); display: grid; place-items: center; cursor: pointer;
-      flex: 0 0 34px; transition: background .15s, color .15s, border-color .15s;
+      flex: 0 0 34px;
+      transition: background-color .14s var(--ease-standard),
+                  color .14s var(--ease-standard),
+                  border-color .14s var(--ease-standard),
+                  transform .14s var(--ease-standard);
     }
     .btn:hover { background: #f4f6fb; color: var(--text); }
+    .btn:active { transform: scale(.94); }
     .btn svg { width: 17px; height: 17px; }
     .btn.rec { background: var(--accent); border-color: var(--accent); color: #fff; }
     .shot { position: relative; width: 38px; height: 38px; flex: 0 0 38px;
-      border-radius: 9px; border: 1px solid var(--line); }
+      border-radius: 9px; border: 1px solid var(--line);
+      animation: shotIn .24s var(--ease-enter) both; }
     .shot[hidden] { display: none; }
     .shot img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; display: block; }
     .shot-del { position: absolute; top: -6px; right: -6px; width: 16px; height: 16px;
       border-radius: 50%; border: none; padding: 0; background: #1b1f27; color: #fff;
-      font: 12px/16px "Microsoft YaHei UI", sans-serif; cursor: pointer; }
+      font: 12px/16px "Microsoft YaHei UI", sans-serif; cursor: pointer;
+      transition: transform .14s var(--ease-standard), background-color .14s var(--ease-standard); }
+    .shot-del:active { transform: scale(.9); }
     .send {
       width: 36px; height: 36px; border-radius: 50%; border: none; background: var(--accent);
       color: #fff; display: grid; place-items: center; cursor: pointer; flex: 0 0 36px;
+      box-shadow: 0 1px 2px rgba(65, 118, 230, .24);
+      transition: transform .18s var(--ease-enter),
+                  opacity .16s var(--ease-standard),
+                  box-shadow .18s var(--ease-standard),
+                  background-color .16s var(--ease-standard);
     }
-    .send:disabled { background: #c7d4ee; cursor: default; }
+    .send:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 5px 12px rgba(65, 118, 230, .28); }
+    .send:active:not(:disabled) { transform: scale(.94); }
+    .send:disabled { background: #c7d4ee; cursor: default; box-shadow: none; }
+    @keyframes shotIn {
+      from { opacity: 0; transform: scale(.9); }
+      to { opacity: 1; transform: none; }
+    }
     .send svg { width: 18px; height: 18px; }
     .foot { padding: 0 14px 9px; color: var(--muted); font-size: 11.5px; display: flex;
       justify-content: space-between; align-items: center; gap: 10px; }
@@ -52,7 +73,7 @@
     .progress { height: 3px; flex: 0 0 3px; background: #eef2f8; overflow: hidden; }
     .progress[hidden] { display: none; }
     .progress i { display: block; height: 100%; width: 0; background: var(--accent);
-      transition: width .2s linear; }
+      transition: width .32s var(--ease-standard); }
     #hint.warn { color: #c2410c; }
     #hint.ok { color: #15803d; }
   </style>

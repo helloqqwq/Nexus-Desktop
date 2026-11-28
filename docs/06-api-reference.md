@@ -92,7 +92,7 @@ await window.pywebview.api.win('drag_end');
 | Method | Arguments | Returns | Notes |
 | --- | --- | --- | --- |
 | `history_list(payload?)` | `{kind: 'sessions'|'files'|'tools', limit?: number}` | `{ok, items}` | Defaults to `sessions`, 40 items |
-| `history_get(payload)` | `{id}` | `{ok, session, messages}` | Read one session and its messages |
+| `history_get(payload)` | `{id, before_id?, limit?}` | `{ok, session, messages, has_more, oldest_id, total}` | Paged loading: without `before_id` returns the latest page (default 200, max 500); with `before_id` returns an older page. `messages` are in ascending id order; the frontend loops until `has_more=false` and then renders the full history |
 | `history_delete(payload)` | `{id}` | `{ok}` | Delete a session and its messages |
 
 ### 2.4 Files and screenshots
@@ -101,8 +101,8 @@ await window.pywebview.api.win('drag_end');
 | --- | --- | --- | --- |
 | `open_path(path)` | path string | `{ok}` | Open a file or folder with the default program |
 | `reveal_path(path)` | path string | `{ok}` | Select the file in Explorer |
-| `workspace_tree()` | none | `{ok, root, items[]}` | File tree of the output directory; nodes are `{type:'dir'|'file', name, path, size?, children?}`, at most 3 levels deep and 280 entries |
-| `read_preview(payload)` | `{path}` | `{ok, kind:'markdown'|'text'|'html'|'image'|'binary', name, path, size, content?, data_url?}` | Preview a file in the output directory or a recently generated file; text ≤512KB, images ≤12MB; HTML is returned as source and rendered by the frontend iframe |
+| `workspace_tree(payload?)` | `{session_id?, workspace?}` | `{ok, root, items[]}` | File tree of the current session workspace, falling back to the output directory; nodes are `{type:'dir'|'file', name, path, size?, children?}`, at most 3 levels deep and 280 entries |
+| `read_preview(payload)` | `{path, session_id?, workspace?}` | `{ok, kind:'markdown'|'text'|'html'|'image'|'binary', name, path, size, content?, data_url?}` | Preview a file in the session workspace, the output directory, or a recently generated file; text ≤512KB, images ≤12MB; HTML is returned as source and rendered by the frontend iframe |
 | `capture_screen(payload?)` | `{mode?: 'region', region?: {left,top,right,bottom}}` | `{ok, base64, data_url, width, height, region?}` / `{ok:false, cancelled?:true, error}` | No arguments means full screen; `mode:'region'` draws a Tk overlay for selection (`GetCursorPos` physical coordinates), independent of the system snipping tool; a `region` may also be passed directly for cropping |
 | `voice_toggle()` | none | `{ok, recording}` / `{ok:false, error}` | Local voice input: starts recording if idle, otherwise stops and transcribes; downloads the model in the background if missing |
 | `voice_status()` | none | `{ok, ready, downloading, recording}` | Query local voice model and recording state |
@@ -214,6 +214,8 @@ Python → frontend, always in this shape:
 {"type": "event-name", "...": "fields"}
 ```
 
+Conversation events carry both `session_id` and the current `run_id` (echoed from the `send` request). The frontend first drops events from other sessions, then drops late streaming, tool, file and end events from a previous run. `changes` keeps its `run_id` so it can be inserted after the current run's answer.
+
 | Event | Fields | Notes |
 | --- | --- | --- |
 | `state` | `status`: `thinking` / `working` / `idle` / `error` | Current run state |
@@ -236,11 +238,12 @@ Python → frontend, always in this shape:
 | `voice_partial` | `text` | Temporary live transcription, refreshed about every 1.4 s while recording |
 | `voice_level` | `level`, `bands?` | Microphone level 0–1 and 9 band energies, about 12 times per second, used for the waveform animation |
 | `voice_result` | `text` | Final local transcription; replaces the temporary text |
-| `control_state` | `active`, `released?` | Whether the AI is controlling the screen; enabled while `ui_act` runs, disabled when the task ends or on ESC |
+| `control_state` | `active`, `released?` | Whether the AI is in Computer Control mode; enabled while desktop tools run. ESC only hands control back and leaves the mode (`released=true`); the run continues and the model receives a `release_control` tool result saying the user took over |
 | `todo` | `items`: `[{text,status}]` | Todo list update |
-| `files` | `items`: `[{path,name,size}]` | Generated files or screenshots added to the panel |
+| `files` | `items`: `[{path,name,size}]`, `run_id?` | Generated files or screenshots added to the panel; attached to the current run only |
+| `changes` | `items`, `total`, `more`, `added`, `removed`, `run_id?` | Turn change summary; the frontend inserts it after the current run's answer using `run_id` |
 | `settings_changed` | `settings` | Broadcast after settings are saved |
-| `run_end` | `session_id` | The current turn ended (success, failure or stop) |
+| `run_end` | `session_id`, `run_id` | The current turn ended (success, failure or stop) |
 
 Event examples:
 

@@ -6,13 +6,17 @@
 """
 from __future__ import annotations
 
+import copy
 import json
+import logging
 import sqlite3
 import threading
 import time
 from pathlib import Path
 
 from .secret import SecretBox
+
+log = logging.getLogger("nexus.store")
 
 
 def _now() -> str:
@@ -24,6 +28,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL DEFAULT '新对话',
     mode TEXT NOT NULL DEFAULT 'supervised',
+    workspace TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -110,6 +115,8 @@ class Store:
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        self._usage_cache_key = None
+        self._usage_cache = None
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=NORMAL")
@@ -126,6 +133,8 @@ class Store:
             self._conn.execute("ALTER TABLE sessions ADD COLUMN summary TEXT DEFAULT ''")
         if "summary_upto" not in cols:
             self._conn.execute("ALTER TABLE sessions ADD COLUMN summary_upto INTEGER DEFAULT 0")
+        if "workspace" not in cols:
+            self._conn.execute("ALTER TABLE sessions ADD COLUMN workspace TEXT NOT NULL DEFAULT ''")
         schedule_cols = {row[1] for row in self._conn.execute("PRAGMA table_info(schedules)")}
         if "once" not in schedule_cols:
             self._conn.execute("ALTER TABLE schedules ADD COLUMN once INTEGER NOT NULL DEFAULT 0")
@@ -177,15 +186,35 @@ class Store:
             self._conn.close()
 
     # ---------- sessions ----------
-    def create_session(self, title: str = "新对话", mode: str = "supervised") -> int:
+    def create_session(self, title: str = "新对话", mode: str = "supervised",
+                       workspace: str = "") -> int:
         now = _now()
         with self._lock:
             cur = self._conn.execute(
-                "INSERT INTO sessions(title, mode, created_at, updated_at) VALUES(?,?,?,?)",
-                (self._box.encrypt_text(title or "新对话"), mode, now, now),
+                "INSERT INTO sessions(title, mode, workspace, created_at, updated_at) "
+                "VALUES(?,?,?,?,?)",
+                (self._box.encrypt_text(title or "新对话"), mode,
+                 str(workspace or ""), now, now),
             )
             self._conn.commit()
             return int(cur.lastrowid)
+
+    def set_session_workspace(self, session_id: int, workspace: str) -> bool:
+        """为还没有工作区的会话补选工作区；已设置过的会话不可更改。"""
+        text = str(workspace or "").strip()
+        if not text:
+            return False
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT workspace FROM sessions WHERE id=?", (session_id,)
+            ).fetchone()
+            if row is None or str(row["workspace"] or "").strip():
+                return False
+            self._conn.execute(
+                "UPDATE sessions SET workspace=? WHERE id=?", (text, session_id)
+            )
+            self._conn.commit()
+            return True
 
     def touch_session(self, session_id: int, title: str | None = None) -> None:
         with self._lock:
@@ -258,8 +287,9 @@ class Store:
                  self._box.encrypt_text(meta_text), _now()),
             )
             self._conn.commit()
-            session_id_val = int(cur.lastrowid)
-        return session_id_val
+            msg_id = int(cur.lastrowid)
+        log.info("消息落库：会话 %s，%s，id=%s", session_id, role, msg_id)
+        return msg_id
 
     def messages(self, session_id: int, limit: int = 200) -> list[dict]:
         with self._lock:
@@ -277,6 +307,32 @@ class Store:
                 (session_id, int(limit)),
             ).fetchall()
         return self._decrypt_messages(reversed(rows))
+
+    def messages_before(self, session_id: int, before_id: int,
+                        limit: int = 200) -> list[dict]:
+        """返回指定消息 id 之前的一页消息，仍按时间正序；用于分段提取全部历史。"""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM messages WHERE session_id=? AND id<? "
+                "ORDER BY id DESC LIMIT ?",
+                (session_id, int(before_id), int(limit)),
+            ).fetchall()
+        return self._decrypt_messages(reversed(rows))
+
+    def has_messages_before(self, session_id: int, before_id: int) -> bool:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM messages WHERE session_id=? AND id<? LIMIT 1",
+                (session_id, int(before_id)),
+            ).fetchone()
+        return row is not None
+
+    def count_messages(self, session_id: int) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) FROM messages WHERE session_id=?", (session_id,),
+            ).fetchone()
+        return int(row[0]) if row else 0
 
     def messages_after(self, session_id: int, after_id: int = 0,
                        limit: int = 50000) -> list[dict]:
@@ -307,6 +363,115 @@ class Store:
                     "estimate": int(meta.get("estimate") or 0),
                 }
         return None
+
+    def usage_summary(self, limit: int = 8000) -> dict:
+        """汇总供应商回传的真实 usage，按会话、模型、日期与小时分桶。
+
+        meta 是加密字段，无法直接用 SQL 聚合；这里只在助手消息的条数或最大 id
+        变化时重新扫描，面板高频刷新不会重复解密全部历史。
+        """
+        limit = max(1, min(50000, int(limit or 8000)))
+        with self._lock:
+            stat = self._conn.execute(
+                "SELECT COUNT(*) AS total, MAX(id) AS last_id FROM messages "
+                "WHERE role='assistant' AND meta IS NOT NULL"
+            ).fetchone()
+            key = (int(stat["total"] or 0), int(stat["last_id"] or 0), limit)
+            if self._usage_cache_key == key and self._usage_cache is not None:
+                return copy.deepcopy(self._usage_cache)
+            rows = self._conn.execute(
+                "SELECT id, session_id, meta, created_at FROM messages "
+                "WHERE role='assistant' AND meta IS NOT NULL "
+                "ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        buckets: dict[tuple, dict] = {}
+        scanned = 0
+        first_at = ""
+        last_at = ""
+        for row in rows:
+            created = str(row["created_at"] or "")
+            if created:
+                if not last_at or created > last_at:
+                    last_at = created
+                if not first_at or created < first_at:
+                    first_at = created
+            meta_text = self._box.decrypt_text(row["meta"])
+            if not meta_text:
+                continue
+            try:
+                meta = json.loads(meta_text)
+            except json.JSONDecodeError:
+                continue
+            usage = meta.get("usage") if isinstance(meta, dict) else None
+            if not isinstance(usage, dict):
+                continue
+            input_tokens = max(0, int(usage.get("input") or 0))
+            output_tokens = max(0, int(usage.get("output") or 0))
+            cache_read = max(0, int(usage.get("cache_read") or 0))
+            cache_write = max(0, int(usage.get("cache_write") or 0))
+            total = input_tokens + output_tokens + cache_read + cache_write
+            if total <= 0:
+                continue
+            scanned += 1
+            try:
+                parsed = time.strptime(created, "%Y-%m-%d %H:%M:%S")
+                weekday, hour = int(parsed.tm_wday), int(parsed.tm_hour)
+            except (ValueError, TypeError):
+                now = time.localtime()
+                weekday, hour = int(now.tm_wday), int(now.tm_hour)
+            day = created[:10] if len(created) >= 10 else time.strftime("%Y-%m-%d")
+            prompt = input_tokens + cache_read + cache_write
+            if prompt <= 32768:
+                bucket = 32768
+            elif prompt <= 131072:
+                bucket = 131072
+            elif prompt <= 262144:
+                bucket = 262144
+            elif prompt <= 524288:
+                bucket = 524288
+            elif prompt <= 1048576:
+                bucket = 1048576
+            else:
+                bucket = 0
+            provider = str(meta.get("provider") or "")
+            model = str(meta.get("model") or "")
+            group_key = (int(row["session_id"] or 0), provider, model, day,
+                         weekday, hour, bucket, output_tokens >= 200)
+            item = buckets.get(group_key)
+            if item is None:
+                item = {
+                    "session_id": int(row["session_id"] or 0),
+                    "provider": provider,
+                    "model": model,
+                    "day": day,
+                    "weekday": weekday,
+                    "hour": hour,
+                    "input_bucket": bucket,
+                    "output_ge_200": output_tokens >= 200,
+                    "input": 0, "output": 0,
+                    "cache_read": 0, "cache_write": 0,
+                    "total": 0, "messages": 0,
+                }
+                buckets[group_key] = item
+            item["input"] += input_tokens
+            item["output"] += output_tokens
+            item["cache_read"] += cache_read
+            item["cache_write"] += cache_write
+            item["total"] += total
+            item["messages"] += 1
+        result = {
+            "ok": True,
+            "scanned": scanned,
+            "truncated": len(rows) >= limit,
+            "first_at": first_at,
+            "last_at": last_at,
+            "groups": sorted(buckets.values(), key=lambda x: (
+                x["session_id"], x["provider"], x["model"], x["day"], x["hour"])),
+        }
+        with self._lock:
+            self._usage_cache_key = key
+            self._usage_cache = result
+        return copy.deepcopy(result)
 
     def _decrypt_messages(self, rows) -> list[dict]:
         out = []

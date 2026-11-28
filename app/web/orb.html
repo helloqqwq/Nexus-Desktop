@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <title>NexusOrb</title>
   <style>
-    :root { --accent: #4176e6; --warn: #f59e0b; --error: #ef4444; --ink: #0f1115; --lx: 0px; --ly: 0px; }
+    :root { --accent: #4176e6; --warn: #f59e0b; --error: #ef4444; --ink: #0f1115; --lx: 0px; --ly: 0px;
+      --ease-standard: cubic-bezier(.2, 0, 0, 1); --ease-enter: cubic-bezier(.16, 1, .3, 1); }
     * { box-sizing: border-box; }
     html, body {
       margin: 0; width: 100%; height: 100%; overflow: hidden;
@@ -21,8 +22,9 @@
       border: 1px solid var(--ink);
       box-shadow: inset 0 1px 2px rgba(255,255,255,.9), inset 0 -3px 6px rgba(16,24,40,.05);
       display: grid; place-items: center;
-      transition: filter .16s ease, transform .18s ease;
+      transition: filter .16s var(--ease-standard), transform .18s var(--ease-standard);
     }
+    body.pop .stage { animation: pop .34s var(--ease-enter); }
     .stage:hover { filter: brightness(1.03); }
     .stage:active { filter: brightness(.97); }
 
@@ -30,7 +32,7 @@
     .ring {
       width: 16px; height: 16px; border-radius: 50%;
       border: 1px solid rgba(15,17,21,.82);
-      position: relative; transition: transform .18s ease;
+      position: relative; transition: transform .34s var(--ease-enter);
       animation: ring-breathe 4.2s ease-in-out infinite;
     }
     .stage:hover .ring { transform: scale(1.1); }

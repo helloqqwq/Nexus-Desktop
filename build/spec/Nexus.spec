@@ -55,6 +55,15 @@ a = Analysis(
         'pandas', 'matplotlib', 'scipy', 'torch', 'torchvision', 'tensorflow',
         'triton', 'IPython', 'pygments', 'jedi', 'parso', 'nbformat',
         'nbconvert', 'jupyter', 'jupyter_client', 'jupyter_core', 'notebook',
+        # Pythonwin 只带一个 5.4MB 的 mfc140u.dll，Nexus 完全不用 win32ui；
+        # pypinyin 只被 sherpa-onnx 的可选关键字检索函数引用；
+        # Cython / gevent 是本机其它项目带入的间接依赖，运行时不会用到。
+        'win32ui', 'Pythonwin', 'pypinyin', 'Cython', 'gevent',
+        'av', 'pyarrow', 'polars', 'flask', 'pyximport',
+        'tkinter.test', 'test', 'unittest.test',
+        # 运行时不使用 setuptools/pkg_resources；带上它们会让 PyInstaller
+        # 注入 pkg_resources 运行时钩子，启动即多占约 10MB 内存。
+        'pkg_resources', 'setuptools', '_distutils_hack', 'distutils',
     ],
     noarchive=False,
     optimize=0,
@@ -80,12 +89,18 @@ exe = EXE(
     version=_VERSION_FILE,
     icon=os.path.join(ROOT, 'app', 'web', 'assets', 'nexus.ico'),
 )
+# 常驻进程加载的大 DLL 不做 UPX：UPX 在加载时会把整个镜像解压到私有内存，
+# 例如 python311.dll 5.8MB、libcrypto 5.2MB，常驻工作集会白白多出 10MB。
+_UPX_EXCLUDE = [
+    'python311.dll', 'libcrypto-3.dll', 'libssl-3.dll',
+    'sqlite3.dll', 'unicodedata.pyd', 'python3.dll',
+]
 coll = COLLECT(
     exe,
     a.binaries,
     a.datas,
     strip=False,
     upx=True,
-    upx_exclude=[],
+    upx_exclude=_UPX_EXCLUDE,
     name=_NAME,
 )

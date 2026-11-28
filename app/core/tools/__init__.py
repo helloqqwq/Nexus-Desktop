@@ -1,12 +1,18 @@
-"""工具装配：一次性注册全部工具。"""
+"""工具装配：所有工具都由内置或第三方插件注册。"""
 from __future__ import annotations
 
 from ..config import Config
 from ..safety import Safety
 from ..store import Store
-from . import (app_tools, desktop_tools, diag_tools, fs_tools,
-               interaction_tools, office_tools, shell_tool, skill_tools, web_tools)
 from .registry import Registry, Tool
+
+# 电脑控制模式：接管屏幕期间只能使用这些工具，退出后才可以写文件、跑命令。
+# 与 desktop_tools 中的屏幕接管、app_tools 中的程序启动保持一致。
+CONTROL_TOOLS = frozenset({
+    "release_control",
+    "ui_windows", "ui_tree", "ui_find", "ui_act", "app_focus_capture",
+    "screenshot_capture", "app_open", "app_launch",
+})
 
 # 安全模式只保留读取类工具，任何会改动系统或文件的工具都不可见。
 SAFE_EXCLUDE = {
@@ -16,28 +22,32 @@ SAFE_EXCLUDE = {
     "ui_act",
     "schedule_task", "cancel_schedule",
     "docx_write", "xlsx_write", "pptx_write", "html_to_pptx", "office_edit",
+    "plugin_create",
 }
 
 
-def exclude_for(mode: str) -> set[str]:
+def exclude_for(mode: str, registry: Registry | None = None) -> set[str]:
     mode = (mode or "supervised").lower()
     if mode == "safe":
-        return set(SAFE_EXCLUDE)
+        exclude = set(SAFE_EXCLUDE)
+        manager = getattr(registry, "plugins", None) if registry is not None else None
+        if manager is not None:
+            try:
+                exclude |= manager.safe_exclude()
+            except Exception:
+                pass
+        return exclude
     return set()
 
 
 def build(config: Config, safety: Safety, store: Store | None = None) -> Registry:
+    from ..plugins import PluginManager
+
     reg = Registry()
-    fs_tools.register(reg, config, safety)
-    shell_tool.register(reg, config, safety)
-    diag_tools.register(reg, config, safety)
-    app_tools.register(reg, config, safety)
-    desktop_tools.register(reg, config, safety)
-    web_tools.register(reg, config, safety)
-    interaction_tools.register(reg, config, safety)
-    office_tools.register(reg, config, safety)
-    skill_tools.register(reg, config, safety, store)
+    manager = PluginManager(config, safety, store, reg)
+    manager.discover()
+    manager.ensure_ready()
     return reg
 
 
-__all__ = ["build", "Registry", "Tool", "SAFE_EXCLUDE", "exclude_for"]
+__all__ = ["build", "Registry", "Tool", "SAFE_EXCLUDE", "CONTROL_TOOLS", "exclude_for"]

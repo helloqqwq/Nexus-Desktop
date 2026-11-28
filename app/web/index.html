@@ -71,7 +71,7 @@
       <div class="side-foot">
         <button class="side-mode" id="sideModeBtn" data-i18n-title="切换运行模式" title="切换运行模式">
           <span class="side-mode-dot"></span>
-          <span class="side-mode-text" data-i18n="监管模式">监管模式</span>
+          <span class="side-mode-text" data-i18n="受限制">受限制</span>
         </button>
         <button class="icon-btn" id="themeBtn" data-i18n-title="切换外观" title="切换外观" data-i18n-aria="切换外观" aria-label="切换外观">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -94,8 +94,15 @@
           </button>
           <div class="topbar-title">
             <span id="viewTitle" data-i18n="新对话">新对话</span>
-            <span class="badge" id="modeBadge" data-i18n="监管">监管</span>
+            <span class="badge act" id="modeBadge" data-activity="idle" aria-live="polite"><i class="act-dot"></i><span id="modeBadgeText">空闲</span></span>
+            <button class="ws-chip" id="wsChip" data-i18n-title="选择工作区" title="选择工作区">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>
+              </svg>
+              <span id="wsChipName" data-i18n="选择工作区">选择工作区</span>
+            </button>
           </div>
+          <div class="plugin-bar" id="pluginBar" hidden></div>
         </div>
         <div class="topbar-actions">
           <button class="icon-btn" id="rpToggle" data-i18n-title="文件面板" title="文件面板" data-i18n-aria="文件面板" aria-label="文件面板">
@@ -122,6 +129,8 @@
           </button>
         </div>
       </header>
+
+      <div class="plugin-window-layer" id="pluginWindowLayer"></div>
 
       <section class="view" id="viewChat">
         <div class="messages" id="messages">
@@ -245,6 +254,8 @@
             <button class="settings-nav-item active" data-target="groupAccount" data-i18n="账号与语言">账号与语言</button>
             <button class="settings-nav-item" data-target="groupModel" data-i18n="模型与 API">模型与 API</button>
             <button class="settings-nav-item" data-target="groupSkills" data-i18n="技能与提示词">技能与提示词</button>
+            <button class="settings-nav-item" data-target="groupPlugins" data-i18n="插件">插件</button>
+            <button class="settings-nav-item" data-target="groupAppearance" data-i18n="界面外观">界面外观</button>
             <button class="settings-nav-item" data-target="groupMemory" data-i18n="记忆">记忆</button>
             <button class="settings-nav-item" data-target="groupContext" data-i18n="上下文">上下文</button>
             <button class="settings-nav-item" data-target="groupMode" data-i18n="运行时模式">运行时模式</button>
@@ -436,6 +447,108 @@
               </div>
             </section>
 
+            <section class="settings-page" data-page="groupPlugins" hidden>
+              <div class="settings-head">
+                <div class="settings-title" data-i18n="插件">插件</div>
+                <div class="settings-sub" data-i18n="把插件文件夹或 .zip 放进 Plugins 目录，几秒内自动加载；工具、技能、提示词、命令、面板与主界面改动都可以由插件提供">把插件文件夹或 .zip 放进 Plugins 目录，几秒内自动加载；工具、技能、提示词、命令、面板与主界面改动都可以由插件提供</div>
+              </div>
+
+              <div class="group">
+                <div class="group-title-row">
+                  <div class="group-title" data-i18n="已安装">已安装</div>
+                  <span class="skill-count" id="pluginCount"></span>
+                </div>
+                <div class="field-note plugin-drop-hint">
+                  <span data-i18n="把插件文件夹或 .zip 放进">把插件文件夹或 .zip 放进</span>
+                  <code id="pluginDropDir"></code>
+                  <span data-i18n="几秒内自动加载，无需重启">几秒内自动加载，无需重启</span>
+                </div>
+                <div class="skill-toolbar">
+                  <button class="btn primary sm" id="pluginInstallFolderBtn" data-i18n="从文件夹安装">从文件夹安装</button>
+                  <button class="btn ghost sm" id="pluginInstallZipBtn" data-i18n="从 ZIP 安装">从 ZIP 安装</button>
+                  <button class="btn ghost sm" id="pluginDirBtn" data-i18n="打开插件目录">打开插件目录</button>
+                  <button class="btn text sm" id="pluginRefreshBtn" data-i18n="刷新">刷新</button>
+                </div>
+                <div class="plugin-list" id="pluginList"></div>
+                <div class="field-note" data-i18n="插件是本地程序，拥有与当前用户相同的文件与网络权限；只安装你信任的来源。">插件是本地程序，拥有与当前用户相同的文件与网络权限；只安装你信任的来源。</div>
+                <div class="field-note" data-i18n="放进插件文件夹的第三方插件会自动启用；也可以在列表中单独停用，停用后不再自动加载。">放进插件文件夹的第三方插件会自动启用；也可以在列表中单独停用，停用后不再自动加载。</div>
+              </div>
+
+              <div class="group">
+                <div class="group-title" data-i18n="插件系统">插件系统</div>
+                <label class="switch-row">
+                  <input type="checkbox" id="setPluginsEnabled">
+                  <span data-i18n="启用第三方插件">启用第三方插件</span>
+                </label>
+                <div class="field-note" data-i18n="内置插件始终加载，可在上方列表中单独停用；关闭此项只影响第三方插件。">内置插件始终加载，可在上方列表中单独停用；关闭此项只影响第三方插件。</div>
+                <label class="switch-row">
+                  <input type="checkbox" id="setPluginsAllowUser">
+                  <span data-i18n="允许安装第三方插件">允许安装第三方插件</span>
+                </label>
+                <label class="switch-row">
+                  <input type="checkbox" id="setPluginsAutoload">
+                  <span data-i18n="自动加载放入插件文件夹的插件">自动加载放入插件文件夹的插件</span>
+                </label>
+                <div class="field-note" data-i18n="关闭后，放在文件夹里的新插件需要手动启用；已停用的插件不会被自动加载。">关闭后，放在文件夹里的新插件需要手动启用；已停用的插件不会被自动加载。</div>
+                <label class="switch-row">
+                  <input type="checkbox" id="setPluginsAllowUi">
+                  <span data-i18n="允许插件修改界面">允许插件修改界面</span>
+                </label>
+                <div class="field-note" data-i18n="插件可以向主界面注入样式和动效；关闭后只保留内置插件与用户自定义外观。">插件可以向主界面注入样式和动效；关闭后只保留内置插件与用户自定义外观。</div>
+                <label class="field"><span data-i18n="第三方插件空闲退出（秒）">第三方插件空闲退出（秒）</span>
+                  <input id="setPluginsIdle" type="number" min="30" max="3600" step="30">
+                </label>
+                <div class="field-note" data-i18n="插件进程空闲超过该时间后退出，下次调用时自动重启；用于控制常驻占用。">插件进程空闲超过该时间后退出，下次调用时自动重启；用于控制常驻占用。</div>
+              </div>
+            </section>
+
+            <section class="settings-page" data-page="groupAppearance" hidden>
+              <div class="settings-head">
+                <div class="settings-title" data-i18n="界面外观">界面外观</div>
+                <div class="settings-sub" data-i18n="背景、动效与自定义样式；插件可以在此基础上继续改进界面">背景、动效与自定义样式；插件可以在此基础上继续改进界面</div>
+              </div>
+
+              <div class="group">
+                <div class="group-title" data-i18n="背景图片">背景图片</div>
+                <div class="skill-toolbar">
+                  <button class="btn ghost sm" id="bgPickBtn" data-i18n="选择图片">选择图片</button>
+                  <button class="btn text sm" id="bgClearBtn" data-i18n="移除背景">移除背景</button>
+                </div>
+                <div class="field-note" id="bgState" data-i18n="未设置背景图片。">未设置背景图片。</div>
+                <label class="field"><span data-i18n="暗化程度">暗化程度</span>
+                  <div class="input-row">
+                    <input id="setBgDim" type="range" min="0" max="90" step="5" value="35">
+                    <span class="field-status" id="bgDimValue">35%</span>
+                  </div>
+                </label>
+                <label class="field"><span data-i18n="背景模糊">背景模糊</span>
+                  <div class="input-row">
+                    <input id="setBgBlur" type="range" min="0" max="24" step="1" value="0">
+                    <span class="field-status" id="bgBlurValue">0px</span>
+                  </div>
+                </label>
+                <div class="field-note" data-i18n="背景显示在主界面内容后方，侧栏与顶栏会变为半透明。">背景显示在主界面内容后方，侧栏与顶栏会变为半透明。</div>
+              </div>
+
+              <div class="group">
+                <div class="group-title" data-i18n="动效">动效</div>
+                <label class="switch-row">
+                  <input type="checkbox" id="setMotion" checked>
+                  <span data-i18n="启用界面动效">启用界面动效</span>
+                </label>
+                <div class="field-note" data-i18n="关闭后动画与过渡立即完成，适合低占用或远程桌面场景；插件动效同样受此开关控制。">关闭后动画与过渡立即完成，适合低占用或远程桌面场景；插件动效同样受此开关控制。</div>
+              </div>
+
+              <div class="group">
+                <div class="group-title" data-i18n="自定义样式">自定义样式</div>
+                <label class="field"><span data-i18n="CSS">CSS</span>
+                  <textarea id="setCustomCss" rows="6" spellcheck="false" data-i18n-placeholder="例如：:root { --accent: #7a5af8; }" placeholder="例如：:root { --accent: #7a5af8; }"></textarea>
+                </label>
+                <div class="field-note" data-i18n="样式会在保存后立即生效，并优先于插件注入的样式。">样式会在保存后立即生效，并优先于插件注入的样式。</div>
+                <button class="btn text sm" id="appearanceResetBtn" data-i18n="恢复默认外观">恢复默认外观</button>
+              </div>
+            </section>
+
             <section class="settings-page" data-page="groupMemory" hidden>
               <div class="settings-head">
                 <div class="settings-title" data-i18n="记忆">记忆</div>
@@ -509,11 +622,11 @@
               <label class="field"><span data-i18n="模式">模式</span>
                 <select id="setMode">
                   <option value="safe" data-i18n="安全（只读，不修改文件、不执行命令）">安全（只读，不修改文件、不执行命令）</option>
-                  <option value="supervised" data-i18n="监管（执行命令和运行程序需要你同意，写文件不需要）">监管（执行命令和运行程序需要你同意，写文件不需要）</option>
-                  <option value="full" data-i18n="全部下放（自主执行任何命令，风险由你承担）">全部下放（自主执行任何命令，风险由你承担）</option>
+                  <option value="supervised" data-i18n="受限制（执行命令和运行程序需要你同意，写文件不需要）">受限制（执行命令和运行程序需要你同意，写文件不需要）</option>
+                  <option value="full" data-i18n="完全访问（自主执行任何命令，风险由你承担）">完全访问（自主执行任何命令，风险由你承担）</option>
                 </select>
               </label>
-              <div class="field-note" data-i18n="安全模式只保留读取类工具；监管模式在执行命令、运行程序和修改系统前询问你，写入文件不询问；全部下放不再询问，由你承担全部责任。">安全模式只保留读取类工具；监管模式在执行命令、运行程序和修改系统前询问你，写入文件不询问；全部下放不再询问，由你承担全部责任。</div>
+              <div class="field-note" data-i18n="安全只保留读取类工具；受限制在执行命令、运行程序和修改系统前询问你，写入文件不询问；完全访问不再询问，由你承担全部责任。">安全只保留读取类工具；受限制在执行命令、运行程序和修改系统前询问你，写入文件不询问；完全访问不再询问，由你承担全部责任。</div>
             </div>
             </section>
 
@@ -875,6 +988,23 @@
         <span class="modal-spacer"></span>
         <button class="btn text" id="memoryEditCancel" data-i18n="取消">取消</button>
         <button class="btn primary" id="memoryEditSave" data-i18n="保存">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="pluginDetailMask" hidden>
+    <div class="modal plugin-detail-modal">
+      <div class="modal-title-row">
+        <div class="modal-title" id="pluginDetailTitle" data-i18n="插件详情">插件详情</div>
+        <button type="button" class="icon-btn" id="pluginDetailClose" data-i18n-title="关闭弹窗" title="关闭弹窗" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>
+        </button>
+      </div>
+      <div class="plugin-detail" id="pluginDetailBody"></div>
+      <div class="modal-actions">
+        <button class="btn text" id="pluginDetailOpenDir" data-i18n="打开插件目录">打开插件目录</button>
+        <span class="modal-spacer"></span>
+        <button class="btn primary" id="pluginDetailDone" data-i18n="完成">完成</button>
       </div>
     </div>
   </div>

@@ -2,7 +2,7 @@
 
 # Nexus
 
-**一个真正能操作 Windows 的本地 AI 助手：读写文件、执行命令、点击界面，全部在你的电脑上完成。**
+**一个真正能操作 Windows 的本地 AI 助手：读写文件、执行命令、点击界面，还能让 AI 给自己写插件。**
 
 Windows 10 / 11 · 安装即用 · 数据本地加密 · MIT 开源
 
@@ -21,7 +21,7 @@ Windows 10 / 11 · 安装即用 · 数据本地加密 · MIT 开源
 
 - **数据留在本机。** 对话、设置、API Key 全部加密存放，密钥由 Windows DPAPI 绑定当前账户；没有云端账号，没有遥测。
 - **真的能操作电脑。** 通过 Windows UI Automation 读取界面树、定位控件并点击输入，不是靠截图猜坐标，也不会盲点。
-- **能力可以长出来。** 技能、系统提示词、长期记忆与定时任务都可复用；模型在对话中自己决定何时调用，不需要你写工作流。
+- **能力可以自己长出来。** 插件文件夹或 ZIP 直接放进 `Plugins`，几秒内热加载；插件能加工具、技能、命令、面板，甚至改主界面。内置「插件创作」，AI 可以按插件规范给你写新插件。
 
 它面向的是「想让 AI 直接把这台电脑上的事做完」的人：排查网络、整理文件、生成文档、做单文件网页、重复的软件操作。
 
@@ -32,14 +32,23 @@ Windows 10 / 11 · 安装即用 · 数据本地加密 · MIT 开源
 | 数据位置 | 云端同步为主 | 云端 | 本机加密，密钥不出本机 |
 | 操作范围 | 只能对话 | 只能操作网页 | 本机文件、命令、桌面软件界面 |
 | 权限控制 | 通常只有开关 | 通常全权 | 安全 / 监管 / 全部下放三级，逐条确认 |
-| 扩展方式 | 固定功能 | 固定流程 | 技能、系统提示词与长期记忆 |
+| 扩展方式 | 固定功能 | 固定流程 | 插件系统：工具、技能、命令、面板与主界面注入 |
 | 依赖 | 需要账号 | 需要账号 | 只需一个你自己的模型 API Key |
 
 ## 界面演示
 
 ![Nexus 界面演示](docs/screenshots/nexus-demo.gif)
 
-20 秒实录：只说一句「帮我修好」，Nexus 自己诊断出 DNS 故障、确认后改好设置、复检生效，并把修复报告留在右侧。
+20 秒实录：插件系统。左上角 `+` 打开插件面板，多个插件同时运行；插件可以提供工具、命令和独立窗口，把插件文件夹或 ZIP 放进 `Plugins` 几秒内自动加载。
+
+## 插件系统（0.3.0）
+
+- **放入即用**：把插件文件夹或 `.zip` 放进 `Plugins`，约 4 秒自动发现并启用；删除目录即停止并注销工具，不需要重启。
+- **插件能做什么**：注册工具、技能、系统提示词、`/` 命令、独立面板，或向主界面注入 CSS/JS；面板是应用内窗口，支持多开、标签切换、拖动、缩放和最小化。
+- **AI 自己写插件**：内置「插件创作」插件与工作台面板，模型先查 `plugin_api` 与 `plugin_detail`，再按清单规范生成文件，写完热加载。你可以在对话里直接说「给我做一个……插件」。
+- **兼容旧目录**：旧的 `plugins` 与早期 `GameData` 目录仍会被扫描，已有插件不用搬家。
+
+安装版的插件目录是 `%APPDATA%\Nexus\Plugins`，绿色版是 `Nexus.exe` 同级的 `Plugins`。
 
 ## 开始使用
 
@@ -79,6 +88,9 @@ Windows 10 / 11 · 安装即用 · 数据本地加密 · MIT 开源
 | 联网搜索 | DeepSeek Search / Fetch，读取网页正文 |
 | 定时任务 | 延时或定时执行一次性提示词任务，可在设置里查看与取消 |
 | 技能与提示词 | 用 `/` 调用可复用技能；可创建多条 Markdown 系统提示词并实时预览；模型记住稳定偏好，记忆可查看、编辑、删除 |
+| 插件 | `Plugins` 放入即用：插件文件夹或 ZIP 约 4 秒自动加载；可提供工具、技能、提示词、命令、面板与主界面注入；面板支持多窗口、标签、拖动、缩放与最小化；内置插件创作与完整插件 API |
+| 电脑控制模式 | 桌面操作期间只开放电脑控制工具，文件读写和命令需先交还控制权；按 `Esc` 随时拿回键鼠，对话不中断 |
+| 完整历史 | 打开会话分段提取全部消息并显示进度；工具参数、结果与思考过程加密保存，可在历史中展开回看 |
 | 运行时权限 | 安全（只读）/ 监管（执行命令、运行程序需确认，写文件免确认）/ 全部下放（自主执行，责任自负） |
 | 自动更新 | 优先读取自建更新服务的 `update.json`，也可配置 GitHub `owner/repo` 检查 Releases；下载后先校验 SHA-256 |
 
@@ -192,7 +204,7 @@ docs\                  开发规划、设计、进度、日志、接口文档
 
 <div align="center">
 
-**A local-first AI assistant that actually operates Windows: reads and writes files, runs commands, clicks real UI — all on your machine.**
+**A local-first AI assistant that actually operates Windows: reads and writes files, runs commands, clicks real UI — and can write new plugins for itself.**
 
 Windows 10 / 11 · Installer included · Local encryption · MIT licensed
 
@@ -204,7 +216,7 @@ Windows 10 / 11 · Installer included · Local encryption · MIT licensed
 
 - **Your data stays here.** Conversations, settings, and API keys are encrypted on disk; the master key is bound to your Windows account via DPAPI. No cloud account, no telemetry.
 - **It really operates the PC.** Windows UI Automation reads the accessibility tree, finds controls, then clicks and types — no screenshot guessing, no blind coordinates.
-- **It grows through skills.** Skills, system prompts, long-term memory, and scheduled tasks are all reusable; the model decides when to use them, so you never write a workflow.
+- **It grows through plugins.** Drop a plugin folder or ZIP into `Plugins` and it hot-loads within seconds. Plugins can add tools, skills, commands, panels, and main-window UI. The built-in Plugin Creator lets the AI write a new plugin for you.
 
 ### How it differs
 
@@ -213,14 +225,23 @@ Windows 10 / 11 · Installer included · Local encryption · MIT licensed
 | Data | Cloud sync | Cloud | Local, encrypted; keys never leave the PC |
 | Reach | Chat only | Web pages only | Local files, commands, desktop app UIs |
 | Control | On/off | Usually unrestricted | Three permission tiers with per-action confirmation |
-| Extension | Fixed features | Fixed flows | Skills, system prompts, long-term memory |
+| Extension | Fixed features | Fixed flows | Plugin system: tools, skills, commands, panels, and UI injection |
 | Requirement | An account | An account | Just your own model API key |
 
 ### Demo
 
 ![Nexus demo](docs/screenshots/nexus-demo-en.gif)
 
-A 20-second recording: ask it to fix the connection — Nexus diagnoses the DNS failure, applies the fix after one confirmation, re-checks the result, and writes a repair report to the side panel.
+A 20-second recording of the plugin system: open the `+` menu, run several plugins at once, and see how a plugin folder or ZIP dropped into `Plugins` loads within seconds.
+
+### Plugin system (0.3.0)
+
+- **Drop-in**: put a plugin folder or `.zip` into `Plugins`; it is discovered and enabled within about 4 seconds. Remove the folder to stop it and unregister its tools. No restart.
+- **What a plugin can add**: tools, skills, system prompts, slash commands, standalone panels, or CSS/JS injected into the main window. Panels are in-app windows with tabs, drag, resize, and minimize.
+- **The AI writes plugins**: the built-in Plugin Creator and its workbench panel check `plugin_api` and `plugin_detail`, generate the files, and hot-load them. Ask in chat for a new plugin.
+- **Legacy folders** `plugins` and `GameData` are still scanned.
+
+Installer plugin folder: `%APPDATA%\Nexus\Plugins`. Portable: `Plugins` next to `Nexus.exe`.
 
 ### Get started
 
@@ -253,6 +274,9 @@ A 20-second recording: ask it to fix the connection — Nexus diagnoses the DNS 
 | Web search | DeepSeek Search / Fetch with page text extraction |
 | Scheduled tasks | One-shot delayed or timed prompt runs, visible and cancellable in Settings |
 | Skills & prompts | Call reusable skills with `/`; multiple Markdown system prompts with live preview; stable preferences are remembered and editable |
+| Plugins | Drop-in `Plugins` folder: a folder or ZIP loads in about 4 seconds; plugins can add tools, skills, prompts, commands, panels, and main-window UI; panels support tabs, drag, resize, and minimize; Plugin Creator and a complete plugin API are built in |
+| Computer Control | Only desktop control tools are available while the screen is controlled; file edits and commands wait until control is returned; `Esc` takes the mouse and keyboard back without ending the chat |
+| Full history | Every message is paged in with a progress indicator; tool arguments, results, and reasoning are stored encrypted and can be expanded in history |
 | Runtime permissions | Safe (read-only) / Supervised (commands and app launches need approval; file writes do not) / Full access (autonomous; you bear the risk) |
 | Auto update | Reads `update.json` from a self-hosted service first, or checks GitHub Releases for a configured `owner/repo`; SHA-256 verified before install |
 

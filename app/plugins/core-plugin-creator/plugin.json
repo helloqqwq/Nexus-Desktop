@@ -1,0 +1,37 @@
+{
+  "api": 1,
+  "id": "core-plugin-creator",
+  "name": "插件创作",
+  "version": "1.0.0",
+  "description": "让 AI 按固定工作流为你写插件：设计清单、生成文件、热加载、自检与迭代，不用重启 Nexus。",
+  "author": "Nexus",
+  "entry": "bundle.py",
+  "activation": "startup",
+  "permissions": ["tools", "skills", "prompts", "panels"],
+  "panels": [
+    {
+      "id": "main",
+      "title": "插件创作",
+      "path": "panel.html",
+      "width": 880,
+      "height": 620,
+      "toolbar": true,
+      "icon": "◆"
+    }
+  ],
+  "prompts": [
+    {
+      "name": "插件创作",
+      "body": "When the user asks for a new plugin or a change to an existing one, load the plugin-authoring skill and follow it. Before writing files, call plugin_api for the authoritative field reference and plugin_detail to inspect an existing plugin. Do not guess manifest fields, panel bridge names, or hook payloads."
+    }
+  ],
+  "skills": [
+    {
+      "id": "plugin-authoring",
+      "name": "插件创作",
+      "description": "从需求到可运行插件的完整流程：设计清单、写文件、热加载、自检、迭代",
+      "when_to_use": "用户想新增或修改插件、给 Nexus 增加工具/面板/界面改造，或询问插件怎么写时",
+      "path": "skills/plugin-authoring.md"
+    }
+  ]
+}

@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token 消耗</title>
+<style>
+  :root {
+    --bg: var(--nx-bg, #ffffff);
+    --card: var(--nx-layer1, #f8f9fb);
+    --card-2: var(--nx-layer2, #f1f3f5);
+    --line: var(--nx-border1, rgba(0, 0, 0, .06));
+    --line-strong: var(--nx-border2, rgba(0, 0, 0, .12));
+    --text: var(--nx-text, #0f1115);
+    --muted: var(--nx-text2, #61666b);
+    --faint: var(--nx-text3, #9aa0a6);
+    --accent: var(--nx-accent, #4176e6);
+    --accent-soft: var(--nx-accent-soft, rgba(65, 118, 230, .10));
+    --green: #1a9e5c;
+    --warn: #b7791f;
+    --red: #d64545;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--nx-font, "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif);
+    font-size: 13px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    animation: fadeIn .18s ease;
+  }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb {
+    background: var(--line-strong); border-radius: 8px;
+    border: 2px solid transparent; background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover { background: var(--muted); background-clip: content-box; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  .wrap { max-width: 100%; margin: 0 auto; padding: 0 16px 22px; }
+  header {
+    position: sticky; top: 0; z-index: 8;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin: 0 -16px 12px; padding: 12px 16px 10px;
+    background: var(--bg); border-bottom: 1px solid var(--line);
+  }
+  .title {
+    display: flex; align-items: center; gap: 7px; min-width: 0;
+    font-size: 13px; font-weight: 650; letter-spacing: .1px;
+  }
+  .live {
+    width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%;
+    background: var(--green); box-shadow: 0 0 0 3px rgba(26, 158, 92, .13);
+    animation: pulse 2.4s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .38; } }
+  .head-actions {
+    display: flex; align-items: center; gap: 8px;
+    flex: 0 0 auto; white-space: nowrap;
+  }
+  .muted { color: var(--muted); font-size: 11px; }
+  .btn {
+    border: 1px solid var(--line-strong); background: transparent; color: var(--text);
+    height: 28px; padding: 0 10px; border-radius: 7px;
+    font-size: 11.5px; font-family: inherit; white-space: nowrap; cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
+  }
+  .btn:hover:not(:disabled) { background: var(--card-2); border-color: var(--line-strong); }
+  .btn:disabled { opacity: .48; cursor: default; }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; padding: 12px 14px;
+  }
+  .current {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    margin-bottom: 10px; padding: 14px;
+    background:
+      radial-gradient(360px 120px at 0% 0%, var(--accent-soft), transparent 72%),
+      var(--card);
+  }
+  .provider-line {
+    display: flex; align-items: baseline; gap: 7px;
+    color: var(--accent); font-size: 11.5px; font-weight: 600;
+  }
+  .model {
+    font-size: clamp(16px, 4.4vw, 19px); font-weight: 650;
+    letter-spacing: -.1px; margin-top: 2px; word-break: break-word;
+  }
+  .rates { color: var(--muted); font-size: 11px; margin-top: 4px; }
+  .current-side {
+    display: flex; flex-direction: column; align-items: flex-end;
+    gap: 5px; flex: 0 0 auto;
+  }
+  .badge { border-radius: 999px; font-size: 10px; padding: 1px 8px; border: 1px solid transparent; }
+  .badge.peak { color: var(--warn); background: rgba(240, 164, 74, .12); border-color: rgba(240, 164, 74, .26); }
+  .badge.off { color: var(--green); background: rgba(26, 158, 92, .10); border-color: rgba(26, 158, 92, .22); }
+  .badge.tier { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+  .source {
+    color: var(--faint); font-size: 10.5px; text-decoration: none;
+    border-bottom: 1px dashed var(--line-strong);
+  }
+  .source:hover { color: var(--accent); border-bottom-color: var(--accent); }
+  .cards {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px; margin-bottom: 10px;
+  }
+  .metric-label { color: var(--muted); font-size: 10.5px; letter-spacing: .1px; }
+  .metric-cost {
+    font-size: 20px; font-weight: 680; margin-top: 3px;
+    letter-spacing: -.2px; font-variant-numeric: tabular-nums;
+  }
+  .metric-tokens {
+    color: var(--text); font-size: 11.5px; margin-top: 1px;
+    font-variant-numeric: tabular-nums;
+  }
+  .split { color: var(--muted); font-size: 10px; margin-top: 4px; }
+  .note { color: var(--faint); font-size: 10px; line-height: 1.6; margin-top: 3px; }
+  .balance { margin-bottom: 10px; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .row.between { justify-content: space-between; }
+  .row.end { justify-content: flex-end; margin-top: 10px; }
+  .balance-value {
+    font-size: 19px; font-weight: 680; margin-top: 4px;
+    letter-spacing: -.2px; font-variant-numeric: tabular-nums;
+  }
+  .section-title { font-size: 12px; font-weight: 650; letter-spacing: .1px; }
+  .table-wrap { overflow-x: auto; margin-top: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  th, td {
+    padding: 6px 5px; border-bottom: 1px solid var(--line);
+    text-align: left; white-space: nowrap;
+  }
+  th { color: var(--muted); font-weight: 500; font-size: 10px; }
+  tbody tr:hover { background: var(--card-2); }
+  tr:last-child td { border-bottom: none; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .cost { color: var(--accent); }
+  .model-name { font-size: 11.5px; }
+  .tag {
+    display: inline-block; margin-left: 5px; padding: 0 4px; border-radius: 4px;
+    background: rgba(240, 164, 74, .14); color: var(--warn);
+    font-size: 9px; vertical-align: 1px;
+  }
+  .empty { color: var(--faint); font-size: 11.5px; padding: 16px 0 4px; text-align: center; }
+  #customBox { margin-bottom: 10px; }
+  .price-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 9px; }
+  .price-grid label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 10.5px; }
+  .price-grid input, .price-grid select {
+    width: 100%; height: 30px; border: 1px solid var(--line-strong); border-radius: 7px;
+    background: var(--bg); color: var(--text); padding: 0 8px;
+    font-size: 11.5px; font-family: inherit; outline: none;
+  }
+  .price-grid input:focus, .price-grid select:focus { border-color: var(--accent); }
+  footer { margin-top: 12px; }
+  .fine { color: var(--faint); font-size: 10px; line-height: 1.65; margin-top: 3px; }
+
+  @media (max-width: 560px) {
+    .wrap { padding: 0 12px 18px; }
+    header { margin: 0 -12px 10px; padding: 10px 12px 8px; }
+    .cards { gap: 6px; }
+    .cards .card { padding: 8px 8px 9px; border-radius: 10px; }
+    .cards .metric-label { font-size: 9.5px; }
+    .cards .metric-cost { font-size: 15px; }
+    .cards .metric-tokens { font-size: 9.5px; }
+    .cards .split, .cards .note { display: none; }
+    .current { flex-direction: column; gap: 8px; }
+    .current-side { flex-direction: row; flex-wrap: wrap; align-items: center; }
+    th:nth-child(2), td:nth-child(2),
+    th:nth-child(5), td:nth-child(5) { display: none; }
+    .price-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .balance-value { font-size: 17px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    body { animation: none; }
+    .live { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="title"><span class="live"></span>实时用量</div>
+    <div class="head-actions">
+      <span class="muted" id="updated">—</span>
+      <button class="btn" id="refresh" type="button">刷新</button>
+    </div>
+  </header>
+
+  <section class="card current">
+    <div>
+      <div class="provider-line"><span id="providerName">—</span><span class="muted" id="vendor"></span></div>
+      <div class="model" id="modelName">—</div>
+      <div class="rates" id="rates">—</div>
+    </div>
+    <div class="current-side">
+      <span class="badge" id="peakBadge" hidden>—</span>
+      <span class="muted" id="priceVersion">—</span>
+      <a class="source" id="sourceLink" href="#" target="_blank" rel="noreferrer" hidden>价格来源</a>
+    </div>
+  </section>
+
+  <section class="cards">
+    <article class="card">
+      <div class="metric-label">当前会话</div>
+      <div class="metric-cost" id="sessionCost">—</div>
+      <div class="metric-tokens" id="sessionTokens">— tokens</div>
+      <div class="split" id="sessionSplit">—</div>
+      <div class="note" id="sessionNote"></div>
+    </article>
+    <article class="card">
+      <div class="metric-label">今日</div>
+      <div class="metric-cost" id="todayCost">—</div>
+      <div class="metric-tokens" id="todayTokens">— tokens</div>
+      <div class="split" id="todaySplit">—</div>
+      <div class="note" id="todayNote"></div>
+    </article>
+    <article class="card">
+      <div class="metric-label">全部</div>
+      <div class="metric-cost" id="allCost">—</div>
+      <div class="metric-tokens" id="allTokens">— tokens</div>
+      <div class="split" id="allSplit">—</div>
+      <div class="note" id="allNote"></div>
+    </article>
+  </section>
+
+  <section class="card" style="margin-bottom:10px">
+    <div class="row between">
+      <div class="section-title">按模型</div>
+      <span class="muted">真实 usage · 按时段计价</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>模型</th>
+            <th class="num">调用</th>
+            <th class="num">输入</th>
+            <th class="num">输出</th>
+            <th class="num">缓存</th>
+            <th class="num">费用</th>
+          </tr>
+        </thead>
+        <tbody id="modelRows"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="modelEmpty" hidden>还没有可统计的回复。发一条消息后这里会实时更新。</div>
+  </section>
+
+  <section class="card balance">
+    <div class="row between">
+      <div>
+        <div class="metric-label">账户余额</div>
+        <div class="muted" id="balanceProvider">—</div>
+      </div>
+      <button class="btn" id="balanceBtn" type="button">查询余额</button>
+    </div>
+    <div class="balance-value" id="balanceValue">—</div>
+    <div class="note" id="balanceDetail"></div>
+    <div class="note" id="balanceHint"></div>
+  </section>
+
+  <section class="card" id="customBox" hidden>
+    <div class="section-title">自定义价格</div>
+    <p class="note">当前使用自定义厂商。填写每百万 tokens 的价格后，费用按此计算；留空或 0 表示不估算。</p>
+    <div class="price-grid">
+      <label>输入价格 <input id="customInput" type="number" min="0" step="0.01" placeholder="0"></label>
+      <label>缓存命中 <input id="customCache" type="number" min="0" step="0.01" placeholder="0"></label>
+      <label>输出价格 <input id="customOutput" type="number" min="0" step="0.01" placeholder="0"></label>
+      <label>币种
+        <select id="customCurrency">
+          <option value="CNY">人民币 CNY</option>
+          <option value="USD">美元 USD</option>
+        </select>
+      </label>
+    </div>
+    <div class="row end"><button class="btn" id="customSave" type="button">保存价格</button></div>
+  </section>
+
+  <footer>
+    <div class="fine" id="metaLine">—</div>
+    <div class="fine">用量来自供应商回传的 usage；价格表为内置参考价，按公开标准价估算，不含批量折扣、套餐额度、搜索/文件解析/语音等按次计费项。厂商调价后以官方页面为准。</div>
+  </footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var P = window.NexusPlugin;
+  if (!P) {
+    document.body.innerHTML = '<div style="padding:24px;color:#d64545">面板桥接不可用，请重新打开面板。</div>';
+    return;
+  }
+  var $ = function (sel) { return document.querySelector(sel); };
+  var state = { data: null, timer: null, busy: false, balanceKey: '', balanceAt: 0, balanceBusy: false };
+
+  window.addEventListener('message', function (e) {
+    var msg = e.data;
+    if (!msg || msg.source !== 'nexus-host' || msg.type !== 'theme' || !msg.css) return;
+    var style = document.getElementById('nexus-theme');
+    if (!style) {
+      style = document.createElement('style');
+      style.id = 'nexus-theme';
+      document.head.appendChild(style);
+    }
+    style.textContent = msg.css;
+  });
+
+  function fmtInt(value) {
+    return Number(value || 0).toLocaleString('zh-CN');
+  }
+  function fmtCost(value, currency) {
+    if (value === null || value === undefined || isNaN(Number(value))) return '—';
+    var v = Number(value);
+    var symbol = String(currency || 'CNY').toUpperCase() === 'USD' ? '$' : '¥';
+    var abs = Math.abs(v);
+    var digits = abs >= 1 ? 4 : (abs >= 0.01 ? 5 : 6);
+    return symbol + v.toFixed(digits);
+  }
+  function timeOnly(text) {
+    var m = String(text == null ? '' : text).match(/(\d{1,2}:\d{2}(?::\d{2})?)\s*$/);
+    return m ? m[1] : (text || '—');
+  }
+  function esc(text) {
+    return String(text == null ? '' : text)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+  function setText(sel, text) {
+    var el = $(sel);
+    if (el) el.textContent = String(text == null ? '' : text);
+  }
+  function tokensLine(tokens) {
+    var t = tokens || {};
+    return '输入 ' + fmtInt(t.input) + ' · 输出 ' + fmtInt(t.output) +
+      ' · 缓存 ' + fmtInt((t.cache_read || 0) + (t.cache_write || 0));
+  }
+  function renderMetric(prefix, data, current) {
+    data = data || {};
+    var tokens = data.tokens || {};
+    setText('#' + prefix + 'Cost', fmtCost(data.cost, data.currency || current.currency));
+    setText('#' + prefix + 'Tokens', fmtInt(tokens.total) + ' tokens');
+    setText('#' + prefix + 'Split', tokensLine(tokens));
+    var notes = [];
+    if (data.estimated_tokens) notes.push('含 ' + fmtInt(data.estimated_tokens) + ' tokens 按当前模型估算');
+    if (data.unknown_cost_tokens) notes.push(fmtInt(data.unknown_cost_tokens) + ' tokens 无内置价格');
+    setText('#' + prefix + 'Note', notes.join(' · '));
+  }
+  function renderModels(rows, current) {
+    var body = $('#modelRows');
+    var empty = $('#modelEmpty');
+    if (!rows.length) {
+      body.innerHTML = '';
+      empty.hidden = false;
+      return;
+    }
+    empty.hidden = true;
+    body.innerHTML = rows.map(function (row) {
+      var cache = (row.cache_read || 0) + (row.cache_write || 0);
+      var cost = row.unknown_cost ? '—' : fmtCost(row.cost, current.currency);
+      var label = esc(row.model_label || row.model || '未标注') +
+        (row.estimated ? ' <span class="tag">估算</span>' : '');
+      return '<tr>' +
+        '<td><div class="model-name">' + label + '</div>' +
+        '<div class="muted">' + esc(row.provider_name || '') + '</div></td>' +
+        '<td class="num">' + fmtInt(row.messages) + '</td>' +
+        '<td class="num">' + fmtInt(row.input) + '</td>' +
+        '<td class="num">' + fmtInt(row.output) + '</td>' +
+        '<td class="num">' + fmtInt(cache) + '</td>' +
+        '<td class="num cost">' + cost + '</td>' +
+        '</tr>';
+    }).join('');
+  }
+  function renderBalanceUnsupported(current) {
+    setText('#balanceProvider', current.provider_name || '—');
+    setText('#balanceValue', '—');
+    setText('#balanceDetail', '该厂商未提供可用模型 API Key 直接查询的余额接口');
+    setText('#balanceHint', '请到厂商控制台查看。支持 DeepSeek、Kimi、硅基流动与 MiniMax Token Plan。');
+    var btn = $('#balanceBtn');
+    if (btn) btn.disabled = true;
+  }
+  function renderBalance(res, current) {
+    if (!res || !res.ok) {
+      setText('#balanceValue', '—');
+      setText('#balanceDetail', '');
+      setText('#balanceHint', (res && (res.error || res.detail)) || '查询失败');
+      return;
+    }
+    if (!res.supported) {
+      renderBalanceUnsupported(current);
+      return;
+    }
+    if (res.available === null || res.available === undefined) {
+      setText('#balanceValue', '套餐余量');
+    } else {
+      setText('#balanceValue', fmtCost(res.available, res.currency));
+    }
+    var details = res.details;
+    var lines = [];
+    if (Array.isArray(details)) {
+      details.forEach(function (item) {
+        if (item && typeof item === 'object') {
+          lines.push((item.currency || 'CNY') +
+            ' 总额 ' + fmtCost(item.total, item.currency) +
+            ' · 赠送 ' + fmtCost(item.granted, item.currency) +
+            ' · 充值 ' + fmtCost(item.topped_up, item.currency));
+        }
+      });
+    } else if (details && typeof details === 'object') {
+      Object.keys(details).slice(0, 6).forEach(function (key) {
+        var value = details[key];
+        if (value !== null && typeof value !== 'object') {
+          lines.push(key + '：' + value);
+        }
+      });
+    }
+    setText('#balanceDetail', lines.join(' · '));
+    setText('#balanceHint', res.note || (res.endpoint ? '接口：' + res.endpoint : ''));
+  }
+  async function loadBalance() {
+    if (state.balanceBusy) return;
+    var current = (state.data && state.data.current) || {};
+    if (!current.balance_supported) return;
+    state.balanceBusy = true;
+    var btn = $('#balanceBtn');
+    if (btn) btn.disabled = true;
+    setText('#balanceProvider', current.provider_name || '—');
+    setText('#balanceValue', '查询中…');
+    setText('#balanceDetail', '');
+    setText('#balanceHint', '');
+    try {
+      var res = await P.callTool('provider_balance', { provider: current.provider });
+      state.balanceKey = current.provider;
+      state.balanceAt = Date.now();
+      renderBalance(res, current);
+    } catch (err) {
+      state.balanceAt = Date.now();
+      setText('#balanceValue', '—');
+      setText('#balanceHint', '查询失败：' + (err && err.message ? err.message : err));
+    } finally {
+      state.balanceBusy = false;
+      if (btn) btn.disabled = false;
+    }
+  }
+  async function renderCustom(current) {
+    var box = $('#customBox');
+    if (!box) return;
+    box.hidden = !current.custom;
+    if (!current.custom) return;
+    var active = document.activeElement;
+    if (active && active.closest && active.closest('#customBox')) return;
+    try {
+      var input = await P.config.get('custom_input', 0);
+      var cache = await P.config.get('custom_cache', 0);
+      var output = await P.config.get('custom_output', 0);
+      var currency = await P.config.get('custom_currency', 'CNY');
+      $('#customInput').value = input || 0;
+      $('#customCache').value = cache || 0;
+      $('#customOutput').value = output || 0;
+      $('#customCurrency').value = currency || 'CNY';
+    } catch (err) { /* ignore */ }
+  }
+  async function saveCustom() {
+    var btn = $('#customSave');
+    if (btn) btn.disabled = true;
+    try {
+      await P.config.set('custom_input', Number($('#customInput').value || 0));
+      await P.config.set('custom_cache', Number($('#customCache').value || 0));
+      await P.config.set('custom_output', Number($('#customOutput').value || 0));
+      await P.config.set('custom_currency', $('#customCurrency').value || 'CNY');
+      await refresh();
+    } catch (err) {
+      setText('#metaLine', '保存失败：' + (err && err.message ? err.message : err));
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+  function render(data) {
+    state.data = data;
+    var current = data.current || {};
+    setText('#providerName', current.provider_name || '—');
+    setText('#vendor', current.vendor ? ' · ' + current.vendor : '');
+    setText('#modelName', current.model_label || current.model || '未配置');
+    setText('#rates', current.rates_text || '—');
+    var ratesEl = $('#rates');
+    if (current.rates && current.rates.tiers) {
+      ratesEl.title = current.rates.tiers.map(function (tier) { return tier.text; }).join('\n');
+    } else if (current.rates && current.rates.kind === 'peak') {
+      ratesEl.title = (current.rates.peak_text || '') + '\n' +
+        (current.rates.offpeak_text || '');
+    } else {
+      ratesEl.removeAttribute('title');
+    }
+    var badge = $('#peakBadge');
+    var kind = current.rates && current.rates.kind;
+    if (kind === 'peak') {
+      badge.hidden = false;
+      badge.textContent = current.peak ? '高峰时段' : '空闲时段';
+      badge.className = 'badge ' + (current.peak ? 'peak' : 'off');
+    } else if (kind === 'tiers') {
+      badge.hidden = false;
+      badge.textContent = '阶梯价';
+      badge.className = 'badge tier';
+    } else {
+      badge.hidden = true;
+    }
+    var priceEl = $('#priceVersion');
+    priceEl.textContent = '价格表 ' + (current.pricing_updated || '—');
+    priceEl.title = '版本 ' + (data.meta ? data.meta.price_version : '—');
+    var link = $('#sourceLink');
+    if (current.pricing_source) {
+      link.href = current.pricing_source;
+      link.hidden = false;
+    } else {
+      link.hidden = true;
+    }
+    renderMetric('session', data.session, current);
+    renderMetric('today', data.today, current);
+    renderMetric('all', data.overall, current);
+    renderModels(data.models || [], current);
+    var updatedEl = $('#updated');
+    updatedEl.textContent = '更新 ' + timeOnly(data.generated_at);
+    updatedEl.title = '更新 ' + (data.generated_at || '—');
+    var meta = data.meta || {};
+    setText('#metaLine', '统计 ' + fmtInt(meta.scanned) + ' 条真实 usage 记录' +
+      (meta.truncated ? '（超过 8000 条，仅统计最近记录）' : '') +
+      ' · 最近记录 ' + (meta.last_at || '—'));
+    renderCustom(current);
+    if (current.balance_supported) {
+      var btn = $('#balanceBtn');
+      if (btn) btn.disabled = false;
+      if (!state.balanceBusy && (state.balanceKey !== current.provider ||
+          Date.now() - state.balanceAt > 60000)) {
+        loadBalance();
+      }
+    } else {
+      renderBalanceUnsupported(current);
+    }
+  }
+  async function refresh() {
+    if (state.busy) return;
+    state.busy = true;
+    try {
+      var res = await P.callTool('usage_report', {});
+      if (!res || !res.ok) throw new Error((res && res.error) || '读取用量失败');
+      render(res);
+    } catch (err) {
+      setText('#updated', '刷新失败：' + (err && err.message ? err.message : err));
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  $('#refresh').addEventListener('click', refresh);
+  $('#balanceBtn').addEventListener('click', loadBalance);
+  $('#customSave').addEventListener('click', saveCustom);
+  refresh();
+  state.timer = setInterval(refresh, 5000);
+  window.addEventListener('beforeunload', function () { clearInterval(state.timer); });
+})();
+</script>
+</body>
+</html>

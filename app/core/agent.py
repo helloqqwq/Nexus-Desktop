@@ -1,9 +1,11 @@
 """对话编排：系统提示、工具循环、事件推送、离线诊断。"""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -25,16 +27,18 @@ from .compress import (
 from .config import Config
 from .i18n import t
 from .llm import Cancelled, LLMClient, LLMError
+from .loop_guard import LoopGuard, READ_TOOLS, tool_signature
 from .prompts import build_system_prompt
 from .prompt_library import PromptBook
 from .skills import Skills
-from .safety import Safety
+from .safety import Safety, reset_workspace, set_workspace
 from .store import Store
-from .tools import Registry, exclude_for
+from .tools import CONTROL_TOOLS, Registry, exclude_for
 
 TOOL_TRIM_CHARS = 800    # 轮内上下文吃紧时，旧工具输出截断到该长度
 TOOL_MIN_CHARS = 120     # 二次压缩时保留的最小工具输出
 TOOL_RESULT_CHARS = 6000 # 单次工具结果回传给模型的上限
+DOC_RESULT_CHARS = 20000 # 技能正文、插件 API 等文档类结果的上限
 NET_KEYS = ("网", "wifi", "wlan", "dns", "ping", "路由器", "代理", "连不上",
             "打不开", "掉线", "延迟", "丢包", "宽带", "光猫")
 log = logging.getLogger("nexus.agent")
@@ -47,8 +51,90 @@ def _short(value, limit: int = 400) -> str:
     return text[:limit]
 
 
-def _tool_content(result: dict, limit: int = TOOL_RESULT_CHARS) -> str:
-    """把工具结果转成模型可读的 JSON；超长时压缩字段而不是截断 JSON 本身。"""
+def _usage_payload(usage) -> dict | None:
+    """把供应商回传的 usage 转成前端可读的精简结构。"""
+    if not isinstance(usage, dict):
+        return None
+    return {
+        "input": int(usage.get("input") or 0),
+        "output": int(usage.get("output") or 0),
+        "cache_read": int(usage.get("cache_read") or usage.get("cache_hit") or 0),
+        "cache_write": int(usage.get("cache_write") or 0),
+        "total": int(usage.get("total") or 0),
+    }
+
+
+def _loop_nudge(info: dict) -> str:
+    reason = str(info.get("reason") or "")
+    name = str(info.get("name") or "")
+    count = int(info.get("count") or 0)
+    error = str(info.get("error") or "")[:160]
+    if reason == "repeat":
+        return t(
+            f"（系统提醒，不用回复这条）你已连续 {count} 次用相同参数调用「{name}」，"
+            "结果没有变化。不要重复这次调用：换一种方法，或先总结现状再决定下一步。",
+            f"(System note, no need to reply.) You called {name} with the same arguments "
+            f"{count} times in a row and got the same result. Do not repeat it; change "
+            "approach or summarize before continuing.",
+        )
+    if reason == "same_error":
+        return t(
+            f"（系统提醒）「{name}」已连续 {count} 次返回同样的错误：{error}。"
+            "停止重试，修正参数或换一个工具。",
+            f"(System note.) {name} failed with the same error {count} times in a row: "
+            f"{error}. Stop retrying; fix the arguments or use another tool.",
+        )
+    if reason == "soft_budget":
+        return t(
+            f"（系统提醒）本轮已执行 {count} 步。先用一两句话总结已完成和待办，"
+            "确认没有重复劳动，再继续；能收尾就直接收尾。",
+            f"(System note.) You have made {count} tool calls this turn. Briefly summarize "
+            "what is done and what remains, avoid duplicate work, and wrap up if possible.",
+        )
+    if reason == "read_streak":
+        return t(
+            f"（系统提醒）最近 {count} 次都是只读操作。信息够用就动手；"
+            "需要精确内容请用 offset 或搜索，不要整文件反复读。",
+            f"(System note.) The last {count} calls were read-only. Act on what you have; "
+            "for precise content use offset or search instead of re-reading whole files.",
+        )
+    return t(
+        f"（系统提醒）本轮已有 {count} 次工具失败。先读一遍错误信息，换一种做法，"
+        "不要重复同样的调用。",
+        f"(System note.) {count} tool calls failed this turn. Read the errors, change "
+        "approach, and do not repeat the same call.",
+    )
+
+
+def _loop_stop(info: dict) -> str:
+    reason = str(info.get("reason") or "")
+    name = str(info.get("name") or "")
+    count = int(info.get("count") or 0)
+    if reason == "repeat":
+        why_zh = f"连续 {count} 次重复同一调用「{name}」"
+        why_en = f"the same call to {name} repeated {count} times"
+    elif reason == "same_error":
+        why_zh = f"「{name}」连续 {count} 次报同样的错误"
+        why_en = f"{name} failed with the same error {count} times"
+    else:
+        why_zh = f"已执行 {count} 步，超过本轮预算"
+        why_en = f"the {count}-step budget for this turn was reached"
+    return t(
+        f"（系统提醒）本轮已停止工具调用：{why_zh}。不要再调用任何工具，"
+        "立刻用已有信息给出结论，并说明哪些部分还没完成、需要用户补充什么。",
+        f"(System note.) Tool use stopped because {why_en}. Do not call more tools; "
+        "answer with what you have and list what is unfinished or still needs the user.",
+    )
+
+
+def _tool_content(result: dict, limit: int = TOOL_RESULT_CHARS,
+                  keep: dict[str, int] | tuple[str, ...] = ()) -> str:
+    """把工具结果转成模型可读的 JSON；超长时压缩字段而不是截断 JSON 本身。
+
+    keep 指定需要保留更长内容的字段：dict 形式为 {字段: 上限}，tuple 形式用默认 4000。
+    技能正文、插件 API 这类文档必须整段送达，否则模型只看到开头会乱猜。
+    """
+    caps = keep if isinstance(keep, dict) else {key: 4000 for key in keep}
     payload = json.dumps(result, ensure_ascii=False)
     if len(payload) <= limit:
         return payload
@@ -60,7 +146,8 @@ def _tool_content(result: dict, limit: int = TOOL_RESULT_CHARS) -> str:
         slim.pop("output_text", None)
     for key, value in list(slim.items()):
         if isinstance(value, str) and len(value) > 1200:
-            slim[key] = value[:1200] + "…"
+            cap = caps.get(key, 1200)
+            slim[key] = value[:cap] + ("…" if len(value) > cap else "")
         elif isinstance(value, list) and len(value) > 60:
             slim[key] = value[:60]
     payload = json.dumps(slim, ensure_ascii=False)
@@ -95,6 +182,11 @@ class Agent:
         self.safety = safety
         self.registry = registry
         self._changes: dict[str, dict] = {}
+        self._extra_usage: dict[str, int] = {}
+        # 电脑控制模式：接管屏幕期间只暴露桌面控制工具，交还后才恢复其他工具。
+        self._control_mode = False
+        self._takeover = threading.Event()
+        self._takeover_lock = False
 
     # ---------------- 对外入口 ----------------
     def run(self, session_id: int, text: str, on_event=None, confirm=None,
@@ -102,17 +194,92 @@ class Agent:
             ask=None, notify=None, on_control=None, skill_id: str | None = None) -> None:
         self.registry.cancel_event = cancel
         self._changes = {}
+        self._extra_usage = {}
+        self._control_mode = False
+        self._takeover.clear()
+        self._takeover_lock = False
         try:
             return self._run_impl(session_id, text, on_event, confirm, cancel,
                                   attachments, ask, notify, on_control, skill_id)
         finally:
             self._flush_changes(_Emitter(on_event))
+            self._control_mode = False
             if on_control:
                 try:
                     on_control(False)
                 except Exception:
                     pass
             self.registry.cancel_event = None
+            self._plugin_hook("turn_end", {"session_id": session_id})
+
+    def user_takeover(self) -> None:
+        """用户按 ESC 主动接管屏幕：退出电脑控制模式，并在下一轮告知模型。
+
+        只交还控制权，不取消当前对话；通知以系统工具结果的形式送达模型，
+        不是用户消息。本轮内不再允许模型重新接管，避免刚拿回控制权又被夺走。
+        """
+        self._control_mode = False
+        self._takeover_lock = True
+        self._takeover.set()
+        log.info("用户接管电脑控制权：已退出电脑控制模式")
+
+    def _control_names(self) -> set[str]:
+        names = {tool.name for tool in self.registry.tools() if tool.control}
+        for name in CONTROL_TOOLS:
+            if self.registry.get(name) is not None:
+                names.add(name)
+        return names
+
+    @staticmethod
+    def _takeover_result() -> dict:
+        return {
+            "ok": True,
+            "user_takeover": True,
+            "control_released": True,
+            "output": "用户已主动接管电脑控制权（按下 ESC），屏幕接管结束，键盘鼠标已归还用户。",
+            "hint": ("立即停止电脑操作，不要再尝试控制屏幕。用文字说明已经完成的步骤和当前状态，"
+                     "然后等待用户的新指示；只有用户明确要求继续时才重新操作电脑。"),
+        }
+
+    def _consume_takeover(self, messages: list[dict], session_id: int, emit) -> bool:
+        """把“用户已接管”作为一次系统工具调用写进对话，让模型看到真实状态。"""
+        if not self._takeover.is_set():
+            return False
+        self._takeover.clear()
+        call_id = "call_" + uuid.uuid4().hex[:8]
+        messages.append({
+            "role": "assistant", "content": "",
+            "tool_calls": [{
+                "id": call_id, "type": "function",
+                "function": {"name": "release_control", "arguments": "{}"},
+            }],
+        })
+        payload = json.dumps(self._takeover_result(), ensure_ascii=False)
+        messages.append({"role": "tool", "tool_call_id": call_id, "content": payload})
+        emit({"type": "tool_start", "id": call_id, "name": "release_control",
+              "args": {"source": "user_escape"}, "activity": "用户接管",
+              "origin": "system"})
+        emit({"type": "tool_end", "id": call_id, "name": "release_control",
+              "ok": True, "summary": "用户已接管电脑控制权", "ms": 0})
+        try:
+            self.store.add_message(session_id, "tool", payload, {
+                "tool": "release_control", "ok": True, "ms": 0,
+                "args": json.dumps({"source": "user_escape"}, ensure_ascii=False),
+                "system": True,
+            })
+        except Exception:
+            log.debug("接管记录落库失败", exc_info=True)
+        return True
+
+    def _plugin_hook(self, event: str, payload: dict) -> dict | None:
+        plugins = getattr(self.registry, "plugins", None)
+        if plugins is None:
+            return None
+        try:
+            return plugins.hook(event, payload)
+        except Exception:
+            log.debug("插件钩子失败：%s", event, exc_info=True)
+            return None
 
     def _record_change(self, result: dict) -> None:
         """按文件累计本轮改动的行数，供前端展示改动最大的几个文件。"""
@@ -133,6 +300,22 @@ class Agent:
             "removed": removed,
         }
 
+    def _add_extra_usage(self, usage) -> None:
+        """累计子代理等额外请求的用量，合并进下一次助手的真实用量。"""
+        if not isinstance(usage, dict):
+            return
+        for key in ("input", "output", "cache_read", "cache_write", "total"):
+            self._extra_usage[key] = self._extra_usage.get(key, 0) + int(usage.get(key) or 0)
+
+    def _merge_extra_usage(self, usage):
+        if not self._extra_usage:
+            return usage
+        merged = dict(usage or {})
+        for key in ("input", "output", "cache_read", "cache_write", "total"):
+            merged[key] = int(merged.get(key) or 0) + int(self._extra_usage.get(key) or 0)
+        self._extra_usage = {}
+        return merged
+
     def _flush_changes(self, emit) -> None:
         """一轮结束后只推送改动最大的 3 个文件，而不是把所有碰过的文件都列出来。"""
         changes = getattr(self, "_changes", None) or {}
@@ -140,6 +323,7 @@ class Agent:
             return
         items = sorted(changes.values(), key=lambda it: it["added"] + it["removed"],
                        reverse=True)
+        log.info("本轮改动汇总：%d 个文件，展示 %d 个", len(items), min(3, len(items)))
         emit({
             "type": "changes",
             "items": items[:3],
@@ -155,10 +339,16 @@ class Agent:
                   ask=None, notify=None, on_control=None,
                   skill_id: str | None = None) -> None:
         emit = _Emitter(on_event)
+        plugins = getattr(self.registry, "plugins", None)
+        if plugins is not None:
+            try:
+                plugins.ensure_ready()
+            except Exception:
+                log.debug("插件装配失败", exc_info=True)
         mode = str(self.config.get("mode") or "supervised").lower()
         text = (text or "").strip()
         attachments = attachments or []
-        skills = Skills(self.config)
+        skills = Skills(self.config, plugins)
         catalog = skills.catalog()
         active = skills.get(skill_id) if skill_id else None
         active_skill = None
@@ -174,9 +364,14 @@ class Agent:
             meta["skill_name"] = active_skill["name"]
         self.store.add_message(session_id, "user", text, meta)
         session = self.store.get_session(session_id)
+        workspace = str((session or {}).get("workspace") or "").strip()
         if session and session.get("title") == "新对话" and text:
             self.store.touch_session(session_id, title=text[:18])
 
+        self._plugin_hook("turn_start", {
+            "session_id": session_id, "text": text, "mode": mode,
+            "skill": (active_skill or {}).get("id", ""),
+        })
         emit({"type": "state", "status": "thinking"})
         if not self.config.api_key:
             self._offline(session_id, text, emit, cancel)
@@ -184,11 +379,17 @@ class Agent:
 
         memories = self.store.memories(limit=40) if self.config.get("memory.enabled", True) else []
         custom_prompts = PromptBook(self.config).enabled()
+        plugin_prompts = plugins.prompts() if plugins is not None else []
         system_prompt = build_system_prompt(
-            self.config, catalog, memories, active_skill, custom_prompts)
+            self.config, catalog, memories, active_skill, custom_prompts,
+            plugin_prompts=plugin_prompts, workspace=workspace,
+            allowed=self._allowed_paths(workspace))
         messages = [{"role": "system", "content": system_prompt}]
-        tools = self.registry.schemas(exclude=exclude_for(mode))
+        base_exclude = exclude_for(mode, self.registry)
+        tools = self.registry.schemas(exclude=base_exclude)
         llm = LLMClient(self.config)
+        provider = str(self.config.active_provider() or "")
+        model = str(self.config.active_model() or "")
         system_tokens = estimate_system(system_prompt)
         tools_tokens = estimate_tools(tools)
         envelope = llm.envelope(tools)
@@ -200,12 +401,28 @@ class Agent:
 
         # 不设固定轮次上限，也不做重复调用拦截：由模型自己决定何时结束。
         # 唯一的中断来源是用户取消。
+        guard = LoopGuard(
+            max_steps=int(self.config.get("agent.max_steps", 80) or 80),
+            soft_steps=int(self.config.get("agent.soft_steps", 30) or 30),
+        )
+        seen_observations: dict[str, tuple[int, str]] = {}
+        force_final = False
+        step_index = 0
         round_idx = 0
         while True:
             if cancel is not None and cancel.is_set():
                 emit({"type": "state", "status": "idle"})
                 return
             round_idx += 1
+            # 用户按下 ESC 接管后，先以系统工具调用的形式把状态告诉模型。
+            self._consume_takeover(messages, session_id, emit)
+            # 电脑控制模式内只暴露桌面控制工具；退出后自动恢复全部工具。
+            tools = self.registry.schemas(
+                exclude=base_exclude,
+                include=self._control_names() if self._control_mode else None,
+            )
+            tools_tokens = estimate_tools(tools)
+            envelope = llm.envelope(tools)
             self._fit_messages(messages, tools_tokens)
             surface_tokens = estimate_messages(messages)
             self._emit_usage(emit, session_id, surface_tokens, system_tokens, tools_tokens, envelope)
@@ -213,7 +430,7 @@ class Agent:
             emit({"type": "state", "status": "thinking"})
             try:
                 result = llm.chat(
-                    messages, tools=tools, cancel=cancel,
+                    messages, tools=([] if force_final else tools), cancel=cancel,
                     on_delta=lambda d, mid=msg_id: emit({"type": "assistant_delta", "id": mid, "text": d}),
                     on_reasoning=lambda d, mid=msg_id: emit({"type": "reasoning_delta", "id": mid, "text": d}),
                     on_retry=lambda attempt, total, delay, reason: emit({
@@ -275,24 +492,48 @@ class Agent:
                     emit({"type": "state", "status": "error"})
                 return
 
+            raw_usage = result.get("usage")
+            extra_usage = dict(self._extra_usage) if self._extra_usage else None
+            usage = self._merge_extra_usage(raw_usage)
+            usage_meta = self._usage_meta(usage, envelope, surface_tokens,
+                                          tools_tokens, provider, model)
+            if extra_usage and usage_meta:
+                # 子代理用量只用于展示，不参与上下文压力计算。
+                usage_meta["context_usage"] = raw_usage if isinstance(raw_usage, dict) else {}
+            usage_payload = _usage_payload(usage)
             text_out = result.get("text") or ""
             calls = result.get("tool_calls") or []
+            if force_final and calls:
+                # 已要求收尾，忽略模型继续发出的工具调用
+                calls = []
             if text_out:
-                emit({"type": "assistant_done", "id": msg_id, "text": text_out})
+                done_evt = {"type": "assistant_done", "id": msg_id, "text": text_out}
+                if usage_payload:
+                    done_evt["usage"] = usage_payload
+                emit(done_evt)
+            self._plugin_hook("assistant_done", {
+                "session_id": session_id, "text": text_out,
+                "tool_calls": len(calls),
+                "usage": usage_payload or {},
+                "provider": provider, "model": model,
+            })
 
-            usage = result.get("usage")
-            usage_meta = self._usage_meta(usage, envelope, surface_tokens, tools_tokens)
-
+            final_meta = dict(usage_meta or {})
+            if result.get("reasoning"):
+                final_meta["reasoning"] = str(result["reasoning"])[:8000]
             if not calls:
                 if text_out:
-                    self.store.add_message(session_id, "assistant", text_out, usage_meta)
-                elif usage_meta:
+                    self.store.add_message(session_id, "assistant", text_out, final_meta)
+                elif final_meta:
                     # 没有文字但有用量时也要落库，否则锚点会丢。
-                    self.store.add_message(session_id, "assistant", "", usage_meta)
+                    self.store.add_message(session_id, "assistant", "", final_meta)
+                # 用户恰好在生成回答时按了 ESC：把接管通知补进上下文，再让模型回应一次。
+                if self._consume_takeover(messages, session_id, emit):
+                    continue
                 emit({"type": "state", "status": "idle"})
                 return
 
-            message_meta = dict(usage_meta or {})
+            message_meta = dict(final_meta)
             message_meta["tool_calls"] = [c["function"]["name"] for c in calls]
             self.store.add_message(session_id, "assistant", text_out, message_meta)
             assistant_msg = {"role": "assistant", "content": text_out, "tool_calls": calls}
@@ -300,11 +541,66 @@ class Agent:
                 # 思考模式下发生工具调用时，reasoning_content 必须原样回传
                 assistant_msg["reasoning_content"] = result["reasoning"]
             messages.append(assistant_msg)
+            stopped = False
             for tc in calls:
                 emit({"type": "state", "status": "working"})
+                call_id = tc.get("id") or ("call_" + uuid.uuid4().hex[:8])
+                if stopped:
+                    # 已决定收尾：为剩余调用补占位结果，保持 tool_call 配对
+                    messages.append({
+                        "role": "tool", "tool_call_id": call_id,
+                        "content": json.dumps({
+                            "ok": False,
+                            "error": "已停止：本轮检测到重复调用或超过预算",
+                        }, ensure_ascii=False),
+                    })
+                    continue
                 tool_msg = self._exec_tool(session_id, tc, emit, confirm, cancel, ask, notify,
-                                           on_control)
+                                           on_control, workspace)
+                step_index += 1
+                name = (tc.get("function") or {}).get("name") or ""
+                raw_args = (tc.get("function") or {}).get("arguments") or "{}"
+                try:
+                    args = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
+                    if not isinstance(args, dict):
+                        args = {}
+                except json.JSONDecodeError:
+                    args = {}
+                try:
+                    tool_result = json.loads(tool_msg.get("content") or "{}")
+                except (TypeError, ValueError):
+                    tool_result = {}
+                decision = guard.record(name, args, tool_result)
+
+                # 只读工具：相同参数 + 完全相同的结果，省略重复内容，节省上下文
+                if (name in READ_TOOLS and isinstance(tool_result, dict)
+                        and tool_result.get("ok")):
+                    sig = tool_signature(name, args)
+                    digest = hashlib.sha1(
+                        str(tool_msg.get("content") or "").encode("utf-8", "replace")
+                    ).hexdigest()
+                    previous = seen_observations.get(sig)
+                    if previous and previous[1] == digest:
+                        tool_msg = {
+                            "role": "tool",
+                            "tool_call_id": tool_msg.get("tool_call_id") or call_id,
+                            "content": json.dumps({
+                                "ok": True, "deduplicated": True,
+                                "note": (f"与第 {previous[0]} 次调用结果完全相同，内容已省略；"
+                                         "不要重复读取，直接用已有信息继续。"),
+                            }, ensure_ascii=False),
+                        }
+                    else:
+                        seen_observations[sig] = (step_index, digest)
                 messages.append(tool_msg)
+
+                action = decision.get("action")
+                if action == "nudge":
+                    messages.append({"role": "user", "content": _loop_nudge(decision)})
+                elif action == "stop":
+                    messages.append({"role": "user", "content": _loop_stop(decision)})
+                    stopped = True
+                    force_final = True
 
     def _fit_messages(self, messages: list[dict], base_tokens: int = 0) -> None:
         """轮内上下文兜底：超预算时逐步压缩较早的工具输出，让长任务能继续跑。"""
@@ -327,12 +623,15 @@ class Agent:
                 total += estimate_tokens(trimmed) - estimate_tokens(content)
 
     @staticmethod
-    def _usage_meta(usage, envelope: str, surface: int, tools_tokens: int) -> dict | None:
+    def _usage_meta(usage, envelope: str, surface: int, tools_tokens: int,
+                    provider: str = "", model: str = "") -> dict | None:
         """把真实用量与当次请求信封一起记录，供下次计量复用。"""
         if not isinstance(usage, dict):
             return None
         return {
             "usage": usage,
+            "provider": str(provider or ""),
+            "model": str(model or ""),
             "envelope": envelope,
             "surface": int(surface),
             "estimate": int(tools_tokens) + int(surface),
@@ -346,6 +645,9 @@ class Agent:
         anchor = self.store.last_usage(session_id)
         if anchor and anchor.get("envelope") == envelope and isinstance(anchor.get("usage"), dict):
             u = anchor["usage"]
+            ctx = anchor.get("context_usage")
+            if isinstance(ctx, dict):
+                u = ctx
             prompt = (int(u.get("input") or 0) + int(u.get("cache_read") or 0)
                       + int(u.get("cache_write") or 0))
             if prompt > 0:
@@ -382,7 +684,7 @@ class Agent:
         total = estimate_rows(rows) + estimate_tokens(summary) + base_tokens
         note = ""
 
-        # 达到档位 50% 时，把除“当前提问”外的全部历史统一压缩成一份摘要。
+        # 达到档位 50% 时，把较早历史压缩成交接笔记，最近几条仍保留原文。
         if (total >= threshold and len(rows) > 1
                 and self.config.get("ui.context_compress", True)):
             if emit:
@@ -456,26 +758,50 @@ class Agent:
     @staticmethod
     def _summary_header() -> str:
         return t(
-            "以下是本次会话较早内容的摘要，请在后续回答中继续遵守其中的目标、约束和结论：\n",
-            "Below is a summary of earlier parts of this conversation. Keep following its goals, constraints, and conclusions:\n",
+            "以下是本次会话较早内容的交接笔记，请继续遵守其中的目标、约束和结论；"
+            "最近的消息仍保留原文：\n",
+            "Below is a handoff note for earlier parts of this conversation. Keep following its "
+            "goals, constraints, and conclusions; the most recent messages are kept verbatim:\n",
         )
 
-    def _fixed_cost(self) -> tuple[int, int, str]:
+    def _fixed_cost(self, workspace: str = "") -> tuple[int, int, str]:
         """固定开销：系统提示词、工具 schema 与请求信封指纹。"""
+        plugins = getattr(self.registry, "plugins", None)
+        if plugins is not None:
+            try:
+                plugins.ensure_ready()
+            except Exception:
+                log.debug("插件装配失败", exc_info=True)
         mode = str(self.config.get("mode") or "supervised").lower()
-        tools = self.registry.schemas(exclude=exclude_for(mode))
-        skills = Skills(self.config)
+        tools = self.registry.schemas(exclude=exclude_for(mode, self.registry))
+        skills = Skills(self.config, plugins)
         memories = self.store.memories(limit=40) if self.config.get("memory.enabled", True) else []
         prompts = PromptBook(self.config).enabled()
+        plugin_prompts = plugins.prompts() if plugins is not None else []
         system_prompt = build_system_prompt(
-            self.config, skills.catalog(), memories, None, prompts)
+            self.config, skills.catalog(), memories, None, prompts,
+            plugin_prompts=plugin_prompts, workspace=workspace,
+            allowed=self._allowed_paths(workspace))
         llm = LLMClient(self.config)
         return estimate_system(system_prompt), estimate_tools(tools), llm.envelope(tools)
+
+    def _allowed_paths(self, workspace: str = "") -> dict:
+        """把沙箱的真实读写根目录整理进系统提示，避免模型靠试错发现边界。"""
+        try:
+            return {
+                "write": [str(p) for p in self.safety.write_roots(workspace)],
+                "read": [str(p) for p in self.safety.read_roots(workspace)],
+            }
+        except Exception:
+            log.debug("读取沙箱路径失败", exc_info=True)
+            return {}
 
     def context_usage(self, session_id: int) -> dict:
         """返回当前会话的上下文占用，供界面实时展示。"""
         rows, summary = self._session_context(session_id)
-        system_tokens, tools_tokens, envelope = self._fixed_cost()
+        session = self.store.get_session(session_id)
+        workspace = str((session or {}).get("workspace") or "").strip()
+        system_tokens, tools_tokens, envelope = self._fixed_cost(workspace)
         surface = system_tokens
         if summary:
             surface += estimate_system(self._summary_header() + summary)
@@ -505,9 +831,11 @@ class Agent:
         }
 
     def compress_session(self, session_id: int, emit=None) -> dict:
-        """手动压缩：不受 50% 阈值限制，把整个会话统一总结成一份摘要。"""
+        """手动压缩：不受 50% 阈值限制，把较早历史写成交接笔记并保留最近窗口。"""
         rows, summary = self._session_context(session_id)
-        system_tokens, tools_tokens, _ = self._fixed_cost()
+        session = self.store.get_session(session_id)
+        workspace = str((session or {}).get("workspace") or "").strip()
+        system_tokens, tools_tokens, _ = self._fixed_cost(workspace)
         base = system_tokens + tools_tokens
         if not rows:
             used = estimate_tokens(summary) + base
@@ -556,7 +884,7 @@ class Agent:
 
     def _compact(self, session_id: int, rows: list[dict],
                  summary: str) -> tuple[str, list[dict], bool]:
-        """全量摘要：除当前提问外全部交给模型总结，旧摘要一并合并。"""
+        """较早历史写成交接笔记，最近窗口保留原文；旧笔记一并合并。"""
         old, keep = split_for_summary(rows)
         if not old:
             return summary, rows, False
@@ -613,15 +941,42 @@ class Agent:
 
     # ---------------- 工具执行 ----------------
     def _exec_tool(self, session_id: int, tc: dict, emit, confirm, cancel,
-                   ask=None, notify=None, on_control=None) -> dict:
+                   ask=None, notify=None, on_control=None,
+                   workspace: str = "") -> dict:
         call_id = tc.get("id") or ("call_" + uuid.uuid4().hex[:8])
         name = (tc.get("function") or {}).get("name") or ""
-        if name in ("ui_windows", "ui_tree", "ui_find", "ui_act", "app_focus_capture",
-                    "screenshot_capture", "app_open", "app_launch") and on_control:
-            try:
-                on_control(True)
-            except Exception:
-                pass
+        tool = self.registry.get(name)
+        # 电脑控制模式：桌面工具进入，release_control 退出，期间其它工具一律拒绝。
+        control_names = self._control_names()
+        is_control = name in control_names
+        blocked: dict | None = None
+        if name == "release_control":
+            self._control_mode = False
+        elif is_control and self._takeover_lock:
+            blocked = {
+                "ok": False, "user_takeover": True,
+                "error": "用户已接管电脑控制权，本轮不能再次操作电脑。",
+                "hint": "停止桌面操作，用文字说明现状并等待用户的新指示。",
+            }
+        elif not is_control and self._control_mode:
+            blocked = {
+                "ok": False, "control_mode": True,
+                "error": "当前处于电脑控制模式，只能使用电脑控制工具。",
+                "hint": "先调用 release_control 交还控制权，再使用文件写入、命令等其他工具。",
+            }
+        # 需要用户确认的桌面操作，在确认通过后才接管屏幕，避免确认框刚出现就屏蔽键鼠。
+        enter_control = bool(is_control and name != "release_control" and blocked is None)
+
+        def activate_control() -> None:
+            if not enter_control:
+                return
+            self._control_mode = True
+            if on_control:
+                try:
+                    on_control(True)
+                except Exception:
+                    pass
+
         raw_args = (tc.get("function") or {}).get("arguments") or "{}"
         try:
             args = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
@@ -629,21 +984,58 @@ class Agent:
                 args = {}
         except json.JSONDecodeError:
             args = {}
-        emit({"type": "tool_start", "id": call_id, "name": name, "args": args})
+        emit({"type": "tool_start", "id": call_id, "name": name, "args": args,
+              "activity": tool.activity if tool is not None else "",
+              "origin": tool.origin if tool is not None else ""})
         started = time.perf_counter()
 
-        tool = self.registry.get(name)
-        allowed = True
-        if tool is None:
-            result = {"ok": False, "error": f"未知工具：{name}"}
-        elif name == "ask_user":
-            result = self._ask_user(args, emit, ask, cancel)
-        elif tool.needs_confirm and self._confirm_required():
-            allowed = self._ask_confirm(tool, args, emit, confirm, cancel)
-            result = (self.registry.dispatch(name, args) if allowed
-                      else {"ok": False, "error": "用户取消了这次操作", "cancelled": True})
-        else:
-            result = self.registry.dispatch(name, args)
+        context = {
+            "emit": emit, "confirm": confirm, "ask": ask, "notify": notify,
+            "on_control": on_control, "session_id": session_id,
+            "workspace": workspace, "cancel": cancel,
+        }
+        token = self.registry.use_context(context)
+        ws_token = set_workspace(workspace)
+        try:
+            self._plugin_hook("tool_start", {
+                "name": name, "args": args, "session_id": session_id,
+                "origin": tool.origin if tool is not None else "",
+            })
+            verdict = self._plugin_hook("tool_pre", {
+                "name": name, "args": args, "session_id": session_id,
+                "origin": tool.origin if tool is not None else "",
+            })
+            denied = isinstance(verdict, dict) and bool(verdict.get("deny"))
+            if isinstance(verdict, dict) and isinstance(verdict.get("args"), dict):
+                args = verdict["args"]
+            allowed = True
+            if denied:
+                result = {"ok": False, "plugin_denied": True,
+                          "error": str(verdict.get("reason") or "插件拒绝了这次调用")}
+            elif blocked is not None:
+                result = blocked
+            elif tool is None:
+                result = {"ok": False, "error": f"未知工具：{name}"}
+            elif name == "ask_user":
+                result = self._ask_user(args, emit, ask, cancel)
+            elif tool.needs_confirm and self._confirm_required():
+                allowed = self._ask_confirm(tool, args, emit, confirm, cancel)
+                if allowed:
+                    activate_control()
+                result = (self.registry.dispatch(name, args) if allowed
+                          else {"ok": False, "error": "用户取消了这次操作", "cancelled": True})
+            else:
+                activate_control()
+                result = self.registry.dispatch(name, args)
+            post = self._plugin_hook("tool_post", {
+                "name": name, "args": args, "result": result,
+                "session_id": session_id,
+            })
+            if isinstance(post, dict) and isinstance(post.get("result"), dict):
+                result = post["result"]
+        finally:
+            self.registry.reset_context(token)
+            reset_workspace(ws_token)
 
         if cancel is not None and cancel.is_set() and not result.get("ok"):
             result = {"ok": False, "error": "已停止", "cancelled": True}
@@ -658,7 +1050,26 @@ class Agent:
             "type": "tool_end", "id": call_id, "name": name, "ok": bool(result.get("ok")),
             "summary": summary, "ms": ms,
         })
+        self._plugin_hook("tool_end", {
+            "name": name, "args": args, "ok": bool(result.get("ok")),
+            "summary": summary, "ms": ms, "session_id": session_id,
+        })
         self.store.add_tool_run(session_id, name, args, bool(result.get("ok")), summary, ms)
+        # 历史里保留一条加密的工具记录，刷新/重开会话后仍能看到这次调用。
+        try:
+            tool_content = json.dumps(result, ensure_ascii=False)
+        except (TypeError, ValueError):
+            tool_content = str(result)
+        try:
+            tool_args = json.dumps(args, ensure_ascii=False)
+        except (TypeError, ValueError):
+            tool_args = str(args)
+        self.store.add_message(session_id, "tool", tool_content[:4000], {
+            "tool": name,
+            "ok": bool(result.get("ok")),
+            "ms": ms,
+            "args": tool_args[:2000],
+        })
 
         if name == "notify_user" and result.get("ok"):
             title = str(result.get("title") or "Nexus")
@@ -696,8 +1107,34 @@ class Agent:
             emit({"type": "files", "items": [{
                 "path": result.get("path", ""), "name": "屏幕截图", "size": 0,
             }]})
+        if name == "subagent" and result.get("ok"):
+            for change in result.get("changes") or []:
+                if isinstance(change, dict):
+                    self._record_change(change)
+            new_files = [item for item in (result.get("files") or [])
+                         if isinstance(item, dict) and item.get("path")]
+            if new_files:
+                for item in new_files:
+                    self.store.add_file(session_id, item["path"],
+                                        item.get("name") or "", item.get("size") or 0)
+                emit({"type": "files", "items": [{
+                    "path": item["path"], "name": item.get("name") or "",
+                    "size": item.get("size") or 0,
+                } for item in new_files]})
+            if isinstance(result.get("usage"), dict):
+                self._add_extra_usage(result["usage"])
 
-        payload = _tool_content(result)
+        if name == "skill_use":
+            # 技能正文是操作手册，必须整段送达；截断会让模型靠猜。
+            payload = _tool_content(
+                result, limit=DOC_RESULT_CHARS,
+                keep={"content": DOC_RESULT_CHARS - 2000})
+        elif name == "plugin_api":
+            payload = _tool_content(result, limit=10000,
+                                    keep={"output": 9000})
+        else:
+            payload = _tool_content(
+                result, keep=("summary",) if name == "subagent" else ())
         return {"role": "tool", "tool_call_id": call_id, "content": payload}
 
     def _ask_user(self, args: dict, emit, ask, cancel) -> dict:
@@ -737,7 +1174,7 @@ class Agent:
         return {"ok": True, "answer": answer, "output": answer}
 
     def _confirm_required(self) -> bool:
-        """全部下放模式下不再逐条确认，其余模式沿用工具自身的确认标记。"""
+        """完全访问模式下不再逐条确认，其余模式沿用工具自身的确认标记。"""
         return str(self.config.get("mode") or "supervised").lower() != "full"
 
     def _ask_confirm(self, tool, args: dict, emit, confirm, cancel) -> bool:
@@ -777,6 +1214,13 @@ class Agent:
             title = "要创建定时任务吗？"
             detail = (f"每 {interval} 分钟自动执行：{command}\n"
                       "定时运行不会弹确认，只能使用不需要确认的工具。")
+        elif tool.name == "plugin_create":
+            title = "要创建这个插件吗？"
+            files = args.get("files") if isinstance(args.get("files"), dict) else {}
+            detail = (f"插件：{args.get('name') or args.get('id')}（{args.get('id')}）\n"
+                      f"文件：{'、'.join(list(files)[:8]) or 'main.py'}\n"
+                      "创建后默认停用；请在 设置 → 插件 中确认来源后再启用。")
+            command = str(args.get("id") or "")
         elif tool.name == "ui_act":
             from .tools import desktop_tools
 
@@ -797,6 +1241,14 @@ class Agent:
                 if info.get("text"):
                     detail += f"\n内容：{info['text']}"
                 command = f"{args.get('path') or ''}  {action}"
+        else:
+            title = f"要执行「{tool.name}」吗？"
+            detail = (str(getattr(tool, "description", "") or "插件工具")[:300] +
+                      "\n这个操作由插件提供，结果会返回给我。")
+            try:
+                command = json.dumps(args, ensure_ascii=False)[:500]
+            except (TypeError, ValueError):
+                command = str(args)[:500]
         req = {
             "type": "confirm_request",
             "id": "c" + uuid.uuid4().hex[:10],
@@ -831,7 +1283,10 @@ def _tool_call(registry: Registry, name: str, args: dict, emit, cancel) -> dict:
     if cancel is not None and cancel.is_set():
         raise Cancelled()
     call_id = "t" + uuid.uuid4().hex[:8]
-    emit({"type": "tool_start", "id": call_id, "name": name, "args": args})
+    tool = registry.get(name)
+    emit({"type": "tool_start", "id": call_id, "name": name, "args": args,
+          "activity": tool.activity if tool is not None else "",
+          "origin": tool.origin if tool is not None else ""})
     started = time.perf_counter()
     result = registry.dispatch(name, args)
     ms = int((time.perf_counter() - started) * 1000)

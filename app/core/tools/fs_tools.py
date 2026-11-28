@@ -359,7 +359,7 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
         }
 
     def fs_list(args: dict) -> dict:
-        target = safety.resolve(args.get("dir") or str(config.output_dir), for_write=False)
+        target = safety.resolve(args.get("dir") or str(safety.default_dir()), for_write=False)
         if not target.exists():
             return {"ok": False, "error": f"目录不存在：{target}"}
         if target.is_file():
@@ -392,7 +392,7 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
         return {"ok": True, "dir": str(target), "items": items, "output": "\n".join(lines) or "（空目录）"}
 
     def fs_search(args: dict) -> dict:
-        base = safety.resolve(args.get("dir") or str(config.output_dir), for_write=False)
+        base = safety.resolve(args.get("dir") or str(safety.default_dir()), for_write=False)
         if not base.is_dir():
             return {"ok": False, "error": f"目录不存在：{base}"}
         needle = str(args.get("pattern") or "").strip()
@@ -467,7 +467,7 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
         return result
 
     def fs_glob(args: dict) -> dict:
-        base = safety.resolve(args.get("dir") or str(config.output_dir), for_write=False)
+        base = safety.resolve(args.get("dir") or str(safety.default_dir()), for_write=False)
         if not base.is_dir():
             return {"ok": False, "error": f"目录不存在：{base}"}
         pattern = str(args.get("pattern") or "*").strip()

@@ -419,8 +419,6 @@ class ScreenGlow:
         self._set_block(False)
 
     def _run(self) -> None:
-        import numpy as np
-
         user32 = ctypes.windll.user32
         gdi32 = ctypes.windll.gdi32
         hwnd = 0
@@ -466,52 +464,69 @@ class ScreenGlow:
             if not hwnd:
                 return
 
-            # 全屏帧缓冲直接映射到 DIB 内存，只逐帧覆盖四条边缘带，中间始终透明
-            dst_screen, dst_dc, dst_bmp, dst_bits = _make_surface(
-                gdi32, user32, vw, vh
-            )
-            if not dst_bmp or not dst_bits:
-                return
-            buf = np.ctypeslib.as_array(
-                ctypes.cast(dst_bits, ctypes.POINTER(ctypes.c_ubyte)),
-                shape=(vh * vw * 4,),
-            ).reshape(vh, vw, 4)
+            # 首次显示时才申请全屏帧缓冲：2K 屏一张 BGRA DIB 约 9.4MB，
+            # 平时隐藏没必要常驻；也省掉了启动时的整屏初始化渲染。
+            self._ready.set()
+            buf = None
+            edge = None
+            xs = ys = None
+            badge = None
+            badge_bits = 0
+            bx = by = bw = bh = 0
+            render = None
 
-            edge = max(28, int(min(vw, vh) * EDGE_RATIO))
-            edge = min(edge, vw // 2, vh // 2)
-            xs = np.arange(vw, dtype=np.float32)
-            ys = np.arange(vh, dtype=np.float32)
+            def prepare() -> bool:
+                # numpy 只在真正接管屏幕、需要渲染光晕时才加载
+                import numpy as np
 
-            def render(phase):
-                buf[0:edge] = _strip_bgra(xs, ys[:edge], edge, vw, vh, phase)
-                buf[vh - edge:vh] = _strip_bgra(xs, ys[vh - edge:], edge, vw, vh, phase)
-                buf[:, 0:edge] = _strip_bgra(xs[:edge], ys, edge, vw, vh, phase)
-                buf[:, vw - edge:vw] = _strip_bgra(xs[vw - edge:], ys, edge, vw, vh, phase)
+                nonlocal dst_screen, dst_dc, dst_bmp
+                nonlocal badge_screen, badge_dc, badge_bmp, badge_bits, badge_hwnd
+                nonlocal buf, edge, xs, ys, badge, bx, by, bw, bh, render
+                if buf is not None:
+                    return True
+                dst_screen, dst_dc, dst_bmp, dst_bits = _make_surface(
+                    gdi32, user32, vw, vh
+                )
+                if not dst_bmp or not dst_bits:
+                    return False
+                buf = np.ctypeslib.as_array(
+                    ctypes.cast(dst_bits, ctypes.POINTER(ctypes.c_ubyte)),
+                    shape=(vh * vw * 4,),
+                ).reshape(vh, vw, 4)
 
-            render(0.0)
+                edge = max(28, int(min(vw, vh) * EDGE_RATIO))
+                edge = min(edge, vw // 2, vh // 2)
+                xs = np.arange(vw, dtype=np.float32)
+                ys = np.arange(vh, dtype=np.float32)
 
-            # 提示条单独一个全分辨率小窗，文字保持清晰
-            badge = _render_badge(0.0)
-            bh, bw = badge.shape[0], badge.shape[1]
-            bx = vx + (vw - bw) // 2
-            by = vy + vh - bh - 44
-            badge_hwnd = user32.CreateWindowExW(
-                ex_style, class_name, "NexusGlowTip", WS_POPUP,
-                bx, by, bw, bh, None, None, hinst, None,
-            )
-            if not badge_hwnd:
-                return
-            badge_screen, badge_dc, badge_bmp, badge_bits = _make_surface(
-                gdi32, user32, bw, bh
-            )
-            if not badge_bmp or not badge_bits:
-                return
-            ctypes.memmove(badge_bits, badge.tobytes(), badge.nbytes)
+                def render(phase):
+                    buf[0:edge] = _strip_bgra(xs, ys[:edge], edge, vw, vh, phase)
+                    buf[vh - edge:vh] = _strip_bgra(xs, ys[vh - edge:], edge, vw, vh, phase)
+                    buf[:, 0:edge] = _strip_bgra(xs[:edge], ys, edge, vw, vh, phase)
+                    buf[:, vw - edge:vw] = _strip_bgra(xs[vw - edge:], ys, edge, vw, vh, phase)
+
+                render(0.0)
+
+                # 提示条单独一个全分辨率小窗，文字保持清晰
+                badge = _render_badge(0.0)
+                bh, bw = badge.shape[0], badge.shape[1]
+                bx = vx + (vw - bw) // 2
+                by = vy + vh - bh - 44
+                badge_hwnd = user32.CreateWindowExW(
+                    ex_style, class_name, "NexusGlowTip", WS_POPUP,
+                    bx, by, bw, bh, None, None, hinst, None,
+                )
+                if not badge_hwnd:
+                    return False
+                badge_screen, badge_dc, badge_bmp, badge_bits = _make_surface(
+                    gdi32, user32, bw, bh
+                )
+                if not badge_bmp or not badge_bits:
+                    return False
+                ctypes.memmove(badge_bits, badge.tobytes(), badge.nbytes)
+                return True
 
             blend = BLENDFUNCTION(AC_SRC_OVER, 0, 255, AC_SRC_ALPHA)
-            _paint(user32, hwnd, dst_screen, dst_dc, vx, vy, vw, vh, blend)
-            _paint(user32, badge_hwnd, badge_screen, badge_dc, bx, by, bw, bh, blend)
-            self._ready.set()
 
             shown = False
             last_esc = False
@@ -519,6 +534,9 @@ class ScreenGlow:
             msg = wintypes.MSG()
             while not self._stop.is_set():
                 if self._visible and not shown:
+                    if not prepare():
+                        time.sleep(0.5)
+                        continue
                     user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
                     set_window_pos(hwnd, -1, vx, vy, vw, vh,
                                    SWP_NOACTIVATE | SWP_SHOWWINDOW)
@@ -566,8 +584,12 @@ class ScreenGlow:
                     user32.TranslateMessage(ctypes.byref(msg))
                     user32.DispatchMessageW(ctypes.byref(msg))
                 spent = time.perf_counter() - frame_started
-                if spent < FRAME_INTERVAL:
-                    time.sleep(FRAME_INTERVAL - spent)
+                if shown:
+                    if spent < FRAME_INTERVAL:
+                        time.sleep(FRAME_INTERVAL - spent)
+                else:
+                    # 隐藏时不占帧率：30Hz 空转也会白白消耗 CPU
+                    time.sleep(0.15)
         finally:
             self._ready.set()
             self._set_block(False)

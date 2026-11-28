@@ -21,34 +21,48 @@ ROLE_OVERHEAD = 4    # 每条消息的角色与信封开销
 # 图片按固定值估算；base64 长度没有参考价值，精确价格由厂商决定。
 IMAGE_TOKENS = 1200
 
-PROMPT_ZH = """你是 Nexus 的上下文压缩器，不负责回答用户。
-输入包含两部分：【已有摘要】和【新增对话】。请把它们合并成一份新的摘要，供后续对话直接使用。
+PROMPT_ZH = """你是 Nexus 的上下文交接器，不负责回答用户。
+输入包含【已有交接笔记】和【新增对话】。请合并成一份新的交接笔记，供后续对话直接使用。
 
-必须保留：
-1. 用户明确的目标、偏好、禁止事项、已经确认的决定；
-2. 文件路径、命令、报错信息、关键数据、接口名、字段名、函数名；
-3. 已完成事项、未完成事项、下一步计划；
-4. 重要信息之间的因果关系，以及用户纠正过的错误理解。
+必须按以下结构输出；某一节没有内容就写“无”：
+## 目标与纠正
+用户要什么、明确的偏好与禁止事项、被用户纠正过的理解。
+## 关键上下文
+文件路径、命令、报错信息、关键数据、接口名、字段名、函数名、已确认的决定。
+## 已完成
+已经做完并有工具结果或文件作为证据的事项。
+## 进行中
+正在做、已有部分结果、当前卡点。
+## 下一步
+按顺序列出剩余动作。
+## 待确认
+需要用户回答或补充的信息；没有写“无”。
 
-可以删除：寒暄、重复内容、已经失效的中间尝试、冗长的解释。
 要求：
-- 用条目式输出，不超过 1200 字；
+- 条目式输出，不超过 1200 字；
 - 不要编造输入中不存在的信息；
 - 不要输出“以下是摘要”之类的前缀；
 - 信息冲突时，以较新的对话为准；
-- 保留用户的原话关键词，尤其是路径、命令和错误码。
+- 保留用户原话中的路径、命令和错误码。
 """
 
-PROMPT_EN = """You compress context for Nexus. Do not answer the user.
-The input contains [Previous summary] and [New conversation]. Merge them into one new summary that can be used directly in later turns.
+PROMPT_EN = """You write handoff notes for Nexus. Do not answer the user.
+The input contains [Previous handoff note] and [New conversation]. Merge them into one new handoff note that can be used directly in later turns.
 
-Preserve:
-1. The user's goals, preferences, prohibitions, and confirmed decisions;
-2. File paths, commands, error messages, key data, API names, field names, and function names;
-3. Completed work, unfinished work, and next steps;
-4. Important cause-and-effect relationships and corrections the user made.
+Use exactly this structure; write "none" when a section is empty:
+## Intent & corrections
+What the user wants, explicit preferences and prohibitions, and misunderstandings the user corrected.
+## Context
+File paths, commands, error messages, key data, API names, field names, function names, and confirmed decisions.
+## Completed
+Work that is finished and backed by a tool result or file.
+## Active
+Work in progress, partial results, and the current blocker.
+## Next
+Remaining actions in order.
+## Open questions
+What still needs the user's answer; write "none" if there is nothing.
 
-You may remove: greetings, repetition, failed intermediate attempts, and long explanations.
 Requirements:
 - Use bullet points, no more than 900 words;
 - Do not invent information;
@@ -59,9 +73,17 @@ Requirements:
 
 
 def estimate_tokens(text: str) -> int:
-    """与前端一致的粗略 token 估算：ASCII 4 字符 1 token，其余 1.6 字符 1 token。"""
+    """与前端一致的粗略 token 估算：ASCII 4 字符 1 token，其余 1.6 字符 1 token。
+
+    逐字符遍历在长上下文里会明显拖慢每一轮请求，这里用 C 层的编码过滤计数。
+    """
     s = str(text or "")
-    ascii_count = sum(1 for ch in s if ord(ch) < 128)
+    if not s:
+        return 1
+    try:
+        ascii_count = len(s.encode("ascii", "ignore"))
+    except (UnicodeError, LookupError):
+        ascii_count = sum(1 for ch in s if ord(ch) < 128)
     other = len(s) - ascii_count
     return max(1, int(round(ascii_count / 4 + other / 1.6)))
 
@@ -157,12 +179,12 @@ def summary_prompt(previous: str, rows: list[dict]) -> list[dict]:
     conversation = format_rows(rows)
     if get_language() == "en":
         user = (
-            "[Previous summary]\n" + (previous.strip() or "(none)") +
+            "[Previous handoff note]\n" + (previous.strip() or "(none)") +
             "\n\n[New conversation]\n" + conversation
         )
     else:
         user = (
-            "【已有摘要】\n" + (previous.strip() or "（无）") +
+            "【已有交接笔记】\n" + (previous.strip() or "（无）") +
             "\n\n【新增对话】\n" + conversation
         )
     return [
@@ -171,12 +193,21 @@ def summary_prompt(previous: str, rows: list[dict]) -> list[dict]:
     ]
 
 
-def split_for_summary(rows: list[dict]) -> tuple[list[dict], list[dict]]:
-    """返回（全部需要总结的历史，保留在上下文里的消息）。
+def split_for_summary(rows: list[dict], keep_last: int = 8) -> tuple[list[dict], list[dict]]:
+    """返回（需要总结的历史，保留原文的最近消息）。
 
-    压缩策略是“全量摘要”：除当前正在等待回答的最后一条用户消息外，
-    其余历史全部进入摘要，不再保留最近若干条原文。
+    与“全量摘要”不同，这里保留最近 keep_last 条原文，并从其中最早的用户消息
+    开始，避免保留一段没有提问的助手独白；更早的历史交给模型写成交接笔记。
     """
-    if rows and rows[-1].get("role") == "user":
-        return rows[:-1], rows[-1:]
-    return list(rows), []
+    if not rows:
+        return [], []
+    if keep_last <= 0:
+        return list(rows[:-1]), rows[-1:] if rows[-1].get("role") == "user" else []
+    keep = rows[-keep_last:]
+    for index, row in enumerate(keep):
+        if row.get("role") == "user":
+            keep = keep[index:]
+            break
+    if not keep:
+        return list(rows), []
+    return rows[: len(rows) - len(keep)], keep

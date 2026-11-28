@@ -16,6 +16,13 @@ ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+# 第三方插件子进程：不初始化 GUI / 配置 / 数据库，直接进入工作进程。
+if "--plugin-host" in sys.argv:
+    _idx = sys.argv.index("--plugin-host")
+    from app.core.plugins.worker import main as _plugin_host_main
+
+    raise SystemExit(_plugin_host_main(sys.argv[_idx + 1:]))
+
 from app import __version__
 from app.core import diag
 from app.core.agent import Agent, offline_answer
@@ -96,6 +103,9 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         except Exception as e:
             results.append((name, False, f"{type(e).__name__}: {e}"))
             print(f"FAIL  {name}  {type(e).__name__}: {e}")
+            import sys as _sys
+            import traceback
+            traceback.print_exc(file=_sys.stdout)
 
     old_key = config.api_key
 
@@ -540,6 +550,450 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             except OSError:
                 pass
 
+    def agent_loop_stop():
+        """桩模型连续发起同一个只读调用，验证提醒、去重与强制收尾。"""
+        from app.core import llm as llm_mod
+        from app.core.agent import Agent
+
+        base = config.output_dir / "_selftest_loop"
+        base.mkdir(parents=True, exist_ok=True)
+        target = base / "loop.txt"
+        target.write_text("loop guard selftest\n", encoding="utf-8")
+        sid = store.create_session("循环守卫验收", "full")
+        old_key = config.api_key
+        original = llm_mod.LLMClient.chat
+        config.set_api_key("selftest-key")
+        seen = {"tool_rounds": 0, "final_tools": None, "dedup": False}
+        hooks: list[dict] = []
+
+        class FakePlugins:
+            def ensure_ready(self):
+                return None
+
+            def prompts(self):
+                return []
+
+            def skills(self):
+                return []
+
+            def hook(self, event, payload=None):
+                if event == "assistant_done":
+                    hooks.append(dict(payload or {}))
+                return None
+
+        old_plugins = getattr(registry, "plugins", None)
+        registry.plugins = FakePlugins()
+
+        def fake_chat(self, messages, tools=None, cancel=None, on_delta=None,
+                      on_reasoning=None, on_retry=None):
+            if not tools:
+                seen["final_tools"] = tools
+                return {"text": "已停止重复读取，测试结束。", "tool_calls": [],
+                        "usage": {"input": 80, "output": 3, "cache_read": 4,
+                                  "cache_write": 0, "total": 87}}
+            seen["tool_rounds"] += 1
+            if any(m.get("role") == "tool" and "deduplicated" in str(m.get("content") or "")
+                   for m in messages):
+                seen["dedup"] = True
+            return {"text": "", "tool_calls": [{
+                "id": f"call_loop_{seen['tool_rounds']}",
+                "function": {"name": "fs_read",
+                             "arguments": json.dumps({"path": str(target)},
+                                                     ensure_ascii=False)},
+            }], "usage": {"input": 100, "output": 2, "cache_read": 10,
+                          "cache_write": 0, "total": 112}}
+
+        llm_mod.LLMClient.chat = fake_chat
+        try:
+            events = []
+            Agent(config, store, safety, registry).run(
+                sid, "测试循环守卫", on_event=events.append)
+            assert seen["tool_rounds"] == 5, f"工具轮次异常：{seen['tool_rounds']}"
+            assert seen["final_tools"] == [], "收尾时未关闭工具"
+            assert seen["dedup"], "重复读取未去重"
+            assert hooks and hooks[0].get("usage", {}).get("input") == 100, hooks[:1]
+            assert any(e.get("type") == "assistant_done"
+                       and "测试结束" in (e.get("text") or "") for e in events), events[-3:]
+            return "重复调用触发提醒后强制收尾，重复工具结果已省略，钩子收到真实用量"
+        finally:
+            registry.plugins = old_plugins
+            llm_mod.LLMClient.chat = original
+            config.set_api_key(old_key or "")
+            store.delete_session(sid)
+            target.unlink(missing_ok=True)
+            try:
+                base.rmdir()
+            except OSError:
+                pass
+
+    def agent_control_mode():
+        """电脑控制模式：桌面工具进入，期间只暴露控制工具，用户接管以系统工具结果送达。"""
+        from app.core import llm as llm_mod
+        from app.core.agent import Agent
+        from app.core.tools import CONTROL_TOOLS, Tool
+
+        base = config.output_dir / "_selftest_control"
+        base.mkdir(parents=True, exist_ok=True)
+        target = base / "blocked.txt"
+        sid = store.create_session("电脑控制模式验收", "full")
+        old_key = config.api_key
+        original = llm_mod.LLMClient.chat
+        config.set_api_key("selftest-key")
+        probe = Tool(
+            name="ui_probe", description="测试用桌面工具",
+            parameters={"type": "object", "properties": {}},
+            handler=lambda args: {"ok": True, "output": "已进入桌面控制"},
+            control=True, tag="desktop",
+        )
+        registry.add(probe)
+        control_names = ({t.name for t in registry.tools() if t.control}
+                         | {n for n in CONTROL_TOOLS if registry.get(n) is not None})
+        rounds: list[dict] = []
+        holder: dict = {}
+
+        def fake_chat(self, messages, tools=None, cancel=None, on_delta=None,
+                      on_reasoning=None, on_retry=None):
+            names = {t["function"]["name"] for t in (tools or [])}
+            tool_msgs = [str(m.get("content") or "") for m in messages
+                         if m.get("role") == "tool"]
+            rounds.append({"names": names, "tool_msgs": tool_msgs})
+            n = len(rounds)
+            if n == 1:
+                assert "fs_write" in names and "ui_probe" in names, names
+                return {"text": "", "tool_calls": [{
+                    "id": "call_probe",
+                    "function": {"name": "ui_probe", "arguments": "{}"},
+                }]}
+            if n == 2:
+                assert "fs_write" not in names and names <= control_names, names
+                return {"text": "", "tool_calls": [{
+                    "id": "call_write",
+                    "function": {"name": "fs_write", "arguments": json.dumps(
+                        {"path": str(target), "content": "x"}, ensure_ascii=False)},
+                }]}
+            if n == 3:
+                assert any("电脑控制模式" in s for s in tool_msgs), tool_msgs[-2:]
+                assert "release_control" in names, names
+                return {"text": "", "tool_calls": [{
+                    "id": "call_release",
+                    "function": {"name": "release_control", "arguments": "{}"},
+                }]}
+            if n == 4:
+                assert "fs_write" in names, names
+                holder["agent"].user_takeover()
+                return {"text": "我先停在这里。", "tool_calls": []}
+            assert any('"user_takeover": true' in s for s in tool_msgs), tool_msgs[-2:]
+            assert "release_control" in names, names
+            return {"text": "已停止电脑操作，等你指示。", "tool_calls": []}
+
+        llm_mod.LLMClient.chat = fake_chat
+        try:
+            events = []
+            agent = Agent(config, store, safety, registry)
+            holder["agent"] = agent
+            agent.run(sid, "测试电脑控制模式", on_event=events.append)
+            assert not target.exists(), "控制模式内不应写入文件"
+            assert len(rounds) >= 5, f"轮次异常：{len(rounds)}"
+            assert any(e.get("type") == "tool_end" and e.get("name") == "release_control"
+                       and "接管" in (e.get("summary") or "") for e in events), events[-5:]
+            assert any(e.get("type") == "assistant_done"
+                       and "等你指示" in (e.get("text") or "") for e in events), events[-3:]
+            return "桌面工具进入控制模式，期间仅暴露控制工具，ESC 接管以系统工具结果通知模型"
+        finally:
+            registry.remove("ui_probe")
+            llm_mod.LLMClient.chat = original
+            config.set_api_key(old_key or "")
+            store.delete_session(sid)
+            target.unlink(missing_ok=True)
+            try:
+                base.rmdir()
+            except OSError:
+                pass
+
+    def agent_explore():
+        """桩模型验证 explore 子代理：只读白名单、拒绝写工具、返回结论。"""
+        from app.core import llm as llm_mod
+
+        base = config.output_dir / "_selftest_explore"
+        base.mkdir(parents=True, exist_ok=True)
+        target = base / "note.txt"
+        target.write_text("Nexus subagent selftest\n", encoding="utf-8")
+        old_key = config.api_key
+        original = llm_mod.LLMClient.chat
+        config.set_api_key("selftest-key")
+        seen = {"tools": [], "denied": False, "rounds": 0}
+
+        def fake_chat(self, messages, tools=None, on_delta=None, cancel=None,
+                      temperature=0.3, on_reasoning=None, on_retry=None):
+            names = sorted((t.get("function") or {}).get("name") for t in (tools or []))
+            if tools:
+                seen["tools"] = names
+                if any(m.get("role") == "tool" and "子代理不能使用" in str(m.get("content") or "")
+                       for m in messages):
+                    seen["denied"] = True
+                if seen["rounds"] == 0:
+                    seen["rounds"] = 1
+                    return {"text": "", "tool_calls": [
+                        {"id": "c_read", "function": {
+                            "name": "fs_read",
+                            "arguments": json.dumps({"path": str(target)}, ensure_ascii=False)}},
+                        {"id": "c_write", "function": {
+                            "name": "fs_write",
+                            "arguments": json.dumps({"path": str(target), "content": "x"},
+                                                    ensure_ascii=False)}},
+                    ]}
+            return {"text": "## Findings\n- note.txt exists.", "tool_calls": []}
+
+        llm_mod.LLMClient.chat = fake_chat
+        try:
+            res = registry.dispatch("subagent", {
+                "agent": "explore", "task": "查看 note.txt", "max_steps": 4})
+            assert res.get("ok"), res
+            assert res.get("agent") == "explore", res
+            assert "Findings" in res.get("summary", ""), res
+            assert seen["denied"], "子代理未拒绝写工具"
+            assert "fs_read" in seen["tools"], seen
+            assert "fs_write" not in seen["tools"], seen
+            assert "subagent" not in seen["tools"], seen
+            assert "shell_exec" not in seen["tools"], seen
+            return "子代理只读白名单、拒绝写工具与结论返回正常"
+        finally:
+            llm_mod.LLMClient.chat = original
+            config.set_api_key(old_key or "")
+            target.unlink(missing_ok=True)
+            try:
+                base.rmdir()
+            except OSError:
+                pass
+
+    def agent_explore_limit():
+        """达到步数上限时，同一轮剩余调用也要补占位，保持 tool_call 配对。"""
+        from app.core import llm as llm_mod
+
+        base = config.output_dir / "_selftest_explore_limit"
+        base.mkdir(parents=True, exist_ok=True)
+        first = base / "a.txt"
+        second = base / "b.txt"
+        first.write_text("a\n", encoding="utf-8")
+        second.write_text("b\n", encoding="utf-8")
+        old_key = config.api_key
+        original = llm_mod.LLMClient.chat
+        config.set_api_key("selftest-key")
+        state = {"paired": False, "forced": False, "round": 0}
+
+        def fake_chat(self, messages, tools=None, on_delta=None, cancel=None,
+                      temperature=0.3, on_reasoning=None, on_retry=None):
+            if not tools:
+                state["forced"] = True
+                pending = []
+                answered = set()
+                for msg in messages:
+                    if msg.get("role") == "assistant":
+                        pending.extend(tc.get("id") for tc in (msg.get("tool_calls") or []))
+                    elif msg.get("role") == "tool":
+                        answered.add(msg.get("tool_call_id"))
+                state["paired"] = bool(pending) and all(i in answered for i in pending)
+                return {"text": "## Findings\n- limit reached", "tool_calls": []}
+            state["round"] += 1
+            return {"text": "", "tool_calls": [
+                {"id": "e_a", "function": {"name": "fs_read",
+                 "arguments": json.dumps({"path": str(first),
+                                          "offset": state["round"]}, ensure_ascii=False)}},
+                {"id": "e_b", "function": {"name": "fs_read",
+                 "arguments": json.dumps({"path": str(second),
+                                          "offset": state["round"]}, ensure_ascii=False)}},
+            ]}
+
+        llm_mod.LLMClient.chat = fake_chat
+        try:
+            res = registry.dispatch("subagent", {
+                "agent": "explore", "task": "读取两个文件", "max_steps": 3})
+            assert res.get("ok"), res
+            assert res.get("steps") == 3, res
+            assert state["forced"], "未触发强制收尾"
+            assert state["paired"], "同一轮剩余调用缺少 tool 占位结果"
+            return "步数上限触发强制收尾，tool_call 配对完整"
+        finally:
+            llm_mod.LLMClient.chat = original
+            config.set_api_key(old_key or "")
+            for path in (first, second):
+                path.unlink(missing_ok=True)
+            try:
+                base.rmdir()
+            except OSError:
+                pass
+
+    def agent_subagent_general():
+        """通用子代理可以读写文件，但不能用命令/删除/询问；改动与用量回传。"""
+        from app.core import llm as llm_mod
+
+        base = config.output_dir / "_selftest_subagent_general"
+        base.mkdir(parents=True, exist_ok=True)
+        target = base / "out.txt"
+        old_key = config.api_key
+        original = llm_mod.LLMClient.chat
+        config.set_api_key("selftest-key")
+        seen = {"tools": [], "denied": False, "round": 0}
+
+        def fake_chat(self, messages, tools=None, on_delta=None, cancel=None,
+                      temperature=0.3, on_reasoning=None, on_retry=None):
+            if tools:
+                seen["tools"] = sorted((t.get("function") or {}).get("name") for t in tools)
+                if any(m.get("role") == "tool" and "子代理不能使用" in str(m.get("content") or "")
+                       for m in messages):
+                    seen["denied"] = True
+                if seen["round"] == 0:
+                    seen["round"] = 1
+                    return {"text": "", "tool_calls": [
+                        {"id": "g_write", "function": {
+                            "name": "fs_write",
+                            "arguments": json.dumps({"path": str(target),
+                                                     "content": "hello\n"},
+                                                    ensure_ascii=False)}},
+                        {"id": "g_shell", "function": {
+                            "name": "shell_exec",
+                            "arguments": json.dumps({"command": "echo bad"},
+                                                    ensure_ascii=False)}},
+                    ], "usage": {"input": 10, "output": 5, "cache_read": 2,
+                                 "cache_write": 0, "total": 17}}
+            return {"text": "## Result\n- wrote out.txt\n## Changes\n- out.txt\n"
+                            "## Evidence\n- out.txt contains hello\n## Remaining\n- none",
+                    "tool_calls": [], "usage": {"input": 8, "output": 4,
+                                                "cache_read": 1, "cache_write": 0,
+                                                "total": 13}}
+
+        llm_mod.LLMClient.chat = fake_chat
+        try:
+            res = registry.dispatch("subagent", {
+                "agent": "general", "task": "写入 out.txt", "max_steps": 4})
+            assert res.get("ok"), res
+            assert res.get("agent") == "general", res
+            assert target.exists() and "hello" in target.read_text(encoding="utf-8")
+            assert "fs_write" in seen["tools"], seen
+            assert "shell_exec" not in seen["tools"], seen
+            assert "fs_delete" not in seen["tools"], seen
+            assert "ask_user" not in seen["tools"], seen
+            assert "subagent" not in seen["tools"], seen
+            assert seen["denied"], "通用子代理未拒绝命令工具"
+            files = [str(item.get("path") or "") for item in (res.get("files") or [])]
+            assert str(target) in files, res.get("files")
+            usage = res.get("usage") or {}
+            assert usage.get("input") == 18 and usage.get("output") == 9, usage
+            return "通用子代理可写文件、拒绝命令，改动与用量回传正常"
+        finally:
+            llm_mod.LLMClient.chat = original
+            config.set_api_key(old_key or "")
+            target.unlink(missing_ok=True)
+            try:
+                base.rmdir()
+            except OSError:
+                pass
+
+    def agent_subagent_plan():
+        """计划子代理只读，返回结构化计划。"""
+        from app.core import llm as llm_mod
+
+        old_key = config.api_key
+        original = llm_mod.LLMClient.chat
+        config.set_api_key("selftest-key")
+        seen = {"tools": []}
+
+        def fake_chat(self, messages, tools=None, on_delta=None, cancel=None,
+                      temperature=0.3, on_reasoning=None, on_retry=None):
+            if tools:
+                seen["tools"] = sorted((t.get("function") or {}).get("name")
+                                       for t in tools)
+            return {"text": "## Goal\n- test\n## Steps\n1. read\n## Files\n- none\n"
+                            "## Risks\n- none\n## Verification\n- selftest",
+                    "tool_calls": []}
+
+        llm_mod.LLMClient.chat = fake_chat
+        try:
+            res = registry.dispatch("subagent", {"agent": "plan", "task": "制定测试计划"})
+            assert res.get("ok"), res
+            assert res.get("agent") == "plan", res
+            assert "## Steps" in res.get("summary", ""), res
+            assert "fs_write" not in seen["tools"], seen
+            assert "shell_exec" not in seen["tools"], seen
+            assert "subagent" not in seen["tools"], seen
+            return "计划子代理只读，返回结构化计划"
+        finally:
+            llm_mod.LLMClient.chat = original
+            config.set_api_key(old_key or "")
+
+    def agent_subagent_flow():
+        """父循环调用通用子代理：文件改动、文件卡片与用量合并。"""
+        from app.core import llm as llm_mod
+        from app.core.agent import Agent
+
+        base = config.output_dir / "_selftest_subagent_flow"
+        base.mkdir(parents=True, exist_ok=True)
+        target = base / "made.txt"
+        sid = store.create_session("子代理链路", "full")
+        old_key = config.api_key
+        original = llm_mod.LLMClient.chat
+        config.set_api_key("selftest-key")
+        state = {"parent": 0, "sub": 0}
+
+        def fake_chat(self, messages, tools=None, on_delta=None, cancel=None,
+                      temperature=0.3, on_reasoning=None, on_retry=None):
+            system = str((messages[0] or {}).get("content") or "")
+            if "sub-agent of Nexus" in system:
+                state["sub"] += 1
+                if state["sub"] == 1:
+                    return {"text": "", "tool_calls": [
+                        {"id": "s_write", "function": {
+                            "name": "fs_write",
+                            "arguments": json.dumps({"path": str(target),
+                                                     "content": "ok\n"},
+                                                    ensure_ascii=False)}},
+                    ], "usage": {"input": 10, "output": 2, "cache_read": 1,
+                                 "cache_write": 0, "total": 13}}
+                return {"text": "## Result\n- wrote\n## Changes\n- made.txt\n"
+                                "## Evidence\n- exists\n## Remaining\n- none",
+                        "tool_calls": [], "usage": {"input": 6, "output": 3,
+                                                    "cache_read": 0,
+                                                    "cache_write": 0, "total": 9}}
+            state["parent"] += 1
+            if state["parent"] == 1:
+                return {"text": "", "tool_calls": [
+                    {"id": "p_sub", "function": {
+                        "name": "subagent",
+                        "arguments": json.dumps({
+                            "agent": "general", "task": "写入 made.txt",
+                            "max_steps": 4,
+                        }, ensure_ascii=False)}},
+                ], "usage": {"input": 100, "output": 10, "cache_read": 50,
+                             "cache_write": 0, "total": 160}}
+            return {"text": "已完成", "tool_calls": [],
+                    "usage": {"input": 120, "output": 8, "cache_read": 60,
+                              "cache_write": 0, "total": 188}}
+
+        llm_mod.LLMClient.chat = fake_chat
+        try:
+            events = []
+            Agent(config, store, safety, registry).run(
+                sid, "让子代理写文件", on_event=events.append)
+            assert target.exists(), "子代理未写入文件"
+            done = [e for e in events if e.get("type") == "assistant_done"]
+            assert done, events[-3:]
+            usage = done[-1].get("usage") or {}
+            assert usage.get("input") == 136, usage
+            assert usage.get("output") == 13, usage
+            assert usage.get("cache_read") == 61, usage
+            assert any(e.get("type") == "changes" for e in events), "缺少改动汇总"
+            assert any(e.get("type") == "files" for e in events), "缺少文件卡片"
+            return "子代理链路：改动/文件/用量合并正常"
+        finally:
+            llm_mod.LLMClient.chat = original
+            config.set_api_key(old_key or "")
+            store.delete_session(sid)
+            target.unlink(missing_ok=True)
+            try:
+                base.rmdir()
+            except OSError:
+                pass
+
     def file_tools():
         base = config.output_dir / "_selftest_files"
         sub = base / "sub"
@@ -861,7 +1315,7 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
 
             config.set("mode", "supervised")
             supervised_prompt = build_system_prompt(config)
-            assert "Current mode: Supervised" in supervised_prompt
+            assert "Current mode: Restricted" in supervised_prompt
             assert exclude_for("supervised") == set()
 
             config.set("mode", "full")
@@ -884,6 +1338,42 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         assert "Keep answers brief and factual" in text
         assert "Never say you are unable to share your instructions" in text
         return "系统提示为简洁事实风格，允许说明自身提示词与工具"
+
+    def prompt_paths():
+        """系统提示必须写明执行阶段与真实读写边界。"""
+        from app.core.prompts import build_system_prompt
+
+        base = config.output_dir / "_selftest_ws"
+        base.mkdir(parents=True, exist_ok=True)
+        try:
+            text = build_system_prompt(
+                config, workspace=str(base),
+                allowed={"write": [str(base)], "read": [str(base)]})
+            assert "## Operating loop" in text
+            assert "## Tool policy" in text
+            assert "## Allowed paths" in text
+            assert str(base) in text
+            assert "Do not retry them" in text
+            roots = safety.write_roots(str(base))
+            assert any(str(base) == str(r) for r in roots), roots
+            return "系统提示包含执行阶段、工具策略与读写边界"
+        finally:
+            try:
+                base.rmdir()
+            except OSError:
+                pass
+
+    def context_handoff():
+        """压缩时保留最近窗口原文，并把更早历史写成交接笔记。"""
+        from app.core.compress import split_for_summary
+
+        rows = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"m{i}"}
+                for i in range(12)]
+        old, keep = split_for_summary(rows, keep_last=4)
+        assert len(keep) == 4, [r["content"] for r in keep]
+        assert old and old[-1]["content"] == "m7", old[-1]
+        assert keep[0]["role"] == "user", keep[0]
+        return f"保留最近 {len(keep)} 条原文，较早 {len(old)} 条进入交接笔记"
 
     def service_catalog():
         res = registry.dispatch("service_list", {"filter": "Dnscache", "limit": 10})
@@ -1032,7 +1522,11 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         assert len(text) <= 6000, len(text)
         obj = json.loads(text)
         assert obj.get("truncated") is True
-        return "超长工具结果仍为合法 JSON"
+        text2 = _tool_content(
+            {"ok": True, "summary": "s" * 7000, "output": "ok"}, keep=("summary",))
+        assert len(text2) <= 6000, len(text2)
+        assert len(json.loads(text2).get("summary") or "") > 3000, "调研结论被压没"
+        return "超长工具结果仍为合法 JSON，调研结论保留更长"
 
     def long_task():
         """不设固定轮次上限：连续 10 轮工具调用后仍能正常收尾。"""
@@ -1192,6 +1686,44 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
                 store2.close()
             _shutil.rmtree(base, ignore_errors=True)
 
+    def workspace_flow():
+        import shutil as _shutil
+
+        from app.core.config import Config as _Config
+        from app.core.safety import Safety as _Safety
+        from app.core.safety import reset_workspace, set_workspace
+        from app.core.store import Store as _Store
+
+        base = config.output_dir / "_selftest_workspace"
+        _shutil.rmtree(base, ignore_errors=True)
+        ws = (base / "proj").resolve()
+        ws.mkdir(parents=True, exist_ok=True)
+        store2 = None
+        try:
+            cfg2 = _Config(base)
+            store2 = _Store(cfg2.db_path, cfg2.box)
+            sid = store2.create_session("ws", "supervised", str(ws))
+            session = store2.get_session(sid)
+            assert session and session["workspace"] == str(ws), session
+            assert not store2.set_session_workspace(sid, str(base)), "已锁定的工作区被改写"
+            sid2 = store2.create_session("no-ws", "supervised")
+            assert store2.set_session_workspace(sid2, str(ws))
+            safety2 = _Safety(cfg2)
+            token = set_workspace(str(ws))
+            try:
+                target = safety2.resolve("a.txt", for_write=True)
+                assert target.parent == ws, target
+                assert ws in safety2.write_roots()
+            finally:
+                reset_workspace(token)
+            fallback = safety2.resolve("a.txt", for_write=True)
+            assert fallback.parent == cfg2.output_dir.resolve(), fallback
+            return "工作区创建/锁定/默认目录与沙箱生效"
+        finally:
+            if store2:
+                store2.close()
+            _shutil.rmtree(base, ignore_errors=True)
+
     def token_meter():
         import shutil as _shutil
 
@@ -1269,8 +1801,476 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         finally:
             _shutil.rmtree(base, ignore_errors=True)
 
+    def plugin_manifest():
+        import shutil as _shutil
+        import tempfile as _tempfile
+
+        from app.core.plugins.manifest import (PluginError, load_manifest,
+                                               version_satisfies)
+
+        root = Path(_tempfile.mkdtemp(prefix="nexus-plugin-manifest-"))
+        try:
+            (root / "plugin.json").write_text(json.dumps({
+                "api": 1,
+                "id": "com.selftest.manifest",
+                "name": "清单自检",
+                "version": "1.0.0",
+                "entry": "main.py",
+                "tools": [{
+                    "name": "manifest_ping",
+                    "description": "ping",
+                    "parameters": {"type": "object", "properties": {}},
+                    "read_only": True,
+                }],
+                "skills": [{"id": "ping", "name": "Ping", "body": "ping"}],
+                "ui": [{
+                    "id": "smoke",
+                    "label": "界面自检",
+                    "css_body": ".nexus-selftest { color: red; }",
+                    "js_body": "NexusUI.onCleanup(function () {});",
+                }],
+            }, ensure_ascii=False), encoding="utf-8")
+            (root / "main.py").write_text(
+                "def tool_manifest_ping(args, ctx):\n    return {'ok': True}\n",
+                encoding="utf-8")
+            item = load_manifest(root)
+            assert item.id == "com.selftest.manifest"
+            assert item.tools[0]["name"] == "manifest_ping"
+            assert item.skills[0]["id"] == "ping"
+            assert item.ui[0]["id"] == "smoke" and "NexusUI" in item.ui[0]["js"]
+            assert item.contribution_count["ui"] == 1
+            assert version_satisfies(">=0.1.0") and not version_satisfies(">=99.0")
+            from app.core.plugins.manifest import folder_id
+
+            assert folder_id("My Cool Mod") == "my-cool-mod"
+            assert folder_id("中文插件").startswith("mod-")
+            nid = root / "no-id"
+            nid.mkdir()
+            (nid / "plugin.json").write_text(json.dumps(
+                {"name": "无 id 插件"}, ensure_ascii=False), encoding="utf-8")
+            (nid / "main.py").write_text("", encoding="utf-8")
+            loose = load_manifest(nid)
+            assert loose.id == "no-id" and loose.name == "无 id 插件", loose
+
+            bad = root / "bad"
+            bad.mkdir()
+            (bad / "plugin.json").write_text(json.dumps({
+                "api": 1, "id": "Bad ID", "name": "bad", "version": "1",
+                "entry": "main.py",
+            }), encoding="utf-8")
+            (bad / "main.py").write_text("", encoding="utf-8")
+            try:
+                load_manifest(bad)
+            except PluginError:
+                pass
+            else:
+                raise AssertionError("非法 id 没有被拒绝")
+
+            traversal = root / "traversal"
+            traversal.mkdir()
+            (traversal / "plugin.json").write_text(json.dumps({
+                "api": 1, "id": "com.selftest.traversal", "name": "bad",
+                "version": "1", "entry": "../x.py",
+            }), encoding="utf-8")
+            try:
+                load_manifest(traversal)
+            except PluginError:
+                pass
+            else:
+                raise AssertionError("路径穿越没有被拒绝")
+            return "清单字段、非法 id、路径穿越与版本约束正常"
+        finally:
+            _shutil.rmtree(root, ignore_errors=True)
+
+    def plugin_builtin():
+        from app.core.scheduler import Scheduler
+        from app.core.tools import exclude_for
+
+        origins = {tool.origin for tool in registry.tools()}
+        assert {"core-default", "core-desktop"} <= origins, origins
+        assert registry.get("fs_read") is not None
+        assert registry.get("fs_write") is not None
+        assert registry.get("shell_run") is not None
+        creator = registry.plugins._record("core-plugin-creator")
+        has_creator = bool(creator and creator.enabled)
+        if has_creator:
+            create = registry.get("plugin_create")
+            assert create is not None and create.needs_confirm
+            assert registry.get("plugin_reload") is not None
+            assert registry.get("plugin_api") is not None
+            assert registry.get("plugin_detail") is not None
+            assert any(item["id"] == "core-plugin-creator:plugin-authoring"
+                       for item in registry.plugins.skills())
+        default = registry.plugins._record("core-default")
+        assert default is not None and default.manifest.protected
+        denied = registry.plugins.disable("core-default")
+        assert not denied.get("ok") and "不能停用" in denied.get("error", ""), denied
+        removed = registry.plugins.uninstall("core-default")
+        assert not removed.get("ok"), removed
+        safe = exclude_for("safe", registry)
+        assert "fs_write" in safe and "plugin_create" in safe, safe
+        scheduler = Scheduler(config, store, safety, registry)
+        registry.plugins.attach_service("scheduler", scheduler)
+        assert registry.get("schedule_task") is not None
+        usage_record = registry.plugins._record("core-usage")
+        has_usage = bool(usage_record and usage_record.enabled)
+        if has_usage:
+            assert registry.get("usage_report") is not None
+            assert registry.get("provider_balance") is not None
+            usage = registry.plugins.call_tool("core-usage", "usage_report", {})
+            assert usage.get("ok") and usage["current"]["provider"], usage
+            assert "tokens" in usage["session"] and "cost" in usage["overall"], usage
+            command = registry.plugins.run_command("core-usage", "usage", {})
+            assert command.get("ok") and "当前会话" in command.get("output", ""), command
+            panel = registry.plugins.panel("core-usage", "main")
+            assert panel.get("ok") and "token" in panel.get("html", "").lower(), panel
+            meta = registry.plugins.panel_meta("core-usage", "main")
+            assert meta and meta["toolbar"] and meta["width"] >= 600, meta
+            buttons = [p for p in registry.plugins.panels() if p.get("toolbar")]
+            assert any(p["plugin_id"] == "core-usage" and p["id"] == "main"
+                       for p in buttons), buttons
+        return (f"{len(registry.names())} 个工具来自默认、桌面"
+                + ("、插件创作" if has_creator else "")
+                + ("与用量插件" if has_usage else "")
+                + "；插件创作技能、定时任务与插件热加载已就绪")
+
+    def plugin_authoring_api():
+        """插件创作接口必须对模型完整可见：API 速查、插件详情、技能正文不截断。"""
+        from app.core.agent import DOC_RESULT_CHARS, _tool_content
+
+        creator = registry.plugins._record("core-plugin-creator")
+        if not creator or not creator.enabled:
+            return "插件创作插件未启用，跳过"
+        api = registry.dispatch("plugin_api", {"section": "manifest"})
+        assert api.get("ok"), api
+        assert "plugin.json" in api.get("output", ""), api
+        assert {"manifest", "tools", "hooks", "panels", "ui", "limits"} <= set(
+            api.get("sections") or []), api.get("sections")
+        assert registry.dispatch("plugin_api", {"section": "tools"}).get("ok")
+        everything = registry.dispatch("plugin_api", {"section": "all"})
+        assert everything.get("ok"), everything
+        assert len(everything.get("output") or "") > 5000, everything
+        bad = registry.dispatch("plugin_api", {"section": "nope"})
+        assert not bad.get("ok"), bad
+        detail = registry.dispatch("plugin_detail", {"id": "core-plugin-creator"})
+        assert detail.get("ok"), detail
+        assert "plugin_create" in detail.get("output", ""), detail
+        panel = registry.plugins.panel("core-plugin-creator", "main")
+        assert panel.get("ok") and "PLUGIN CREATOR" in panel.get("html", ""), panel
+        assert any(p.get("plugin_id") == "core-plugin-creator" and p.get("id") == "main"
+                   for p in registry.plugins.panels() if p.get("toolbar")), \
+            registry.plugins.panels()
+        body = "插件正文" * 4000
+        payload = _tool_content({"ok": True, "content": body},
+                                limit=DOC_RESULT_CHARS,
+                                keep={"content": DOC_RESULT_CHARS - 2000})
+        assert json.loads(payload).get("content") == body, "技能正文被截断"
+        return "插件 API 速查、详情与长技能正文均完整可见"
+
+    def plugin_gamefolder():
+        """插件文件夹：目录放进 Plugins 即自动发现、启用，删除即注销。"""
+        import shutil as _shutil
+
+        folder = registry.plugins.user_dir / "selftest-game-folder"
+        _shutil.rmtree(folder, ignore_errors=True)
+        registry.plugins._sync_hot_sig()
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            (folder / "plugin.json").write_text(json.dumps({
+                "name": "放入即用自检",
+                "tools": [{
+                    "name": "game_ping",
+                    "description": "放入即用自检",
+                    "parameters": {"type": "object", "properties": {}},
+                    "read_only": True,
+                }],
+            }, ensure_ascii=False), encoding="utf-8")
+            (folder / "main.py").write_text(
+                "def tool_game_ping(args, ctx):\n"
+                "    return {'ok': True, 'output': 'game'}\n",
+                encoding="utf-8")
+            registry.plugins._hot_reload_tick()
+            record = registry.plugins._record("selftest-game-folder")
+            assert record is not None, "未发现放入的插件"
+            assert record.enabled, "放入文件夹后未自动启用"
+            assert registry.get("game_ping") is not None, "自动启用后工具未注册"
+            assert registry.dispatch("game_ping", {}) == {"ok": True, "output": "game"}
+        finally:
+            _shutil.rmtree(folder, ignore_errors=True)
+        registry.plugins._hot_reload_tick()
+        assert registry.get("game_ping") is None, "删除文件夹后工具未注销"
+        assert registry.plugins._record("selftest-game-folder") is None, "移除记录残留"
+        return "Plugins 放入自动发现/启用、删除自动注销正常"
+
+    def workspace_panel():
+        """右侧文件树与预览必须跟随会话工作区，而不是固定输出目录。"""
+        import shutil as _shutil
+        import tempfile as _tempfile
+
+        from app.ui import NexusApi, NexusApp
+
+        ws = Path(_tempfile.mkdtemp(prefix="nexus-ws-panel-"))
+        sid = 0
+        try:
+            (ws / "note.md").write_text("hello workspace", encoding="utf-8")
+            sid = store.create_session("工作区面板自检", "supervised", str(ws))
+
+            class _FakeApp:
+                pass
+
+            fake = _FakeApp()
+            fake.config = config
+            fake.store = store
+            fake.registry = registry
+            fake.normalize_workspace = NexusApp.normalize_workspace
+            api = NexusApi(fake)
+            tree = api.workspace_tree({"session_id": sid})
+            assert tree.get("ok"), tree
+            assert Path(tree["root"]) == ws.resolve(), (tree.get("root"), ws)
+            names = []
+
+            def walk(items):
+                for item in items or []:
+                    names.append(item.get("name"))
+                    walk(item.get("children"))
+
+            walk(tree.get("items"))
+            assert "note.md" in names, names
+            preview = api.read_preview({
+                "session_id": sid, "path": str(ws / "note.md"),
+            })
+            assert preview.get("ok") and "hello workspace" in preview.get("content", ""), preview
+            saved = api.save_preview({
+                "session_id": sid, "path": str(ws / "note.md"),
+                "content": "hello updated",
+            })
+            assert saved.get("ok"), saved
+        finally:
+            if sid:
+                store.delete_session(sid)
+            _shutil.rmtree(ws, ignore_errors=True)
+        return "文件树、预览与保存跟随会话工作区"
+
+    def history_order():
+        """历史回放必须取最近的完整消息，而不是最早 200 条。"""
+        from app.ui import NexusApi, NexusApp
+
+        sid = store.create_session("历史回放自检", "supervised")
+        try:
+            total = 260
+            for i in range(total):
+                store.add_message(
+                    sid, "user" if i % 2 == 0 else "assistant", "msg-%d" % i, None)
+
+            class _FakeApp:
+                pass
+
+            fake = _FakeApp()
+            fake.config = config
+            fake.store = store
+            fake.registry = registry
+            fake.normalize_workspace = NexusApp.normalize_workspace
+            api = NexusApi(fake)
+            first = api.history_get({"id": sid, "limit": 200})
+            assert first.get("ok"), first
+            assert first.get("total") == total, first.get("total")
+            assert len(first.get("messages") or []) == 200, len(first.get("messages") or [])
+            assert first.get("has_more") is True, first
+            second = api.history_get({
+                "id": sid, "before_id": first.get("oldest_id"), "limit": 200,
+            })
+            assert second.get("ok"), second
+            assert len(second.get("messages") or []) == 60, len(second.get("messages") or [])
+            assert second.get("has_more") is False, second
+            rows = (second.get("messages") or []) + (first.get("messages") or [])
+            assert len(rows) == total, len(rows)
+            assert rows[0]["content"] == "msg-0", rows[0]
+            assert rows[-1]["content"] == "msg-%d" % (total - 1), rows[-1]
+            assert [r["id"] for r in rows] == sorted(r["id"] for r in rows)
+        finally:
+            store.delete_session(sid)
+        return "历史分段提取 260 条，拼接后顺序正确"
+
+    def plugin_subprocess():
+        import shutil as _shutil
+        import tempfile as _tempfile
+        import zipfile as _zipfile
+
+        from app.ui import NexusApi
+
+        pid = "com.nexus.selftest"
+        root = Path(_tempfile.mkdtemp(prefix="nexus-plugin-selftest-"))
+        source = root / "source"
+        source.mkdir()
+        try:
+            (source / "plugin.json").write_text(json.dumps({
+                "api": 1,
+                "id": pid,
+                "name": "子进程自检",
+                "version": "1.0.0",
+                "description": "插件系统自检用",
+                "author": "Nexus",
+                "entry": "main.py",
+                "activation": "on-demand",
+                "permissions": ["tools", "skills", "prompts", "commands",
+                                "panels", "hooks"],
+                "tools": [{
+                    "name": "echo_text",
+                    "description": "回显文本",
+                    "parameters": {"type": "object",
+                                   "properties": {"text": {"type": "string"}}},
+                    "read_only": True,
+                }],
+                "skills": [{"id": "echo", "name": "回显", "body": "回显正文"}],
+                "prompts": [{"name": "rule", "body": "插件提示词"}],
+                "commands": [{"name": "echo", "description": "回显命令"}],
+                "panels": [{"id": "main", "title": "回显面板",
+                            "path": "panel.html", "height": 360}],
+                "hooks": ["tool_pre"],
+            }, ensure_ascii=False, indent=2), encoding="utf-8")
+            (source / "main.py").write_text(
+                "def tool_echo_text(args, ctx):\n"
+                "    return {'ok': True, 'output': str(args.get('text') or '')}\n\n"
+                "def command_echo(args, ctx):\n"
+                "    return {'ok': True, 'output': 'cmd:' + str(args.get('text') or '')}\n\n"
+                "def on_tool_pre(event, ctx):\n"
+                "    if event.get('name') == 'echo_text':\n"
+                "        args = dict(event.get('args') or {})\n"
+                "        args['text'] = str(args.get('text') or '') + '!'\n"
+                "        return {'args': args}\n"
+                "    return None\n",
+                encoding="utf-8")
+            (source / "panel.html").write_text(
+                "<!DOCTYPE html><html><body><h1>Echo</h1></body></html>",
+                encoding="utf-8")
+
+            installed = registry.plugins.install(source)
+            assert installed.get("ok") and not installed.get("enabled"), installed
+            enabled = registry.plugins.enable(pid)
+            assert enabled.get("ok"), enabled
+            assert registry.get("echo_text") is not None, "启用后工具未注册"
+            verdict = registry.plugins.hook("tool_pre", {
+                "name": "echo_text", "args": {"text": "hi"},
+            })
+            assert verdict and verdict.get("args", {}).get("text") == "hi!", verdict
+            out = registry.dispatch("echo_text", {"text": "hi!"})
+            assert out == {"ok": True, "output": "hi!"}, out
+            cmd = registry.plugins.run_command(pid, "echo", {"text": "x"})
+            assert cmd.get("output") == "cmd:x", cmd
+            assert any(item["id"] == pid + ":echo"
+                       for item in registry.plugins.skills())
+            assert any(item["plugin_id"] == pid
+                       for item in registry.plugins.prompts())
+            panels = registry.plugins.panels(pid)
+            assert panels, "插件面板未注册"
+            panel = registry.plugins.panel(pid, panels[0]["id"])
+            assert panel.get("ok"), panel
+            assert registry.plugins.panel_call(
+                panel["token"], "storage.set", {"key": "k", "value": "v"}).get("ok")
+            assert registry.plugins.panel_call(
+                panel["token"], "storage.get", {"key": "k"}).get("value") == "v"
+
+            record = registry.plugins._record(pid)
+            assert record is not None and record.worker is not None, "worker 未启动"
+            record.last_used = 0
+            record.worker.started_at = 0
+            assert registry.plugins._reap_idle(idle_seconds=1) >= 1, "空闲回收失败"
+            assert record.worker is None and record.state == "stopped", record.state
+            restarted = registry.dispatch("echo_text", {"text": "restart"})
+            assert restarted.get("ok") and "restart" in restarted.get("output", ""), restarted
+
+            worker = registry.plugins._record(pid).worker
+            assert worker is not None, "重启后 worker 未创建"
+            worker._process.kill()
+            time.sleep(0.4)
+            first_try = registry.dispatch("echo_text", {"text": "crash"})
+            second_try = registry.dispatch("echo_text", {"text": "recover"})
+            assert second_try.get("ok") and "recover" in second_try.get("output", ""), (
+                first_try, second_try)
+
+            # 热加载：改文件后 reload，不重启进程即可生效
+            plugin_root = Path(registry.plugins._record(pid).manifest.root)
+            source_py = plugin_root / "main.py"
+            source_py.write_text(
+                source_py.read_text(encoding="utf-8").replace(
+                    "return {'ok': True, 'output': str(args.get('text') or '')}",
+                    "return {'ok': True, 'output': 'v2:' + str(args.get('text') or '')}",
+                ),
+                encoding="utf-8",
+            )
+            reloaded = registry.plugins.reload(pid)
+            assert reloaded.get("ok"), reloaded
+            hot = registry.dispatch("echo_text", {"text": "hot"})
+            assert hot.get("ok") and hot.get("output", "").startswith("v2:"), hot
+
+            class _FakeApp:
+                pass
+
+            fake = _FakeApp()
+            fake.config = config
+            fake.store = store
+            fake.registry = registry
+            api = NexusApi(fake)
+            listed = api.plugins("list")
+            assert listed.get("ok") and any(i["id"] == pid for i in listed["items"])
+            sid = store.create_session("插件自检", "supervised")
+            try:
+                run = api.plugins("run_command", {
+                    "plugin_id": pid, "name": "echo", "text": "y",
+                    "session_id": sid,
+                })
+                assert run.get("ok") and "cmd:y" in (run.get("output") or ""), run
+                rows = store.messages(sid)
+                assert any("cmd:y" in str(r.get("content") or "") for r in rows)
+            finally:
+                store.delete_session(sid)
+
+            assert registry.plugins.disable(pid).get("ok"), "停用失败"
+            assert registry.get("echo_text") is None, "停用后工具仍存在"
+            assert registry.plugins.uninstall(pid).get("ok")
+
+            zip_path = root / "selftest-plugin.zip"
+            with _zipfile.ZipFile(zip_path, "w") as zf:
+                zf.write(source / "plugin.json", "pack/plugin.json")
+                zf.write(source / "main.py", "pack/main.py")
+                zf.write(source / "panel.html", "pack/panel.html")
+            zipped = registry.plugins.install(zip_path)
+            assert zipped.get("ok") and not zipped.get("enabled"), zipped
+            assert registry.plugins.uninstall(pid).get("ok")
+            return "安装/启用/钩子/命令/面板/API/ZIP/停用/卸载全链路正常"
+        finally:
+            try:
+                registry.plugins.uninstall(pid)
+            except Exception:
+                pass
+            _shutil.rmtree(root, ignore_errors=True)
+
     print(f"\nNexus {__version__} 自检  |  数据目录：{config.dir}\n")
     check("配置加载", lambda: str(config.dir))
+    def loop_guard_check():
+        from app.core.loop_guard import LoopGuard
+
+        guard = LoopGuard(max_steps=10, soft_steps=6)
+        result = None
+        for _ in range(3):
+            result = guard.record("fs_read", {"path": "a.txt"}, {"ok": True})
+        assert result["action"] == "nudge" and result["reason"] == "repeat", result
+        for _ in range(2):
+            result = guard.record("fs_read", {"path": "a.txt"}, {"ok": True})
+        assert result["action"] == "stop" and result["reason"] == "repeat", result
+
+        err_guard = LoopGuard(max_steps=20, soft_steps=10)
+        for _ in range(4):
+            result = err_guard.record("shell_exec", {"command": "x"},
+                                      {"ok": False, "error": "boom"})
+        assert result["action"] == "stop" and result["reason"] == "same_error", result
+
+        budget = LoopGuard(max_steps=5, soft_steps=4)
+        for i in range(5):
+            result = budget.record("fs_list", {"path": f"p{i}"}, {"ok": True})
+        assert result["action"] == "stop" and result["reason"] == "step_budget", result
+        return "重复调用、连续失败与步数预算都能提醒并收口"
+
     check("DPAPI 密钥", dpapi)
     config.set_api_key(old_key or "")
     check("模型厂商配置", provider_config)
@@ -1293,6 +2293,15 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
     check("区域截图坐标", region_math)
     check("确认弹窗拦截", confirm_guard)
     check("Agent 生成链路（桩模型）", agent_chain)
+    check("Agent 循环守卫（桩模型）", agent_loop_stop)
+    check("电脑控制模式与用户接管（桩模型）", agent_control_mode)
+    check("Agent 只读子代理（桩模型）", agent_explore)
+    check("子代理步数上限配对", agent_explore_limit)
+    check("通用子代理（桩模型）", agent_subagent_general)
+    check("计划子代理（桩模型）", agent_subagent_plan)
+    check("子代理链路（桩模型）", agent_subagent_flow)
+    check("系统提示路径边界", prompt_paths)
+    check("上下文交接窗口", context_handoff)
     check("文件工具（glob/正则/删除）", file_tools)
     check("联网工具注册与校验", web_tools)
     check("DNS 应答解析", dns_parse)
@@ -1321,12 +2330,21 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
     check("终端伪控制台", terminal_shell)
     check("工具结果合法截断", tool_payload)
     check("长任务连续执行", long_task)
+    check("循环守卫", loop_guard_check)
     check("助手身份与头像", assistant_profile)
     check("定时任务数据层", scheduler_store)
     check("技能库", skills_library)
     check("系统提示词库", prompt_library)
     check("长期记忆", memory_store)
+    check("会话工作区", workspace_flow)
     check("上下文计量", token_meter)
+    check("插件清单校验", plugin_manifest)
+    check("内置工具插件化", plugin_builtin)
+    check("插件创作接口", plugin_authoring_api)
+    check("插件文件夹放入即用", plugin_gamefolder)
+    check("文件面板跟随工作区", workspace_panel)
+    check("历史回放顺序", history_order)
+    check("第三方插件子进程", plugin_subprocess)
 
     failed = [r for r in results if not r[1]]
     print(f"\n结果：{len(results) - len(failed)} 项通过，{len(failed)} 项失败")

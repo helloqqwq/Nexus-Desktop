@@ -731,8 +731,9 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
     reg.add(Tool(
         name="release_control",
         description=(
-            "把电脑控制权交还给用户：结束屏幕接管状态，隐藏边缘光晕并恢复用户的键鼠输入。"
-            "一串界面操作做完、或用户需要自己接手时应主动调用。"
+            "交还电脑控制权并退出电脑控制模式：结束屏幕接管、隐藏边缘光晕、恢复用户的键鼠输入。"
+            "电脑控制模式下只能使用桌面工具；界面操作一旦做完就立刻调用本工具，"
+            "否则无法写文件、改文件或执行命令。"
         ),
         parameters={"type": "object", "properties": {}},
         handler=release_control_tool,
@@ -742,7 +743,8 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
         name="ui_windows",
         description=(
             "电脑操作第一步：列出当前打开的窗口（标题、程序、窗口句柄 hwnd）。"
-            "拿到 hwnd 后才能用 ui_tree / ui_find / ui_act 操作具体窗口。"
+            "调用后会进入电脑控制模式（用户暂时无法使用键鼠），拿到 hwnd 后用 "
+            "ui_tree / ui_find / ui_act 操作，完成后立刻调用 release_control 退出。"
         ),
         parameters={"type": "object", "properties": {}},
         handler=ui_windows_tool,

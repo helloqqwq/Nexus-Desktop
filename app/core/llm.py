@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import http.client
 import hashlib
+import io
 import json
 import random
 import socket
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 from .config import Config
 from .i18n import t
@@ -45,10 +47,104 @@ def _parse_data_url(url: str) -> tuple[str, str] | None:
     return media, data
 
 
+class _PooledResponse:
+    """流式响应包装：读完后把连接放回池，未读完则直接关闭。
+
+    工具调用每一轮都是一次全新的 HTTPS 请求；复用连接可以省掉重复的
+    TCP + TLS 握手，多轮工具循环的等待时间因此明显缩短。
+    """
+
+    def __init__(self, pool: "_ConnectionPool", key: tuple, conn, resp):
+        self._pool = pool
+        self._key = key
+        self._conn = conn
+        self._resp = resp
+        self.headers = resp.headers
+        self.status = resp.status
+
+    def __iter__(self):
+        return iter(self._resp)
+
+    def read(self, size: int = -1):
+        return self._resp.read() if size is None or size < 0 else self._resp.read(size)
+
+    def close(self) -> None:
+        try:
+            if self._resp.isclosed():
+                self._pool.put(self._key, self._conn)
+                return
+        except Exception:
+            pass
+        # 中途停止或连接出错：不复用，直接丢弃
+        try:
+            self._conn.close()
+        except Exception:
+            pass
+
+
+class _ConnectionPool:
+    """按 host 复用 keep-alive 连接；配置了代理时整体禁用。"""
+
+    def __init__(self) -> None:
+        self._conns: dict[tuple, list] = {}
+
+    @staticmethod
+    def enabled() -> bool:
+        try:
+            if urllib.request.getproxies():
+                return False
+        except Exception:
+            return False
+        return True
+
+    def take(self, key: tuple):
+        items = self._conns.get(key)
+        while items:
+            conn = items.pop()
+            try:
+                if conn.sock is not None:
+                    return conn
+            except Exception:
+                pass
+        return None
+
+    def put(self, key: tuple, conn) -> None:
+        try:
+            if conn.sock is None:
+                return
+        except Exception:
+            return
+        items = self._conns.setdefault(key, [])
+        if len(items) < 2:
+            items.append(conn)
+        else:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def clear(self) -> None:
+        for items in self._conns.values():
+            for conn in items:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        self._conns.clear()
+
+
+_GLOBAL_POOL = _ConnectionPool()
+
+
 class LLMClient:
     def __init__(self, config: Config, override: dict | None = None):
         self.config = config
         self.override = dict(override or {})
+        self._pool = _GLOBAL_POOL
+        self._envelopes: dict[int, tuple] = {}
+
+    def close(self) -> None:
+        self._pool.clear()
 
     # ---------- 目标解析 ----------
     def target(self) -> dict:
@@ -77,6 +173,10 @@ class LLMClient:
 
     def envelope(self, tools: list[dict] | None = None) -> str:
         """请求信封指纹：只有它一致时，上一轮的 usage 才能复用为锚点。"""
+        key = id(tools)
+        cached = self._envelopes.get(key)
+        if cached is not None and cached[0] is tools:
+            return cached[1]
         target = self.target()
         thinking, effort, _, max_tokens = self._settings()
         tools_digest = hashlib.sha256(
@@ -90,9 +190,13 @@ class LLMClient:
             "max_tokens": max_tokens,
             "tools": tools_digest,
         }
-        return hashlib.sha256(
+        digest = hashlib.sha256(
             json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
         ).hexdigest()
+        if len(self._envelopes) > 8:
+            self._envelopes.clear()
+        self._envelopes[key] = (tools, digest)
+        return digest
 
     @staticmethod
     def _normalize_openai_usage(raw) -> dict | None:
@@ -595,6 +699,67 @@ class LLMClient:
     def _retry_delay(attempt: int) -> float:
         return min(6.0, 0.8 * (2 ** (attempt - 1))) + random.uniform(0.0, 0.3)
 
+    def _request(self, url: str, data: bytes, headers: dict, timeout: int):
+        """优先复用 keep-alive 连接；不可用或失败时退回 urllib。"""
+        enabled = getattr(self, "_pool_enabled", None)
+        if enabled is None:
+            enabled = self._pool_enabled = _ConnectionPool.enabled()
+        if enabled:
+            try:
+                return self._request_pooled(url, data, headers, timeout)
+            except urllib.error.HTTPError:
+                raise
+            except (OSError, http.client.HTTPException):
+                # 池里的旧连接可能已被服务端断开：清空后用 urllib 重建一次
+                self._pool.clear()
+        req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+        return urllib.request.urlopen(req, timeout=timeout)
+
+    def _request_pooled(self, url: str, data: bytes, headers: dict, timeout: int):
+        parts = urlsplit(url)
+        scheme = (parts.scheme or "https").lower()
+        host = parts.hostname or ""
+        if not host:
+            raise OSError("接口地址无效")
+        port = parts.port or (443 if scheme == "https" else 80)
+        key = (scheme, host, port)
+        conn = self._pool.take(key)
+        if conn is None:
+            factory = (http.client.HTTPSConnection if scheme == "https"
+                       else http.client.HTTPConnection)
+            conn = factory(host, port, timeout=timeout)
+        else:
+            try:
+                conn.timeout = timeout
+                if conn.sock is not None:
+                    conn.sock.settimeout(timeout)
+            except Exception:
+                pass
+        path = parts.path or "/"
+        if parts.query:
+            path += "?" + parts.query
+        try:
+            conn.request("POST", path, body=data, headers=headers)
+            resp = conn.getresponse()
+        except Exception:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            raise
+        if resp.status >= 400:
+            try:
+                body = resp.read()
+            except Exception:
+                body = b""
+            try:
+                conn.close()
+            except Exception:
+                pass
+            raise urllib.error.HTTPError(
+                url, resp.status, resp.reason, resp.headers, io.BytesIO(body))
+        return _PooledResponse(self._pool, key, conn, resp)
+
     def _open(self, url: str, data: bytes, headers: dict, timeout: int,
               on_retry=None, cancel=None):
         """打开流式连接；弱网下对连接错误与 5xx 做指数退避重试。"""
@@ -613,8 +778,7 @@ class LLMClient:
 
         for attempt in range(1, max_attempts + 1):
             try:
-                req = urllib.request.Request(url, data=data, headers=headers, method="POST")
-                return urllib.request.urlopen(req, timeout=timeout)
+                return self._request(url, data, headers, timeout)
             except urllib.error.HTTPError as e:
                 body = ""
                 try:
@@ -674,3 +838,32 @@ class LLMClient:
                       f"Network connection failed after {max_attempts - 1} retries"),
                     t("检查本机网络、代理或接口地址是否正确",
                       "Check your network, proxy, or API URL")) from e
+
+
+def preconnect(config: Config) -> None:
+    """启动后预先建立到当前厂商的 TCP/TLS 连接，缩短首条消息的等待时间。"""
+    if not _ConnectionPool.enabled():
+        return
+    try:
+        target = LLMClient(config).target()
+        if not target.get("api_key") or not target.get("base_url"):
+            return
+        parts = urlsplit(target["base_url"])
+        scheme = (parts.scheme or "https").lower()
+        host = parts.hostname or ""
+        if not host:
+            return
+        port = parts.port or (443 if scheme == "https" else 80)
+        key = (scheme, host, port)
+        existing = _GLOBAL_POOL.take(key)
+        if existing is not None:
+            _GLOBAL_POOL.put(key, existing)
+            return
+        factory = (http.client.HTTPSConnection if scheme == "https"
+                   else http.client.HTTPConnection)
+        conn = factory(host, port, timeout=8)
+        conn.connect()
+        _GLOBAL_POOL.put(key, conn)
+    except Exception:
+        # 预热失败不影响正常使用，真正请求时会重新建连
+        pass
