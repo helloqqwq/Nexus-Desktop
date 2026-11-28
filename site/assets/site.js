@@ -80,6 +80,7 @@
       "The web preview covers chat and plugin panels. The desktop app adds 30+ real tools, the full plugin system, file operations, history and local encrypted settings.",
     "从 GitHub 下载安装包": "Download from GitHub",
     "查看源代码": "View source",
+    "版权所有 · MIT 开源": "All rights reserved · MIT licensed",
     "当前版本": "Current version",
     "发布日期": "Released",
     "发布渠道": "Channels",

@@ -256,6 +256,8 @@ html[data-theme="dark"] .m-hero-panel { background: rgba(22, 26, 32, .6); }
 .m-footer-links a { color: var(--text-3); text-decoration: none; }
 .m-footer-links a:hover { color: var(--text); }
 .m-footer-note { margin-left: auto; display: flex; gap: 20px; font-family: var(--mono); font-size: 11px; }
+.m-footer-note a { color: var(--text-3); text-decoration: none; }
+.m-footer-note a:hover { color: var(--accent); }
 
 /* ---------- 网页演示窗口 ---------- */
 .m-demo .m-section-head { margin-bottom: 26px; }
