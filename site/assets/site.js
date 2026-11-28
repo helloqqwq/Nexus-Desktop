@@ -273,6 +273,8 @@
     if (title) title.textContent = state.sessionTitle || T("新对话");
     renderChips();
     renderDemoPlugins();
+    var pluginBtn = document.getElementById("demoPluginBtn");
+    if (pluginBtn) pluginBtn.setAttribute("aria-label", T("插件"));
     refreshPill();
     renderSessions();
   }
