@@ -30,9 +30,54 @@
     "完整历史：分段提取全部消息并显示进度，工具参数、结果与思考过程加密保存":
       "Full history: every message is paged in with progress; tool arguments, results, and reasoning are stored encrypted",
     "插件系统": "Plugin system",
+    "插件": "Plugins",
     "放入即用": "Drop-in",
-    "说一句「帮我把网修好」或「把这堆资料做成 PPT」，Nexus 就去做。30+ 个工具接在桌面上：查网络、理文件、写文档、做网页、点按钮，都不用再一层层找菜单。插件放进 Plugins 就热加载，能力可以自己长出来。":
-      "Say “fix my network” or “turn this pile into a deck” and Nexus does it. 30+ tools sit on your desktop: diagnose, tidy files, write documents, build pages, click buttons. Drop a plugin into Plugins and it hot-loads — the assistant can grow new abilities.",
+    "插件放入即用": "Drop-in plugins",
+    "多窗口": "Multi-window",
+    "本地优先 · Windows 桌面 AI 助手 · 0.3.0 插件系统":
+      "Local-first · Windows desktop AI assistant · 0.3.0 Plugin system",
+    "把电脑交给 AI，": "Hand your PC to AI,",
+    "把能力交给插件。": "plugins add the rest.",
+    "说一句「帮我把网修好」或「给我做一个用量面板」，Nexus 就去做。30+ 个内置工具负责文件、命令、文档与桌面操作；插件放进 Plugins 几秒热加载，工具、命令、独立面板和主界面都能自己长出来。":
+      "Say “fix my network” or “build me a usage panel” and Nexus does it. 30+ built-in tools cover files, commands, documents and desktop control. Drop a plugin into Plugins and it hot-loads in seconds — tools, commands, panels and main-window UI can all grow.",
+    "先看看插件怎么用，再决定要不要装": "See the plugin system first, then decide",
+    "下面是 0.3.0 桌面界面的 1:1 网页还原。点左上角的 + 打开插件面板，也可以直接对话；填一个你自己的 API Key 就能开始，Key 只留在这台设备的浏览器里。":
+      "A 1:1 preview of the 0.3.0 desktop UI. Click the + in the top-left to open plugin panels, or just chat. Add your own API key to start; it stays in this browser.",
+    "网页版对话 + 插件面板演示：写文案、解释概念，也可以点左上角的 + 看插件":
+      "Web chat + plugin panel preview: write, explain, or click + to explore plugins",
+    "能力不是写死的，可以自己长出来": "Capabilities are not hard-coded — they can grow.",
+    "把插件文件夹或 ZIP 放进 Plugins，几秒内自动加载。插件可以注册工具、技能、命令、独立面板，甚至改主界面；内置插件创作，AI 可以按规范给你写新插件。":
+      "Drop a plugin folder or ZIP into Plugins and it loads within seconds. Plugins can register tools, skills, commands, standalone panels, and even change the main window. The built-in Plugin Creator lets the AI write new plugins to spec.",
+    "插件能加什么": "What a plugin can add",
+    "插件不只是提示词。它可以注册工具、技能、斜杠命令、独立面板，也可以向主界面注入 CSS/JS，做出真正属于你的工作台。":
+      "A plugin is more than a prompt. It can register tools, skills, slash commands, standalone panels, or inject CSS/JS into the main window to build a workspace that is truly yours.",
+    "工具、技能与 / 命令": "Tools, skills and slash commands",
+    "应用内多窗口面板": "In-app multi-window panels",
+    "拖动、缩放、标签与最小化": "Drag, resize, tabs and minimize",
+    "AI 自己写插件": "The AI writes plugins",
+    "内置插件创作与完整插件 API。你只要说清楚想要什么，模型会先查清单规范和已有插件，再生成文件、自检并热加载。":
+      "The built-in Plugin Creator and a complete plugin API. Describe what you want; the model checks the manifest schema and existing plugins, generates the files, verifies them, and hot-loads the result.",
+    "先查 plugin_api，不猜字段": "Checks plugin_api instead of guessing fields",
+    "生成后直接调用工具自检": "Calls the new tool to verify itself",
+    "保存即生效，不用重启": "Takes effect on save, no restart",
+    "插件面板示例": "Sample plugin panels",
+    "Token 用量": "Token Usage",
+    "插件创作": "Plugin Creator",
+    "系统监控": "System Monitor",
+    "便签": "Notes",
+    "文件速览": "Files",
+    "剪贴板": "Clipboard",
+    "专注计时": "Focus Timer",
+    "网页摘要": "Reader",
+    "翻译": "Translate",
+    "插件安全吗？": "Are plugins safe?",
+    "插件默认在独立进程运行，只能使用清单声明的权限；可以随时在设置里停用、重载或删除。来路不明的插件，先看清单或让 AI 用 plugin_detail 检查，再决定是否启用。":
+      "Plugins run in a separate process and can only use the permissions declared in their manifest. You can disable, reload or delete them at any time. For an unfamiliar plugin, inspect the manifest or ask the AI to check it with plugin_detail before enabling it.",
+    "插件和技能有什么区别？": "How are plugins different from skills?",
+    "技能是提示词与流程，适合复用做法；插件可以注册工具、斜杠命令、独立面板，甚至修改主界面，适合新增真正的能力。两者可以一起用。":
+      "Skills are prompts and procedures for reusing a way of working. Plugins register tools, slash commands, standalone panels, or main-window UI for adding real capabilities. They work well together.",
+    "网页版是对话 + 插件面板演示；桌面版有 30+ 个真实工具、完整的插件系统、文件操作、历史与本地加密配置。":
+      "The web preview covers chat and plugin panels. The desktop app adds 30+ real tools, the full plugin system, file operations, history and local encrypted settings.",
     "从 GitHub 下载安装包": "Download from GitHub",
     "查看源代码": "View source",
     "当前版本": "Current version",
@@ -227,6 +272,7 @@
     var title = document.getElementById("demoTitle");
     if (title) title.textContent = state.sessionTitle || T("新对话");
     renderChips();
+    renderDemoPlugins();
     refreshPill();
     renderSessions();
   }
@@ -878,6 +924,265 @@
     renderProviderGrid();
   }
 
+  /* ---------------- 网页试用：0.3.0 插件系统 ---------------- */
+  var DEMO_PLUGINS = [
+    { id: "usage", icon: "◔", zh: "Token 用量", en: "Token Usage" },
+    { id: "creator", icon: "◆", zh: "插件创作", en: "Plugin Creator" },
+    { id: "monitor", icon: "▤", zh: "系统监控", en: "System Monitor" },
+    { id: "notes", icon: "✎", zh: "便签", en: "Notes" },
+    { id: "files", icon: "▣", zh: "文件速览", en: "Files" },
+    { id: "clipboard", icon: "⧉", zh: "剪贴板", en: "Clipboard" },
+    { id: "focus", icon: "◷", zh: "专注计时", en: "Focus Timer" },
+    { id: "reader", icon: "⌁", zh: "网页摘要", en: "Reader" },
+    { id: "translate", icon: "⇄", zh: "翻译", en: "Translate" }
+  ];
+  var demoPluginState = { open: [], active: "", z: 40 };
+
+  function pt(zh, en) { return lang() === "en" ? en : zh; }
+
+  function pluginById(id) {
+    for (var i = 0; i < DEMO_PLUGINS.length; i++) {
+      if (DEMO_PLUGINS[i].id === id) return DEMO_PLUGINS[i];
+    }
+    return null;
+  }
+
+  function pluginLabel(item) { return pt(item.zh, item.en); }
+
+  function usagePanelHtml() {
+    var bars = [38, 52, 44, 61, 49, 72, 66, 58, 81, 69, 74, 63];
+    return '<div class="dp-top"><div>' +
+      '<div class="dp-eyebrow">USAGE · ' + pt("本月", "THIS MONTH") + '</div>' +
+      '<div class="dp-title">¥ 12.84</div>' +
+      '<div class="dp-sub">' + pt("约 1.28M tokens · 比上月 -18%", "about 1.28M tokens · 18% less than last month") + '</div>' +
+      '</div><span class="dp-chip">' + pt("实时", "Live") + '</span></div>' +
+      '<div class="dp-cards">' +
+      [["输入", "Input", "862K"], ["输出", "Output", "214K"],
+       ["缓存命中", "Cache hit", "2.1M"], ["请求", "Requests", "328"]].map(function (c) {
+        return '<div class="dp-card"><span>' + pt(c[0], c[1]) + '</span><b>' + c[2] + '</b></div>';
+      }).join("") + '</div>' +
+      '<div class="dp-panel"><div class="dp-panel-title">' + pt("近 12 天用量", "Last 12 days") + '</div>' +
+      '<div class="dp-bars">' + bars.map(function (h) { return '<i style="height:' + h + '%"></i>'; }).join("") + '</div></div>' +
+      '<div class="dp-panel"><div class="dp-panel-title">' + pt("按模型", "By model") + '</div>' +
+      '<div class="dp-rows">' +
+      [["DeepSeek Flash", "¥ 8.72"], ["Kimi K2", "¥ 2.69"], ["GLM-4.6", "¥ 1.43"]].map(function (r) {
+        return '<div class="dp-row"><span>' + r[0] + '</span><b>' + r[1] + '</b></div>';
+      }).join("") + '</div></div>';
+  }
+
+  function creatorPanelHtml() {
+    return '<div class="dp-top"><div>' +
+      '<div class="dp-eyebrow">PLUGIN CREATOR</div>' +
+      '<div class="dp-title" style="font-size:19px">' + pt("把一句需求写成可运行插件", "Turn one request into a working plugin") + '</div>' +
+      '<div class="dp-sub">' + pt("设计清单 → 生成文件 → 自检 → 热加载", "Manifest → files → self-check → hot reload") + '</div>' +
+      '</div><span class="dp-chip">' + pt("已热加载 · 1.2s", "Hot-loaded · 1.2s") + '</span></div>' +
+      '<div class="dp-steps">' +
+      [["01", pt("设计清单", "Design"), pt("id、工具、面板与权限", "id, tools, panel, permissions")],
+       ["02", pt("生成文件", "Generate"), "plugin.json / main.py / panel.html"],
+       ["03", pt("自检", "Self-check"), pt("调用工具验证", "call the tool after reload")]].map(function (s) {
+        return '<div class="dp-step"><em>' + s[0] + '</em><b>' + s[1] + '</b><span>' + s[2] + '</span></div>';
+      }).join("") + '</div>' +
+      '<pre class="dp-code">Plugins/demo.notes/\n├─ plugin.json\n├─ main.py\n└─ panel.html</pre>';
+  }
+
+  function monitorPanelHtml() {
+    return '<div class="dp-top"><div>' +
+      '<div class="dp-eyebrow">SYSTEM · ' + pt("实时", "LIVE") + '</div>' +
+      '<div class="dp-title" style="font-size:19px">' + pt("这台电脑现在怎么样", "How this PC is doing") + '</div>' +
+      '<div class="dp-sub">' + pt("CPU、内存、磁盘与网络每秒刷新", "CPU, memory, disk and network refresh every second") + '</div>' +
+      '</div><span class="dp-chip">' + pt("运行中", "Running") + '</span></div>' +
+      '<div class="dp-cards">' +
+      [["CPU", "23%"], ["内存", "41%"], ["磁盘", "62%"], ["网络", "1.2 MB/s"]].map(function (c, i) {
+        var label = i === 1 ? pt("内存", "Memory") : i === 2 ? pt("磁盘", "Disk") : i === 3 ? pt("网络", "Network") : c[0];
+        return '<div class="dp-card"><span>' + label + '</span><b>' + c[1] + '</b></div>';
+      }).join("") + '</div>' +
+      '<div class="dp-panel"><div class="dp-panel-title">CPU · 60s</div><div class="dp-bars">' +
+      [18, 24, 20, 31, 26, 22, 29, 35, 28, 24, 21, 23].map(function (v) {
+        return '<i style="height:' + (v * 2.2) + '%;opacity:' + (v > 24 ? 1 : .28) + '"></i>';
+      }).join("") + '</div></div>' +
+      '<div class="dp-panel"><div class="dp-panel-title">' + pt("占用最高的进程", "Top processes") + '</div>' +
+      '<div class="dp-rows">' +
+      [["chrome.exe", "8.4% · 2.1 GB"], ["Nexus.exe", "3.1% · 860 MB"], ["Code.exe", "2.2% · 1.4 GB"]].map(function (r) {
+        return '<div class="dp-row"><span>' + r[0] + '</span><b>' + r[1] + '</b></div>';
+      }).join("") + '</div></div>';
+  }
+
+  function notesPanelHtml() {
+    return '<div class="dp-top"><div>' +
+      '<div class="dp-eyebrow">NOTES · ' + pt("今日", "TODAY") + '</div>' +
+      '<div class="dp-title" style="font-size:19px">' + pt("三件小事", "Three small things") + '</div>' +
+      '<div class="dp-sub">' + pt("插件自己的数据，保存在本机", "Plugin data, stored on this machine") + '</div>' +
+      '</div><span class="dp-chip">' + pt("3 条", "3 notes") + '</span></div>' +
+      '<div class="dp-notes">' +
+      [["14:30", pt("把插件说明补进 README", "Add the plugin guide to the README")],
+       ["16:00", pt("给 Token 面板加一个周视图", "Add a weekly view to the token panel")],
+       [pt("明天", "Tomorrow"), pt("试试把旧脚本包成插件", "Wrap the old script as a plugin")]].map(function (n) {
+        return '<div class="dp-note"><time>' + n[0] + '</time><p>' + n[1] + '</p></div>';
+      }).join("") + '</div>';
+  }
+
+  function genericPanelHtml(item) {
+    return '<div class="dp-top"><div>' +
+      '<div class="dp-eyebrow">PLUGIN PANEL</div>' +
+      '<div class="dp-title" style="font-size:19px">' + escapeHtml(pluginLabel(item)) + '</div>' +
+      '<div class="dp-sub">' + pt("这是一个插件面板示例。桌面版可以打开更多插件。",
+        "This is a sample plugin panel. The desktop app can open more plugins.") + '</div>' +
+      '</div><span class="dp-chip">' + pt("示例", "Sample") + '</span></div>' +
+      '<div class="dp-panel"><div class="dp-panel-title">' + pt("插件可以做什么", "What a plugin can do") + '</div>' +
+      '<div class="dp-rows">' +
+      [pt("注册工具与 / 命令", "Register tools and slash commands"),
+       pt("打开独立面板", "Open a standalone panel"),
+       pt("向主界面注入 CSS / JS", "Inject CSS / JS into the main window")].map(function (t) {
+        return '<div class="dp-row"><span>' + t + '</span><b>·</b></div>';
+      }).join("") + '</div></div>';
+  }
+
+  function pluginPanelHtml(item) {
+    if (item.id === "usage") return usagePanelHtml();
+    if (item.id === "creator") return creatorPanelHtml();
+    if (item.id === "monitor") return monitorPanelHtml();
+    if (item.id === "notes") return notesPanelHtml();
+    return genericPanelHtml(item);
+  }
+
+  function renderPluginTabs() {
+    var box = $("#demoPluginTabs");
+    if (!box) return;
+    if (!demoPluginState.open.length) {
+      box.hidden = true;
+      box.innerHTML = "";
+      return;
+    }
+    box.hidden = false;
+    box.innerHTML = demoPluginState.open.map(function (id) {
+      var item = pluginById(id);
+      if (!item) return "";
+      return '<div class="demo-plugin-tab' + (id === demoPluginState.active ? " active" : "") +
+        '" data-tab="' + id + '" role="button" tabindex="0">' +
+        '<i>' + item.icon + '</i><span>' + escapeHtml(pluginLabel(item)) + '</span></div>';
+    }).join("");
+    box.querySelectorAll("[data-tab]").forEach(function (tab) {
+      tab.addEventListener("click", function () { activatePluginWindow(tab.getAttribute("data-tab")); });
+    });
+  }
+
+  function renderPluginWindows() {
+    var layer = $("#demoPluginLayer");
+    if (!layer) return;
+    layer.innerHTML = demoPluginState.open.map(function (id, idx) {
+      var item = pluginById(id);
+      if (!item) return "";
+      var active = id === demoPluginState.active;
+      var left = 196 + (idx % 3) * 18;
+      var top = 66 + (idx % 3) * 18;
+      var z = active ? 90 : 40 + idx;
+      return '<div class="demo-plugin-window" data-id="' + id + '" style="left:' + left +
+        'px;top:' + top + 'px;z-index:' + z + '">' +
+        '<div class="demo-plugin-window-head">' +
+        '<span class="demo-plugin-window-icon">' + item.icon + '</span>' +
+        '<div class="demo-plugin-window-titles"><span class="demo-plugin-window-title">' +
+        escapeHtml(pluginLabel(item)) + '</span><span class="demo-plugin-window-sub">Nexus Plugin</span></div>' +
+        '<button type="button" class="demo-plugin-window-close" data-close="' + id + '" title="' +
+        escapeHtml(pt("关闭窗口", "Close")) + '" aria-label="' + escapeHtml(pt("关闭窗口", "Close")) + '">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg></button>' +
+        '</div><div class="demo-plugin-window-body">' + pluginPanelHtml(item) + '</div></div>';
+    }).join("");
+    layer.querySelectorAll(".demo-plugin-window-close").forEach(function (btn) {
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        closePluginWindow(btn.getAttribute("data-close"));
+      });
+    });
+    layer.querySelectorAll(".demo-plugin-window").forEach(function (win) {
+      win.addEventListener("pointerdown", function () { activatePluginWindow(win.getAttribute("data-id")); });
+    });
+  }
+
+  function renderDemoPlugins() {
+    var grid = $("#demoPluginGrid");
+    if (grid) {
+      grid.innerHTML = DEMO_PLUGINS.map(function (item) {
+        return '<button type="button" data-plugin="' + item.id + '"><i>' + item.icon +
+          '</i><b>' + escapeHtml(pluginLabel(item)) + '</b></button>';
+      }).join("");
+      grid.querySelectorAll("[data-plugin]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          closePluginMenu();
+          openPluginWindow(btn.getAttribute("data-plugin"));
+        });
+      });
+    }
+    renderPluginTabs();
+    renderPluginWindows();
+  }
+
+  function togglePluginMenu() {
+    var pop = $("#demoPluginPop");
+    var bar = $("#demoPluginBar");
+    var btn = $("#demoPluginBtn");
+    if (!pop || !bar) return;
+    var open = pop.hidden;
+    pop.hidden = !open;
+    bar.classList.toggle("open", open);
+    if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  function closePluginMenu() {
+    var pop = $("#demoPluginPop");
+    var bar = $("#demoPluginBar");
+    var btn = $("#demoPluginBtn");
+    if (pop) pop.hidden = true;
+    if (bar) bar.classList.remove("open");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+
+  function activatePluginWindow(id) {
+    if (demoPluginState.open.indexOf(id) < 0) {
+      demoPluginState.open.push(id);
+      demoPluginState.active = id;
+      renderPluginTabs();
+      renderPluginWindows();
+      return;
+    }
+    if (demoPluginState.active === id) return;
+    demoPluginState.active = id;
+    var layer = $("#demoPluginLayer");
+    if (layer) {
+      layer.querySelectorAll(".demo-plugin-window").forEach(function (win) {
+        win.style.zIndex = win.getAttribute("data-id") === id ? "90" : "40";
+      });
+    }
+    renderPluginTabs();
+  }
+
+  function openPluginWindow(id) {
+    activatePluginWindow(id);
+  }
+
+  function closePluginWindow(id) {
+    demoPluginState.open = demoPluginState.open.filter(function (x) { return x !== id; });
+    if (demoPluginState.active === id) {
+      demoPluginState.active = demoPluginState.open[demoPluginState.open.length - 1] || "";
+    }
+    renderPluginTabs();
+    renderPluginWindows();
+  }
+
+  function bindDemoPlugins() {
+    var btn = $("#demoPluginBtn");
+    if (btn) {
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        togglePluginMenu();
+      });
+    }
+    document.addEventListener("click", function (e) {
+      var pop = $("#demoPluginPop");
+      var bar = $("#demoPluginBar");
+      if (pop && !pop.hidden && bar && !bar.contains(e.target)) closePluginMenu();
+    });
+  }
+
   /* ---------------- 事件绑定 ---------------- */
   function bind() {
     var langBtn = $("#langBtn");
@@ -929,7 +1234,7 @@
             '<div class="empty" id="demoEmpty">' +
             '<div class="empty-mark"><span class="mark-ring"></span><span class="mark-dot"></span></div>' +
             "<h1>" + escapeHtml(T("有什么可以帮你？")) + "</h1>" +
-            "<p>" + escapeHtml(T("网页版只做对话：写文案、解释概念、给代码片段")) + "</p>" +
+            "<p>" + escapeHtml(T("网页版对话 + 插件面板演示：写文案、解释概念，也可以点左上角的 + 看插件")) + "</p>" +
             '<div class="chips" id="demoChips"></div>' +
             "</div>";
           renderChips();
@@ -1026,6 +1331,7 @@
       if (e.key === "Escape") {
         closeMenus();
         closeConfig();
+        closePluginMenu();
       }
     });
 
@@ -1050,6 +1356,7 @@
   /* ---------------- 启动 ---------------- */
   applyTheme(currentTheme());
   bind();
+  bindDemoPlugins();
   applyLang();
   refreshPill();
   renderSessions();

@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nexus · 本地优先的 Windows 桌面 AI 助手</title>
-<meta name="description" content="Nexus 是一个本地优先的 Windows 桌面 AI 助手：排查电脑、整理文件、写文档、做网页、替你操作界面。数据留在本机，危险动作先确认。">
-<meta property="og:title" content="Nexus · 本地优先的 Windows 桌面 AI 助手">
-<meta property="og:description" content="用一句话完成电脑排查、文档生成与界面操作。数据留在本机，危险动作先确认。">
+<title>Nexus · 会自己长能力的 Windows 桌面 AI 助手</title>
+<meta name="description" content="Nexus 是一个本地优先的 Windows 桌面 AI 助手：30+ 个工具负责电脑排查、文档与界面操作；插件放进 Plugins 即热加载，工具、命令和面板都能自己长出来。">
+<meta property="og:title" content="Nexus · 会自己长能力的 Windows 桌面 AI 助手">
+<meta property="og:description" content="把电脑交给 AI，把能力交给插件。30+ 个内置工具、Plugins 放入即用的插件系统，数据留在本机。">
 <meta property="og:type" content="website">
 <link rel="stylesheet" href="assets/app.css">
 <link rel="stylesheet" href="assets/site.css">
@@ -22,6 +22,7 @@
   </a>
   <nav class="m-links">
     <a href="#features" data-i18n="能力">能力</a>
+    <a href="#plugins" data-i18n="插件">插件</a>
     <a href="#demo" data-i18n="在线试用">在线试用</a>
     <a href="#security" data-i18n="安全">安全</a>
     <a href="#download" data-i18n="下载">下载</a>
@@ -38,13 +39,13 @@
 
   <section class="m-hero">
     <div class="m-hero-inner">
-      <div class="m-eyebrow"><span class="m-dot"></span><span data-i18n="本地优先 · Windows 桌面 AI 助手">本地优先 · Windows 桌面 AI 助手</span></div>
+      <div class="m-eyebrow"><span class="m-dot"></span><span data-i18n="本地优先 · Windows 桌面 AI 助手 · 0.3.0 插件系统">本地优先 · Windows 桌面 AI 助手 · 0.3.0 插件系统</span></div>
       <h1>
-        <span data-i18n="把电脑，">把电脑，</span><br>
-        <span class="m-grad" data-i18n="交给一句话。">交给一句话。</span>
+        <span data-i18n="把电脑交给 AI，">把电脑交给 AI，</span><br>
+        <span class="m-grad" data-i18n="把能力交给插件。">把能力交给插件。</span>
       </h1>
-      <p class="m-lead" data-i18n="说一句「帮我把网修好」或「把这堆资料做成 PPT」，Nexus 就去做。30+ 个工具接在桌面上：查网络、理文件、写文档、做网页、点按钮，都不用再一层层找菜单。插件放进 Plugins 就热加载，能力可以自己长出来。">
-        说一句「帮我把网修好」或「把这堆资料做成 PPT」，Nexus 就去做。30+ 个工具接在桌面上：查网络、理文件、写文档、做网页、点按钮，都不用再一层层找菜单。插件放进 Plugins 就热加载，能力可以自己长出来。
+      <p class="m-lead" data-i18n="说一句「帮我把网修好」或「给我做一个用量面板」，Nexus 就去做。30+ 个内置工具负责文件、命令、文档与桌面操作；插件放进 Plugins 几秒热加载，工具、命令、独立面板和主界面都能自己长出来。">
+        说一句「帮我把网修好」或「给我做一个用量面板」，Nexus 就去做。30+ 个内置工具负责文件、命令、文档与桌面操作；插件放进 Plugins 几秒热加载，工具、命令、独立面板和主界面都能自己长出来。
       </p>
       <div class="m-cta">
         <a class="m-btn primary lg" href="#download" data-i18n="下载 Windows 版">下载 Windows 版</a>
@@ -54,15 +55,15 @@
         <span>VERSION 0.3.0</span>
         <span>WINDOWS 10 / 11</span>
         <span data-i18n="30+ 个工具">30+ 个工具</span>
-        <span data-i18n="插件系统">插件系统</span>
+        <span data-i18n="插件放入即用">插件放入即用</span>
         <span data-i18n="9 家模型厂商">9 家模型厂商</span>
       </div>
 
       <aside class="m-hero-panel">
         <div class="m-hp-row"><span>TOOLS</span><b data-i18n="30+ 个">30+ 个</b></div>
         <div class="m-hp-row"><span>PLUGINS</span><b data-i18n="放入即用">放入即用</b></div>
+        <div class="m-hp-row"><span>PANELS</span><b data-i18n="多窗口">多窗口</b></div>
         <div class="m-hp-row"><span>PROVIDERS</span><b data-i18n="9 家">9 家</b></div>
-        <div class="m-hp-row"><span>SETUP</span><b data-i18n="双击即用">双击即用</b></div>
         <div class="m-hp-foot">LOCAL-FIRST · AES-256-GCM</div>
       </aside>
     </div>
@@ -71,9 +72,9 @@
   <section class="m-demo" id="demo">
     <div class="m-section-head">
       <div class="m-kicker">01 / <span data-i18n="在线试用">在线试用</span></div>
-      <h2 data-i18n="先聊两句，再决定要不要装">先聊两句，再决定要不要装</h2>
-      <p data-i18n="下面是桌面版界面的 1:1 网页还原，不用安装就能聊。填一个你自己的 API Key 就能开始——不用注册，Key 只留在这台设备的浏览器里。">
-        下面是桌面版界面的 1:1 网页还原，不用安装就能聊。填一个你自己的 API Key 就能开始——不用注册，Key 只留在这台设备的浏览器里。
+      <h2 data-i18n="先看看插件怎么用，再决定要不要装">先看看插件怎么用，再决定要不要装</h2>
+      <p data-i18n="下面是 0.3.0 桌面界面的 1:1 网页还原。点左上角的 + 打开插件面板，也可以直接对话；填一个你自己的 API Key 就能开始，Key 只留在这台设备的浏览器里。">
+        下面是 0.3.0 桌面界面的 1:1 网页还原。点左上角的 + 打开插件面板，也可以直接对话；填一个你自己的 API Key 就能开始，Key 只留在这台设备的浏览器里。
       </p>
     </div>
 
@@ -136,6 +137,16 @@
                 <span id="demoTitle" data-i18n="新对话">新对话</span>
                 <span class="badge" data-i18n="演示">演示</span>
               </div>
+              <div class="demo-plugin-bar" id="demoPluginBar">
+                <button type="button" class="demo-plugin-plus" id="demoPluginBtn" title="插件" aria-label="插件" aria-expanded="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+                <div class="demo-plugin-tabs" id="demoPluginTabs" hidden></div>
+                <div class="demo-plugin-pop" id="demoPluginPop" hidden>
+                  <div class="demo-plugin-pop-title" data-i18n="插件">插件</div>
+                  <div class="demo-plugin-grid" id="demoPluginGrid"></div>
+                </div>
+              </div>
             </div>
             <div class="topbar-actions">
               <button class="icon-btn" id="demoConfigBtn" data-i18n-title="配置模型" title="配置模型" aria-label="配置模型">
@@ -150,7 +161,7 @@
                 <div class="empty" id="demoEmpty">
                   <div class="empty-mark"><span class="mark-ring"></span><span class="mark-dot"></span></div>
                   <h1 data-i18n="有什么可以帮你？">有什么可以帮你？</h1>
-                  <p data-i18n="网页版只做对话：写文案、解释概念、给代码片段">网页版只做对话：写文案、解释概念、给代码片段</p>
+                  <p data-i18n="网页版对话 + 插件面板演示：写文案、解释概念，也可以点左上角的 + 看插件">网页版对话 + 插件面板演示：写文案、解释概念，也可以点左上角的 + 看插件</p>
                   <div class="chips" id="demoChips"></div>
                 </div>
               </div>
@@ -177,6 +188,8 @@
             </div>
           </section>
         </main>
+
+        <div class="demo-plugin-layer" id="demoPluginLayer"></div>
 
         <div class="pop-menu model-menu" id="demoModelMenu" hidden>
           <div class="menu-title" data-i18n="模型">模型</div>
@@ -279,9 +292,74 @@
     </div>
   </section>
 
+  <section class="m-section" id="plugins">
+    <div class="m-section-head">
+      <div class="m-kicker">03 / <span data-i18n="插件系统">插件系统</span></div>
+      <h2 data-i18n="能力不是写死的，可以自己长出来">能力不是写死的，可以自己长出来</h2>
+      <p data-i18n="把插件文件夹或 ZIP 放进 Plugins，几秒内自动加载。插件可以注册工具、技能、命令、独立面板，甚至改主界面；内置插件创作，AI 可以按规范给你写新插件。">
+        把插件文件夹或 ZIP 放进 Plugins，几秒内自动加载。插件可以注册工具、技能、命令、独立面板，甚至改主界面；内置插件创作，AI 可以按规范给你写新插件。
+      </p>
+    </div>
+    <div class="m-cards">
+      <article class="m-card">
+        <div class="m-card-kicker">01 / DROP-IN</div>
+        <h3 data-i18n="放入即用">放入即用</h3>
+        <p data-i18n="插件文件夹或 ZIP 放进 Plugins，约 4 秒自动发现并启用；删除目录即停止并注销工具，不需要重启。">
+          插件文件夹或 ZIP 放进 Plugins，约 4 秒自动发现并启用；删除目录即停止并注销工具，不需要重启。
+        </p>
+        <ul class="m-list">
+          <li data-i18n="文件夹 / ZIP 直接放入">文件夹 / ZIP 直接放入</li>
+          <li data-i18n="修改文件后自动热加载">修改文件后自动热加载</li>
+          <li data-i18n="旧 plugins / GameData 目录继续兼容">旧 plugins / GameData 目录继续兼容</li>
+        </ul>
+      </article>
+      <article class="m-card">
+        <div class="m-card-kicker">02 / EXTEND</div>
+        <h3 data-i18n="插件能加什么">插件能加什么</h3>
+        <p data-i18n="插件不只是提示词。它可以注册工具、技能、斜杠命令、独立面板，也可以向主界面注入 CSS/JS，做出真正属于你的工作台。">
+          插件不只是提示词。它可以注册工具、技能、斜杠命令、独立面板，也可以向主界面注入 CSS/JS，做出真正属于你的工作台。
+        </p>
+        <ul class="m-list">
+          <li data-i18n="工具、技能与 / 命令">工具、技能与 / 命令</li>
+          <li data-i18n="应用内多窗口面板">应用内多窗口面板</li>
+          <li data-i18n="拖动、缩放、标签与最小化">拖动、缩放、标签与最小化</li>
+        </ul>
+      </article>
+      <article class="m-card">
+        <div class="m-card-kicker">03 / CREATE</div>
+        <h3 data-i18n="AI 自己写插件">AI 自己写插件</h3>
+        <p data-i18n="内置插件创作与完整插件 API。你只要说清楚想要什么，模型会先查清单规范和已有插件，再生成文件、自检并热加载。">
+          内置插件创作与完整插件 API。你只要说清楚想要什么，模型会先查清单规范和已有插件，再生成文件、自检并热加载。
+        </p>
+        <ul class="m-list">
+          <li data-i18n="先查 plugin_api，不猜字段">先查 plugin_api，不猜字段</li>
+          <li data-i18n="生成后直接调用工具自检">生成后直接调用工具自检</li>
+          <li data-i18n="保存即生效，不用重启">保存即生效，不用重启</li>
+        </ul>
+      </article>
+    </div>
+    <div class="m-plugin-strip">
+      <div class="m-plugin-strip-head">
+        <span data-i18n="插件面板示例">插件面板示例</span>
+        <span class="m-plugin-strip-count">9 PANELS</span>
+      </div>
+      <div class="m-plugin-chips">
+        <span><i>◔</i><b data-i18n="Token 用量">Token 用量</b></span>
+        <span><i>◆</i><b data-i18n="插件创作">插件创作</b></span>
+        <span><i>▤</i><b data-i18n="系统监控">系统监控</b></span>
+        <span><i>✎</i><b data-i18n="便签">便签</b></span>
+        <span><i>▣</i><b data-i18n="文件速览">文件速览</b></span>
+        <span><i>⧉</i><b data-i18n="剪贴板">剪贴板</b></span>
+        <span><i>◷</i><b data-i18n="专注计时">专注计时</b></span>
+        <span><i>⌁</i><b data-i18n="网页摘要">网页摘要</b></span>
+        <span><i>⇄</i><b data-i18n="翻译">翻译</b></span>
+      </div>
+    </div>
+  </section>
+
   <section class="m-section m-split" id="security">
     <div class="m-split-left">
-      <div class="m-kicker">03 / <span data-i18n="安全">安全</span></div>
+      <div class="m-kicker">04 / <span data-i18n="安全">安全</span></div>
       <h2 data-i18n="放得开，也收得住">放得开，也收得住</h2>
       <p data-i18n="它能读写文件、执行命令、操作界面，所以把权限做成了三档：只让它看、每一步问你、或者放手让它做，按场景随时切换。数据与密钥都留在这台机器上。">
         它能读写文件、执行命令、操作界面，所以把权限做成了三档：只让它看、每一步问你、或者放手让它做，按场景随时切换。数据与密钥都留在这台机器上。
@@ -311,7 +389,7 @@
 
   <section class="m-section" id="download">
     <div class="m-section-head">
-      <div class="m-kicker">04 / <span data-i18n="下载与更新">下载与更新</span></div>
+      <div class="m-kicker">05 / <span data-i18n="下载与更新">下载与更新</span></div>
       <h2 data-i18n="装上就能用，更新自动完成">装上就能用，更新自动完成</h2>
     </div>
     <div class="m-download">
@@ -351,7 +429,7 @@
 
   <section class="m-section" id="versions">
     <div class="m-section-head">
-      <div class="m-kicker">05 / <span data-i18n="最新版本">最新版本</span></div>
+      <div class="m-kicker">06 / <span data-i18n="最新版本">最新版本</span></div>
       <h2 data-i18n="每个版本，都让桌面更顺手一点">每个版本，都让桌面更顺手一点</h2>
       <p data-i18n="安装包只从官网和 GitHub Releases 发布。下面是最新版本的内容，历史版本可在 GitHub 查看。">
         安装包只从官网和 GitHub Releases 发布。下面是最新版本的内容，历史版本可在 GitHub 查看。
@@ -390,7 +468,7 @@
 
   <section class="m-section" id="faq">
     <div class="m-section-head">
-      <div class="m-kicker">06 / <span data-i18n="常见问题">常见问题</span></div>
+      <div class="m-kicker">07 / <span data-i18n="常见问题">常见问题</span></div>
       <h2 data-i18n="你可能想知道">你可能想知道</h2>
     </div>
     <div class="m-faq">
@@ -411,9 +489,21 @@
         </p>
       </details>
       <details>
+        <summary data-i18n="插件安全吗？">插件安全吗？</summary>
+        <p data-i18n="插件默认在独立进程运行，只能使用清单声明的权限；可以随时在设置里停用、重载或删除。来路不明的插件，先看清单或让 AI 用 plugin_detail 检查，再决定是否启用。">
+          插件默认在独立进程运行，只能使用清单声明的权限；可以随时在设置里停用、重载或删除。来路不明的插件，先看清单或让 AI 用 plugin_detail 检查，再决定是否启用。
+        </p>
+      </details>
+      <details>
+        <summary data-i18n="插件和技能有什么区别？">插件和技能有什么区别？</summary>
+        <p data-i18n="技能是提示词与流程，适合复用做法；插件可以注册工具、斜杠命令、独立面板，甚至修改主界面，适合新增真正的能力。两者可以一起用。">
+          技能是提示词与流程，适合复用做法；插件可以注册工具、斜杠命令、独立面板，甚至修改主界面，适合新增真正的能力。两者可以一起用。
+        </p>
+      </details>
+      <details>
         <summary data-i18n="网页试用和桌面版有什么区别？">网页试用和桌面版有什么区别？</summary>
-        <p data-i18n="网页版只做对话；桌面版有 30+ 个工具，能读写文件、执行命令、操作界面，也能记住你的历史与配置。">
-          网页版只做对话；桌面版有 30+ 个工具，能读写文件、执行命令、操作界面，也能记住你的历史与配置。
+        <p data-i18n="网页版是对话 + 插件面板演示；桌面版有 30+ 个真实工具、完整的插件系统、文件操作、历史与本地加密配置。">
+          网页版是对话 + 插件面板演示；桌面版有 30+ 个真实工具、完整的插件系统、文件操作、历史与本地加密配置。
         </p>
       </details>
     </div>
@@ -427,6 +517,7 @@
   </div>
   <div class="m-footer-links">
     <a href="#features" data-i18n="能力">能力</a>
+    <a href="#plugins" data-i18n="插件">插件</a>
     <a href="#security" data-i18n="安全">安全</a>
     <a href="#download" data-i18n="下载">下载</a>
     <a href="https://37jn10d54xg2snsh7sl.traesite.cn/update.json" target="_blank" rel="noreferrer" data-i18n="更新清单">更新清单</a>
