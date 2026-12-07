@@ -272,6 +272,9 @@ def ast_violations(path: Path, rule: str, allowed: tuple[str, ...] = ()) -> list
     elif rule == "no_third_party":
         stdlib = set(sys.stdlib_module_names) | {"__future__"}
         local = {p.stem for p in Path(path).parent.glob("*.py")} | set(allowed)
+        # 项目自身的顶层包（如 hub/dispatch.py 里 `from hub.errors import ...`）不算第三方。
+        # 用祖先目录名覆盖，避免强制模型改写成相对导入这种无谓约束。
+        local |= {parent.name for parent in Path(path).resolve().parents}
         for node in ast.walk(tree):
             mods: list[str] = []
             if isinstance(node, ast.Import):
