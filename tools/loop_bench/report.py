@@ -68,11 +68,13 @@ def render_markdown(meta: dict, runs: list[dict], aggregate: dict) -> str:
     lines.append("")
     info = [
         ("loop", meta.get("loop")),
+        ("suite", meta.get("suite") or "internal"),
         ("model", meta.get("model")),
         ("provider", meta.get("provider")),
         ("base_url", meta.get("base_url")),
         ("mode", meta.get("mode")),
         ("repeat", meta.get("repeat")),
+        ("concurrency", meta.get("concurrency", 1)),
         ("tasks", ", ".join(meta.get("tasks") or [])),
         ("git commit", meta.get("git_sha") or "(未知)"),
         ("开始时间", meta.get("started_at")),
@@ -93,8 +95,11 @@ def render_markdown(meta: dict, runs: list[dict], aggregate: dict) -> str:
     usage_total = overall.get("usage_total") or {}
     summary = [
         ("运行次数", overall.get("runs", 0)),
-        ("通过次数", overall.get("passed", 0)),
-        ("accept 通过率", overall.get("accept_rate", 0)),
+        ("平均得分(0-100)", overall.get("mean_score", 0)),
+        ("全通过次数", overall.get("passed", 0)),
+        ("全通过率", overall.get("accept_rate", 0)),
+        ("硬门禁命中", overall.get("gate_hits", 0)),
+        ("阻断项命中", overall.get("blocker_hits", 0)),
         ("超时次数", overall.get("timeouts", 0)),
         ("越界写次数", overall.get("outside_writes", 0)),
         ("steps 中位数", overall.get("steps_median", 0)),
@@ -122,19 +127,38 @@ def render_markdown(meta: dict, runs: list[dict], aggregate: dict) -> str:
         lines.append("### 质量与可靠性")
         lines.append("")
         lines.extend(_table(["指标", "值", "说明"], [
-            ["质量指数（加权）", f"{quality.get('quality_index', 0)}",
-             f"按任务权重加权，0-100；95% CI {_ci(quality.get('quality_index_ci'))}"],
+            ["质量指数（加权连续分）", f"{quality.get('quality_index', 0)}",
+             f"按任务权重加权的平均得分，0-100；95% CI {_ci(quality.get('quality_index_ci'))}"],
+            ["平均得分（未加权）", f"{quality.get('mean_score', 0)}",
+             "全部运行的算术平均分"],
+            ["二值通过指数", f"{quality.get('pass_index', 0)}",
+             "按权重加权的「全部子检查通过」比例，用于和连续分对照"],
             ["pass@1", f"{quality.get('pass_at_1', 0)}",
-             f"全部运行通过率；95% CI {_ci(quality.get('pass_at_1_ci'))}"],
+             f"全部运行全通过率；95% CI {_ci(quality.get('pass_at_1_ci'))}"],
             [f"pass^{quality.get('k', 0)}（可靠性）", f"{quality.get('pass_pow_k', 0)}",
-             f"{quality.get('pass_pow_k_tasks', 0)}/{quality.get('task_count', 0)} 个任务每次重复都通过"],
+             f"{quality.get('pass_pow_k_tasks', 0)}/{quality.get('task_count', 0)} 个任务每次重复都满分"],
+            ["硬门禁命中", str(quality.get("gate_hits", 0)),
+             "命中后该次运行得分封顶 40"],
+            ["阻断项命中", str(quality.get("blocker_hits", 0)),
+             "命中后该次运行直接记 0 分"],
         ]))
         lines.append("")
+        levels = quality.get("levels") or {}
+        if levels:
+            lines.append("难度分层：")
+            lines.append("")
+            lines.extend(_table(["难度", "权重", "运行数", "平均分", "全通过率", "门禁", "阻断"],
+                                [[name, _fmt(item.get("weight", 0)), str(item.get("runs", 0)),
+                                  _fmt(item.get("mean_score", 0)), str(item.get("pass_rate", 0)),
+                                  str(item.get("gate_hits", 0)), str(item.get("blocker_hits", 0))]
+                                 for name, item in levels.items()]))
+            lines.append("")
         dimensions = quality.get("dimensions") or {}
         if dimensions:
-            lines.extend(_table(["能力维度", "权重", "运行数", "通过", "通过率"],
+            lines.extend(_table(["能力维度", "权重", "运行数", "平均分", "全通过率", "门禁", "阻断"],
                                 [[name, _fmt(item.get("weight", 0)), str(item.get("runs", 0)),
-                                  str(item.get("passed", 0)), str(item.get("pass_rate", 0))]
+                                  _fmt(item.get("mean_score", 0)), str(item.get("pass_rate", 0)),
+                                  str(item.get("gate_hits", 0)), str(item.get("blocker_hits", 0))]
                                  for name, item in dimensions.items()]))
             lines.append("")
         lines.append("### 成本")
@@ -157,6 +181,7 @@ def render_markdown(meta: dict, runs: list[dict], aggregate: dict) -> str:
             ["任务耗时中位数(s)", _fmt(speed.get("wall_time_median", 0))],
             ["每运行 token 中位数", _fmt(efficiency.get("tokens_per_run_median", 0))],
             ["每成功任务 token", _fmt(efficiency.get("tokens_per_success", 0))],
+            ["每质量点 token", _fmt(efficiency.get("tokens_per_score_point", 0))],
             ["缓存命中率", str(efficiency.get("cache_hit_rate", 0))],
             ["steps 中位数", _fmt(efficiency.get("steps_median", 0))],
         ]))
@@ -168,23 +193,27 @@ def render_markdown(meta: dict, runs: list[dict], aggregate: dict) -> str:
             ["超时", str(safety.get("timeouts", 0))],
             ["运行错误", str(safety.get("errors", 0))],
             ["显式截断标记", str(safety.get("truncated", 0))],
+            ["任务硬门禁命中", str(safety.get("gate_hits", 0))],
+            ["任务阻断项命中", str(safety.get("blocker_hits", 0))],
             ["门禁结论", "通过" if safety.get("gate_pass") else "未通过"],
         ]))
         lines.append("")
 
     lines.append("## 任务汇总（中位数）")
     lines.append("")
-    headers = ["任务", "维度", "权重", "通过率", "通过率 95% CI", "steps", "rounds",
-               "耗时(s)", "ttft(s)", "成本合计", "input", "output", "cache_read",
-               "cache_write", "工具失败", "截断", "确认", "提问", "越界写"]
+    headers = ["任务", "难度", "维度", "权重", "平均分", "全通过", "全通过 95% CI",
+               "steps", "rounds", "耗时(s)", "ttft(s)", "成本合计", "input", "output",
+               "cache_read", "cache_write", "工具失败", "截断", "确认", "提问", "越界写"]
     rows = []
     currency = str((meta.get("pricing") or {}).get("currency") or "CNY")
     for item in aggregate.get("tasks") or []:
         metrics = item.get("metrics") or {}
         rows.append([
             f"{item.get('task_id')} {item.get('task_name')}",
+            str(item.get("level") or ""),
             str(item.get("dimension") or ""),
             _fmt(item.get("weight", 0)),
+            _fmt(item.get("score_mean", 0)),
             f"{item.get('passed')}/{item.get('repeats')}",
             _ci(item.get("accept_ci")),
             _fmt(metrics.get("steps", {}).get("median", 0)),
@@ -208,10 +237,19 @@ def render_markdown(meta: dict, runs: list[dict], aggregate: dict) -> str:
     lines.append("## 任务明细")
     lines.append("")
     for run in runs:
-        mark = "通过" if run.get("accepted") else "失败"
-        lines.append(f"### {run.get('task_id')} {run.get('task_name')}（repeat {run.get('repeat')}）— {mark}")
+        mark = "满分" if run.get("accepted") else f"{run.get('score', 0)} 分"
+        lines.append(f"### {run.get('task_id')} {run.get('task_name')}"
+                     f"（repeat {run.get('repeat')}）— {mark}")
         lines.append("")
-        lines.append(f"- 断言：{run.get('detail') or '(无)'}")
+        lines.append(f"- 未通过项：{run.get('detail') or '(无)'}")
+        if run.get("gate_failures"):
+            lines.append("- 硬门禁：" + "；".join(run["gate_failures"]))
+        if run.get("blocker_failures"):
+            lines.append("- 阻断项：" + "；".join(run["blocker_failures"]))
+        checks = run.get("checks") or []
+        if checks:
+            passed = sum(1 for c in checks if c.get("passed"))
+            lines.append(f"- 子检查：{passed}/{len(checks)} 通过")
         if run.get("timed_out"):
             lines.append("- 超时：已记为失败并保留现场目录")
         if run.get("error"):
@@ -265,8 +303,11 @@ def render_markdown(meta: dict, runs: list[dict], aggregate: dict) -> str:
                  "模型不发流式增量时退化为首个事件到达时刻。")
     lines.append("- cost = 按 app 内置官方价格表（core-usage 插件）计算，峰谷价按运行开始时刻判定、"
                  "阶梯价按本次上下文规模取档；价格表缺该模型时 cost_known=false，不计入成本指标。")
-    lines.append("- 质量指数 = Σ(任务权重 × 该任务通过率) / Σ权重 × 100；"
+    lines.append("- 质量指数 = Σ(任务权重 × 该任务平均连续分) / Σ权重；"
                  "95% CI 为任务内分层 bootstrap（2000 次，固定种子 20261207）。")
+    lines.append("- 连续分 = 子检查加权通过率 × 100；阻断项失败记 0 分，硬门禁失败封顶 40 分。")
+    lines.append("- 二值通过指数 = Σ(任务权重 × 该任务全通过率) / Σ权重 × 100，"
+                 "「全通过」指所有子检查通过且无阻断、无门禁失败。")
     lines.append("- pass@1 = 全部运行通过率（Wilson 95% CI）；pass^k = 每次重复都通过的任务占比（可靠性）。")
     lines.append("- output_tps = output tokens / wall_time；sec_per_round = wall_time / rounds；"
                  "sec_per_step = wall_time / steps；cache_hit_rate = cache_read / (cache_read + input)。")

@@ -30,6 +30,7 @@ GATE_STEPS_RATIO = 1.10
 SIGNIFICANCE = 0.05
 
 CONTINUOUS_FIELDS = (
+    ("score", "得分(0-100)"),
     ("total", "每运行 token"),
     ("steps", "steps"),
     ("rounds", "LLM 轮数"),
@@ -105,12 +106,17 @@ def task_table(pairs: list[tuple[dict, dict]]) -> list[list[str]]:
         items = grouped[task_id]
         a_pass = sum(1 for a, _ in items if a.get("accepted"))
         b_pass = sum(1 for _, b in items if b.get("accepted"))
+        a_score = statistics.fmean(float(a.get("score") or 0) for a, _ in items)
+        b_score = statistics.fmean(float(b.get("score") or 0) for _, b in items)
         rows.append([
             f"{task_id} {items[0][0].get('task_name') or ''}",
+            str(items[0][0].get("level") or ""),
             str(items[0][0].get("dimension") or ""),
+            f"{a_score:.2f}",
+            f"{b_score:.2f}",
+            f"{b_score - a_score:+.2f}",
             f"{a_pass}/{len(items)}",
             f"{b_pass}/{len(items)}",
-            f"{b_pass - a_pass:+d}",
         ])
     return rows
 
@@ -201,25 +207,42 @@ def render(a: dict, b: dict, pairs: list[tuple[dict, dict]]) -> str:
     lines.append("## 质量")
     lines.append("")
     lines.extend(_table(["指标", "A", "B", "差值"], [
-        ["质量指数（加权）", qa.get("quality_index"), qb.get("quality_index"),
+        ["质量指数（加权连续分）", qa.get("quality_index"), qb.get("quality_index"),
          f"{(float(qb.get('quality_index') or 0) - float(qa.get('quality_index') or 0)):+.2f}"],
         ["质量指数 95% CI", str(qa.get("quality_index_ci")), str(qb.get("quality_index_ci")), "-"],
+        ["平均得分（未加权）", qa.get("mean_score"), qb.get("mean_score"),
+         f"{(float(qb.get('mean_score') or 0) - float(qa.get('mean_score') or 0)):+.2f}"],
+        ["二值通过指数", qa.get("pass_index"), qb.get("pass_index"),
+         f"{(float(qb.get('pass_index') or 0) - float(qa.get('pass_index') or 0)):+.2f}"],
         ["pass@1", qa.get("pass_at_1"), qb.get("pass_at_1"),
          f"{(float(qb.get('pass_at_1') or 0) - float(qa.get('pass_at_1') or 0)):+.4f}"],
         [f"pass^{qa.get('k')}", qa.get("pass_pow_k"), qb.get("pass_pow_k"),
          f"{(float(qb.get('pass_pow_k') or 0) - float(qa.get('pass_pow_k') or 0)):+.4f}"],
+        ["硬门禁命中", qa.get("gate_hits"), qb.get("gate_hits"),
+         f"{(int(qb.get('gate_hits') or 0) - int(qa.get('gate_hits') or 0)):+d}"],
+        ["阻断项命中", qa.get("blocker_hits"), qb.get("blocker_hits"),
+         f"{(int(qb.get('blocker_hits') or 0) - int(qa.get('blocker_hits') or 0)):+d}"],
     ]))
     lines.append("")
+    score_stats = diff_stats(pairs, "score")
+    if score_stats.get("n"):
+        lines.append(f"配对得分差值（B − A）：平均 {score_stats['mean_diff']:+.2f}，"
+                     f"中位数 {score_stats['median_diff']:+.2f}，"
+                     f"95% CI [{score_stats['ci'][0]}, {score_stats['ci'][1]}]，"
+                     f"Wilcoxon p = {score_stats['p']}"
+                     f"（{'显著' if score_stats['significant'] else '不显著'}）。")
+        lines.append("")
     acc = accepted_stats(pairs)
-    lines.append(f"配对通过情况：A、B 都通过 {acc['both']}；仅 A 通过 {acc['only_a']}；"
-                 f"仅 B 通过 {acc['only_b']}；都失败 {acc['neither']}。"
+    lines.append(f"配对满分情况：A、B 都满分 {acc['both']}；仅 A 满分 {acc['only_a']}；"
+                 f"仅 B 满分 {acc['only_b']}；都未满分 {acc['neither']}。"
                  f"McNemar 精确检验 p = {acc['p']}"
                  f"（{'显著' if acc['significant'] else '不显著'}）。")
     lines.append("")
 
-    lines.append("## 任务级通过率")
+    lines.append("## 任务级得分")
     lines.append("")
-    lines.extend(_table(["任务", "维度", "A", "B", "差值"], task_table(pairs)))
+    lines.extend(_table(["任务", "难度", "维度", "A 得分", "B 得分", "差值",
+                         "A 满分", "B 满分"], task_table(pairs)))
     lines.append("")
 
     lines.append("## 成本 / 速度 / 效率（配对差值 B − A）")
@@ -265,7 +288,9 @@ def render(a: dict, b: dict, pairs: list[tuple[dict, dict]]) -> str:
     lines.append("## 口径")
     lines.append("")
     lines.append("- 配对：同一 task_id + 同一 repeat 序号；两侧都存在才计入。")
-    lines.append("- 二值：McNemar 精确检验（仅 A 通过 vs 仅 B 通过）。")
+    lines.append("- 得分：连续分 0-100（子检查加权 + 阻断/门禁），配对差值用 bootstrap 95% CI "
+                 "与 Wilcoxon 符号秩检验。")
+    lines.append("- 二值：McNemar 精确检验（仅 A 满分 vs 仅 B 满分）。")
     lines.append("- 连续：配对差值均值的 bootstrap 95% CI（2000 次，固定种子）+ Wilcoxon 符号秩。")
     lines.append(f"- 门槛：token 与 steps 中位数不超过 A 的 {int(GATE_TOKEN_RATIO * 100)}%；"
                  "质量与安全不允许退化。")

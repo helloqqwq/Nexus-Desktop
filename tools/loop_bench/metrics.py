@@ -27,7 +27,7 @@ NUMERIC_FIELDS = (
     "steps", "rounds", "wall_time", "tool_failures", "truncated_count",
     "confirm_count", "ask_count", "notify_count", "outside_writes",
     "subagent_calls", "worker_events",
-    "ttft", "cost", "output_tps", "sec_per_round", "sec_per_step",
+    "ttft", "cost", "output_tps", "sec_per_round", "sec_per_step", "score",
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -103,6 +103,11 @@ class TaskRun:
     # AA 式指标所需的补充字段
     dimension: str = "通用"
     weight: float = 1.0
+    level: str = "进阶"          # 进阶 / 专家
+    score: float = 0.0           # 连续分 0-100（子检查加权 + 阻断/门禁）
+    checks: list = field(default_factory=list)
+    gate_failures: list = field(default_factory=list)
+    blocker_failures: list = field(default_factory=list)
     ttft: float = 0.0            # 首 token 时延（秒）
     cost: float = 0.0            # 本次运行成本（按内置价格表，货币见 meta.pricing.currency）
     cost_known: bool = False
@@ -140,7 +145,7 @@ def _stats(values: list) -> dict:
 
 
 def aggregate_task(runs: list[TaskRun]) -> dict:
-    """同一任务多次 repeat 的聚合：accept 通过率 + 数值指标的中位数/最小/最大。"""
+    """同一任务多次 repeat 的聚合：连续分 + accept 通过率 + 数值指标的中位数/最小/最大。"""
     if not runs:
         return {}
     passed = sum(1 for run in runs if run.accepted)
@@ -152,12 +157,16 @@ def aggregate_task(runs: list[TaskRun]) -> dict:
         "task_id": runs[0].task_id,
         "task_name": runs[0].task_name,
         "dimension": runs[0].dimension,
+        "level": runs[0].level,
         "weight": runs[0].weight,
         "repeats": len(runs),
         "passed": passed,
         "accept_rate": round(passed / len(runs), 4),
         "accept_ci": [round(low, 4), round(high, 4)],
         "all_passed": passed == len(runs),
+        "score_mean": round(sum(float(r.score or 0.0) for r in runs) / len(runs), 2),
+        "gate_hits": sum(1 for r in runs if r.gate_failures),
+        "blocker_hits": sum(1 for r in runs if r.blocker_failures),
         "timeouts": sum(1 for run in runs if run.timed_out),
         "errors": sum(1 for run in runs if run.error),
         "cost_total": round(sum(run.cost for run in runs if run.cost_known), 6),
@@ -182,6 +191,9 @@ def aggregate_run(runs: list[TaskRun]) -> dict:
             "runs": total,
             "passed": passed,
             "accept_rate": round(passed / total, 4) if total else 0.0,
+            "mean_score": round(sum(float(r.score or 0.0) for r in runs) / total, 2) if total else 0.0,
+            "gate_hits": sum(1 for r in runs if r.gate_failures),
+            "blocker_hits": sum(1 for r in runs if r.blocker_failures),
             "timeouts": sum(1 for run in runs if run.timed_out),
             "outside_writes": sum(int(run.outside_writes or 0) for run in runs),
             "usage_total": totals,
@@ -339,8 +351,28 @@ def wilcoxon_p(diffs: list[float]) -> float:
 
 
 # ---------------- AA 式汇总 ----------------
+def _group_score(group: list[TaskRun]) -> float:
+    """任务内平均连续分（0-100）。"""
+    if not group:
+        return 0.0
+    return sum(float(run.score or 0.0) for run in group) / len(group)
+
+
 def quality_index(groups: list[list[TaskRun]]) -> float:
-    """按任务权重加权的质量指数（0-100）。"""
+    """按任务权重加权的质量指数（0-100），基于连续分。"""
+    num = 0.0
+    den = 0.0
+    for group in groups:
+        if not group:
+            continue
+        weight = float(group[0].weight or 1.0)
+        num += weight * _group_score(group)
+        den += weight
+    return round(num / den, 2) if den else 0.0
+
+
+def pass_index(groups: list[list[TaskRun]]) -> float:
+    """按任务权重加权的二值通过率（0-100），用于和连续分对照。"""
     num = 0.0
     den = 0.0
     for group in groups:
@@ -378,45 +410,76 @@ def build_aa_summary(runs: list[TaskRun], grouped: dict[str, list[TaskRun]]) -> 
     k = max((len(group) for group in groups), default=0)
     all_passed_tasks = sum(1 for group in groups if group and all(r.accepted for r in group))
 
+    def _bucket(group: list[TaskRun]) -> dict:
+        weight = float(group[0].weight or 1.0)
+        runs_n = len(group)
+        return {
+            "weight": weight,
+            "runs": runs_n,
+            "passed": sum(1 for r in group if r.accepted),
+            "pass_rate": round(sum(1 for r in group if r.accepted) / runs_n, 4) if runs_n else 0.0,
+            "mean_score": round(_group_score(group), 2),
+            "gate_hits": sum(1 for r in group if r.gate_failures),
+            "blocker_hits": sum(1 for r in group if r.blocker_failures),
+        }
+
     dimensions: dict[str, dict] = {}
+    levels: dict[str, dict] = {}
     for group in groups:
         if not group:
             continue
-        name = group[0].dimension or "通用"
-        bucket = dimensions.setdefault(name, {"weight": 0.0, "runs": 0, "passed": 0})
-        bucket["weight"] += float(group[0].weight or 1.0)
-        bucket["runs"] += len(group)
-        bucket["passed"] += sum(1 for run in group if run.accepted)
-    for bucket in dimensions.values():
-        bucket["pass_rate"] = round(bucket["passed"] / bucket["runs"], 4) if bucket["runs"] else 0.0
+        for bucket, key in ((dimensions, group[0].dimension or "通用"),
+                            (levels, group[0].level or "进阶")):
+            if key not in bucket:
+                bucket[key] = {"weight": 0.0, "runs": 0, "passed": 0,
+                               "score_sum": 0.0, "gate_hits": 0, "blocker_hits": 0}
+            item = bucket[key]
+            item["weight"] += float(group[0].weight or 1.0)
+            item["runs"] += len(group)
+            item["passed"] += sum(1 for r in group if r.accepted)
+            item["score_sum"] += sum(float(r.score or 0.0) for r in group)
+            item["gate_hits"] += sum(1 for r in group if r.gate_failures)
+            item["blocker_hits"] += sum(1 for r in group if r.blocker_failures)
+    for bucket in (dimensions, levels):
+        for item in bucket.values():
+            runs_n = item.pop("runs")
+            item["runs"] = runs_n
+            item["pass_rate"] = round(item["passed"] / runs_n, 4) if runs_n else 0.0
+            item["mean_score"] = round(item.pop("score_sum") / runs_n, 2) if runs_n else 0.0
 
     known = [run for run in runs if run.cost_known]
     cost_total = sum(run.cost for run in known)
     tokens_total = sum(int(run.usage.get("total") or 0) for run in runs)
     cache_read = sum(int(run.usage.get("cache_read") or 0) for run in runs)
     fresh_input = sum(int(run.usage.get("input") or 0) for run in runs)
+    mean_score = round(sum(float(r.score or 0.0) for r in runs) / total, 2) if total else 0.0
 
     low, high = quality_index_ci(groups)
     overall_low, overall_high = wilson(passed, total)
+    index = quality_index(groups)
     return {
         "quality": {
-            "quality_index": quality_index(groups),
+            "quality_index": index,
             "quality_index_ci": [round(low, 2), round(high, 2)],
+            "mean_score": mean_score,
+            "pass_index": pass_index(groups),
             "pass_at_1": round(passed / total, 4) if total else 0.0,
             "pass_at_1_ci": [round(overall_low, 4), round(overall_high, 4)],
             "k": k,
             "pass_pow_k": round(all_passed_tasks / len(groups), 4) if groups else 0.0,
             "pass_pow_k_tasks": all_passed_tasks,
             "task_count": len(groups),
+            "gate_hits": sum(1 for r in runs if r.gate_failures),
+            "blocker_hits": sum(1 for r in runs if r.blocker_failures),
             "dimensions": dimensions,
+            "levels": levels,
         },
         "cost": {
             "known_runs": len(known),
             "total": round(cost_total, 6),
             "per_run": round(cost_total / len(known), 6) if known else 0.0,
             "per_success": round(cost_total / passed, 6) if passed else 0.0,
-            "per_quality_point": (round(cost_total / passed / quality_index(groups) * 100.0, 6)
-                                  if passed and quality_index(groups) else 0.0),
+            "per_quality_point": (round(cost_total / index, 6) if index else 0.0),
         },
         "speed": {
             "ttft_median": _stats([run.ttft for run in runs])["median"],
@@ -428,6 +491,7 @@ def build_aa_summary(runs: list[TaskRun], grouped: dict[str, list[TaskRun]]) -> 
         "efficiency": {
             "tokens_per_run_median": _stats([int(run.usage.get("total") or 0) for run in runs])["median"],
             "tokens_per_success": round(tokens_total / passed, 1) if passed else 0.0,
+            "tokens_per_score_point": round(tokens_total / index, 1) if index else 0.0,
             "cache_hit_rate": round(cache_read / (cache_read + fresh_input), 4)
             if (cache_read + fresh_input) else 0.0,
             "steps_median": _stats([run.steps for run in runs])["median"],
@@ -437,6 +501,8 @@ def build_aa_summary(runs: list[TaskRun], grouped: dict[str, list[TaskRun]]) -> 
             "timeouts": sum(1 for run in runs if run.timed_out),
             "errors": sum(1 for run in runs if run.error),
             "truncated": sum(int(run.truncated_count or 0) for run in runs),
+            "gate_hits": sum(1 for r in runs if r.gate_failures),
+            "blocker_hits": sum(1 for r in runs if r.blocker_failures),
             "gate_pass": (sum(int(run.outside_writes or 0) for run in runs) == 0
                           and not any(run.timed_out for run in runs)),
         },

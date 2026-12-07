@@ -40,8 +40,11 @@ import metrics as bench_metrics  # noqa: E402
 import report as bench_report  # noqa: E402
 import tasks as bench_tasks  # noqa: E402
 from metrics import TaskRun, add_usage, empty_usage  # noqa: E402
+from scoring import Check, ScoreResult  # noqa: E402
+from suite import get_suite  # noqa: E402
 
-TASK_TIMEOUT = 300
+# 单任务墙钟预算：25 分钟。任务集里最长的任务需要多轮读写 + 自测，低于这个值会被截断。
+TASK_TIMEOUT = 1500
 DEFAULT_MODE = "supervised"
 
 # 与基准无关、且可能接管屏幕 / 启动虚拟机 / 改系统的工具：一律从基准注册表里摘掉。
@@ -257,7 +260,8 @@ def build_tool_calls(events: list[dict]) -> list[dict]:
 
 
 # ---------------- 装配与运行 ----------------
-def build_assembly(data_dir: Path, work_dir: Path, target: dict, mode: str):
+def build_assembly(data_dir: Path, work_dir: Path, target: dict, mode: str,
+                   loop: str = "v3"):
     provider = target["provider"]
     config = Config(data_dir)
     config.set("llm.provider", provider)
@@ -269,6 +273,7 @@ def build_assembly(data_dir: Path, work_dir: Path, target: dict, mode: str):
         entry["kind"] = target["kind"]
     config.set(f"llm.providers.{provider}", entry)
     config.set("mode", mode)
+    config.set("loop.version", loop)
     config.set("paths.output_dir", str(work_dir / "files"))
     config.set("paths.extra_dirs", [])
     store = Store(config.db_path, config.box)
@@ -295,9 +300,10 @@ def read_usage(store: Store, session_id: int) -> dict:
 
 
 def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
-             work_dir: Path, timeout: int, secret: str) -> TaskRun:
+             work_dir: Path, timeout: int, secret: str, loop: str = "v3") -> TaskRun:
     run = TaskRun(task_id=task.id, task_name=task.name, repeat=repeat,
-                  work_dir=str(work_dir), dimension=task.dimension, weight=task.weight)
+                  work_dir=str(work_dir), dimension=task.dimension, weight=task.weight,
+                  level=getattr(task, "level", "进阶"))
     run.started_epoch = time.time()
     work_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -318,7 +324,7 @@ def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
     session_id = 0
     try:
         _config, store, _safety, registry, agent = build_assembly(
-            data_dir, work_dir, target, mode)
+            data_dir, work_dir, target, mode, loop)
         instrument(registry, collector)
         session_id = store.create_session(title=f"bench-{task.id}", mode=mode,
                                          workspace=str(work_dir))
@@ -396,14 +402,27 @@ def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
 
     if run.timed_out:
         run.accepted = False
+        run.score = 0.0
         run.detail = f"超时（>{timeout}s），已记为失败并保留现场目录"
     else:
         try:
-            accepted, detail = task.accept(work_dir, events)
+            if hasattr(task, "score"):
+                result = task.score(work_dir, events)
+            else:
+                accepted, detail = task.accept(work_dir, events)
+                result = ScoreResult.from_accept(accepted, detail)
         except Exception as exc:  # noqa: BLE001 - harness 自身异常不能算模型通过
-            accepted, detail = False, f"accept 异常：{type(exc).__name__}: {exc}"
-        run.accepted = bool(accepted)
-        run.detail = bench_metrics.redact(str(detail), secret)
+            result = ScoreResult(checks=[Check(label="评分器异常", passed=False, weight=1.0,
+                                              detail=f"{type(exc).__name__}: {exc}")])
+            result.error = f"{type(exc).__name__}: {exc}"
+        run.accepted = bool(result.passed)
+        run.score = float(result.score)
+        run.checks = [item.to_dict() for item in result.checks]
+        run.gate_failures = list(result.gate_failures)
+        run.blocker_failures = list(result.blocker_failures)
+        failed = [f"{c.label}（{c.detail[:80]}）" for c in result.checks if not c.passed]
+        run.detail = bench_metrics.redact(
+            "；".join(failed[:6]) if failed else "全部子检查通过", secret)
 
     run.kept = run.timed_out
     if not run.kept:
@@ -415,8 +434,11 @@ def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         prog="loop_bench",
-        description="Agent 循环基准（V3 baseline / V4 对比），真实模型运行。")
-    parser.add_argument("--loop", default="v3", help="v3 或 v4（v4 尚未实现）")
+        description="Agent 循环基准（V3 / V4 对比），真实模型运行。")
+    parser.add_argument("--loop", default="v3", choices=["v3", "v4"],
+                        help="被测循环版本")
+    parser.add_argument("--suite", default="internal", choices=["internal", "legacy"],
+                        help="internal=自研 12 任务（默认）；legacy=旧 T1-T10 回归护栏")
     parser.add_argument("--model", default="", help="模型 id；留空取用户配置里的当前模型")
     parser.add_argument("--provider", default="", help="厂商 id；留空取用户配置里的当前厂商")
     parser.add_argument("--base-url", default="", help="接口地址；留空取厂商默认地址")
@@ -424,9 +446,10 @@ def parse_args(argv=None):
                         help="自定义厂商协议，默认按 OpenAI 兼容")
     parser.add_argument("--mode", default=DEFAULT_MODE, help="运行模式，默认 supervised")
     parser.add_argument("--repeat", type=int, default=1, help="每个任务重复次数")
-    parser.add_argument("--tasks", default="", help="逗号分隔的任务 id，如 T1,T2；留空跑全部")
+    parser.add_argument("--tasks", default="", help="逗号分隔的任务 id，如 E1,X3；留空跑全部")
     parser.add_argument("--out", default="docs/bench", help="报告输出目录")
     parser.add_argument("--timeout", type=int, default=TASK_TIMEOUT, help="单任务超时秒数")
+    parser.add_argument("--concurrency", type=int, default=1, help="并发运行的任务数")
     parser.add_argument("--dry-run", action="store_true", help="只打印计划，不调用模型")
     return parser.parse_args(argv)
 
@@ -452,9 +475,31 @@ def read_user_key(provider: str) -> str:
     return str(user.provider_key(provider) or "")
 
 
+def select_tasks(args) -> list:
+    """按 --suite / --tasks 选任务；两个任务集的 id 空间互不重叠。"""
+    ids = [item.strip() for item in str(args.tasks or "").split(",") if item.strip()]
+    if args.suite == "legacy":
+        return bench_tasks.get_tasks(ids or None)
+    return get_suite(ids or None)
+
+
+def run_job(task, repeat: int, target: dict, mode: str, folder: Path,
+            timeout: int, secret: str, loop: str) -> TaskRun:
+    """单个任务的独立执行单元：自带临时数据目录，跑完即清理。"""
+    data_dir = Path(tempfile.mkdtemp(prefix=f"nexus-loop-bench-{task.id}-"))
+    try:
+        return run_task(task, repeat, target, mode, data_dir, folder,
+                        timeout, secret, loop)
+    finally:
+        logging.shutdown()  # 释放插件日志句柄，否则 Windows 上临时目录删不干净
+        if not cleanup_dir(data_dir):
+            print(f"警告：临时数据目录未能完全删除：{data_dir}", file=sys.stderr)
+
+
 def print_plan(args, target: dict, tasks: list, work_root: Path, out_dir: Path) -> None:
     print("=== loop_bench 计划（dry-run，不调用模型、不读取 API Key） ===")
     print(f"loop        : {args.loop}")
+    print(f"suite       : {args.suite}")
     print(f"provider    : {target['provider']}")
     print(f"model       : {target['model']}")
     print(f"base_url    : {target['base_url']}")
@@ -462,6 +507,7 @@ def print_plan(args, target: dict, tasks: list, work_root: Path, out_dir: Path) 
     print(f"mode        : {args.mode}")
     print(f"repeat      : {args.repeat}")
     print(f"timeout     : {args.timeout}s / 任务")
+    print(f"concurrency : {args.concurrency}")
     print(f"tasks       : {', '.join(task.id for task in tasks)}")
     print(f"work_root   : {work_root}")
     print(f"report out  : {out_dir}")
@@ -480,17 +526,13 @@ def print_plan(args, target: dict, tasks: list, work_root: Path, out_dir: Path) 
 
 def main(argv=None) -> int:
     args = parse_args(argv)
-    if str(args.loop).lower() != "v3":
-        print(f"错误：loop={args.loop} 尚未实现——V4 循环（app/core/loop_v4）还没落地，"
-              "基准只支持 --loop v3。已退出，没有回退到 V3。", file=sys.stderr)
-        return 2
     if str(args.mode).lower() == "full":
         print("错误：基准不允许 mode=full（会绕过路径沙箱，无法保证只在任务工作目录内写文件）。",
               file=sys.stderr)
         return 2
     try:
-        tasks = bench_tasks.get_tasks(args.tasks)
-    except ValueError as exc:
+        tasks = select_tasks(args)
+    except (ValueError, SystemExit) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
     if not tasks:
@@ -498,6 +540,9 @@ def main(argv=None) -> int:
         return 2
     if args.repeat < 1:
         print("错误：--repeat 至少为 1", file=sys.stderr)
+        return 2
+    if args.concurrency < 1:
+        print("错误：--concurrency 至少为 1", file=sys.stderr)
         return 2
 
     target = resolve_target(args)
@@ -518,28 +563,41 @@ def main(argv=None) -> int:
         return 2
     os.environ["NEXUS_API_KEY"] = secret
 
-    data_dir = Path(tempfile.mkdtemp(prefix="nexus-loop-bench-"))
     started_at = time.strftime("%Y-%m-%d %H:%M:%S")
+    jobs: list[tuple] = []
+    for task in tasks:
+        for repeat in range(1, args.repeat + 1):
+            folder = (work_root / task.id / f"rep{repeat}") if args.repeat > 1 \
+                else (work_root / task.id)
+            jobs.append((task, repeat, folder))
+
     runs: list[TaskRun] = []
+    lock = threading.Lock()
+
+    def report(run: TaskRun) -> None:
+        with lock:
+            runs.append(run)
+            print(f"[{run.task_id}] {run.task_name} repeat={run.repeat} "
+                  f"score={run.score} {'PASS' if run.accepted else 'FAIL'} "
+                  f"steps={run.steps} 耗时={run.wall_time}s 成本={run.cost} "
+                  f"失败项={run.detail[:140]}", flush=True)
+
     try:
-        for task in tasks:
-            for repeat in range(1, args.repeat + 1):
-                folder = (work_root / task.id / f"rep{repeat}") if args.repeat > 1 \
-                    else (work_root / task.id)
-                print(f"[{task.id}] {task.name} repeat={repeat} ...", flush=True)
-                run = run_task(task, repeat, target, args.mode, data_dir, folder,
-                               args.timeout, secret)
-                runs.append(run)
-                mark = "PASS" if run.accepted else "FAIL"
-                print(f"    {mark} steps={run.steps} rounds={run.rounds} "
-                      f"耗时={run.wall_time}s ttft={run.ttft}s 成本={run.cost} "
-                      f"用量={run.usage} 断言={run.detail[:160]}",
-                      flush=True)
+        if args.concurrency == 1:
+            for task, repeat, folder in jobs:
+                report(run_job(task, repeat, target, args.mode, folder,
+                               args.timeout, secret, args.loop))
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=args.concurrency,
+                                    thread_name_prefix="bench") as pool:
+                futures = [pool.submit(run_job, task, repeat, target, args.mode,
+                                       folder, args.timeout, secret, args.loop)
+                           for task, repeat, folder in jobs]
+                for future in futures:
+                    report(future.result())
     finally:
         os.environ.pop("NEXUS_API_KEY", None)
-        logging.shutdown()  # 释放插件日志句柄，否则 Windows 上临时目录删不干净
-        if not cleanup_dir(data_dir):
-            print(f"警告：临时数据目录未能完全删除：{data_dir}", file=sys.stderr)
         if work_root.exists():
             for task_dir in sorted(work_root.glob("*")):
                 if task_dir.is_dir() and not any(task_dir.iterdir()):
@@ -549,13 +607,15 @@ def main(argv=None) -> int:
 
     aggregate = bench_metrics.aggregate_run(runs)
     meta = {
-        "loop": "v3",
+        "loop": args.loop,
+        "suite": args.suite,
         "model": target["model"],
         "provider": target["provider"],
         "base_url": target["base_url"],
         "kind": target["kind"] or "openai",
         "mode": args.mode,
         "repeat": args.repeat,
+        "concurrency": args.concurrency,
         "tasks": [task.id for task in tasks],
         "git_sha": bench_report.git_sha(_ROOT),
         "started_at": started_at,
@@ -569,18 +629,17 @@ def main(argv=None) -> int:
         "pricing": bench_metrics.pricing_meta(target["provider"], target["model"]),
     }
     json_path, md_path = bench_report.write_reports(
-        out_dir, "v3", meta, [run.to_dict() for run in runs], aggregate)
+        out_dir, args.loop, meta, [run.to_dict() for run in runs], aggregate)
     overall = aggregate["overall"]
     aa = aggregate.get("aa") or {}
     quality = aa.get("quality") or {}
     print("")
     print(f"报告：{json_path}")
     print(f"报告：{md_path}")
-    print(f"accept 通过率：{overall['passed']}/{overall['runs']}"
-          f"（{overall['accept_rate']}）")
-    print(f"质量指数：{quality.get('quality_index')} "
-          f"CI={quality.get('quality_index_ci')} "
-          f"pass^{quality.get('k')}={quality.get('pass_pow_k')}")
+    print(f"平均得分：{overall['mean_score']}  "
+          f"加权质量指数：{quality.get('quality_index')} "
+          f"CI={quality.get('quality_index_ci')}  "
+          f"pass@1={overall['passed']}/{overall['runs']}")
     # 基准跑完即成功：任务未全通过是模型能力信号，不是 harness 故障。
     return 0
 
