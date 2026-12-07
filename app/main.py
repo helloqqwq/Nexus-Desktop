@@ -643,47 +643,56 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
                 pass
 
     def loop_v4_gate():
-        """V4 代码层门禁：STEP、阶段、规划、验证、重声明。"""
+        """V4 代码层门禁：内联声明、分级拦截、阶段、规划、验证、零改动交付。"""
         from app.core.loop_v4.state import V4State
 
-        s = V4State()
-        assert s.gate("fs_write", {"path": "a.py"}) is not None, "未声明应被拒绝"
-        s.observe("declare_intent", {"goal": "g", "phase": "build", "done_when": "d"},
-                  {"ok": True})
-        assert s.gate("fs_write", {"path": "a.py"}) is None, "声明后 build 应放行"
+        # 分级门禁：低风险单文件写入零开销，高风险才强制声明。
+        low = V4State()
+        assert low.gate("fs_write", {"path": "a.py"}) is None, "单文件写入未声明也应放行"
+        assert low.gate("shell_exec", {"command": "ls -la"}) is None, "只读命令应放行"
+        assert low.gate("fs_delete", {"path": "a.py"}) is not None, "删除未声明应被拒绝"
+        assert low.gate("shell_exec", {"command": "rm -rf build"}) is not None, \
+            "高风险命令未声明应被拒绝"
+        low.observe("fs_write", {"path": "a.py"}, {"ok": True})
+        assert low.gate("fs_write", {"path": "b.py"}) is not None, "改新文件未声明应被拒绝"
 
-        think = V4State()
-        think.observe("declare_intent", {"goal": "g", "phase": "think", "done_when": "d"},
-                      {"ok": True})
-        assert think.gate("fs_write", {"path": "a.py"}) is not None, "think 阶段应拒绝写"
-        assert think.gate("shell_exec", {"command": "ls -la"}) is None, "只读命令应放行"
+        # 文本内联声明：零额外轮次。
+        text = V4State()
+        assert text.note_text("先看一下现状") is None, "没有声明格式应返回 None"
+        assert text.note_text("[build] 改 fetch 签名 → 全部调用点显式传参") == "build"
+        assert text.intent and text.intent["goal"] == "改 fetch 签名"
+        assert text.intent["done_when"] == "全部调用点显式传参"
+        assert text.declared == 1 and text.steps == 1
+        assert text.gate("fs_write", {"path": "a.py"}) is None, "声明 build 后应放行"
+        assert text.note_text("阶段：think 先排查") == "think"
+        assert text.gate("fs_write", {"path": "b.py"}) is not None, "声明 think 后应拒绝写"
 
         plan = V4State()
-        plan.observe("declare_intent", {"goal": "g", "phase": "plan", "done_when": "d"},
-                     {"ok": True})
+        plan.note_text("[plan] 梳理改动范围 → 列出待改文件")
         assert plan.gate("shell_exec", {"command": "echo x > a.py"}) is not None, \
             "plan 阶段应拒绝 shell 写文件"
         assert plan.gate("fs_write", {"path": "docs/plan.md"}) is None, "计划文档应放行"
 
         multi = V4State()
-        multi.observe("declare_intent", {"goal": "g", "phase": "build", "done_when": "d"},
-                      {"ok": True})
+        multi.note_text("[build] 重构三个模块 → 测试全绿")
         for name in ("a.py", "b.py"):
             multi.observe("fs_write", {"path": name}, {"ok": True})
         assert multi.gate("fs_write", {"path": "c.py"}) is not None, "多文件应先写计划"
         assert multi.gate("fs_write", {"path": "plan.md"}) is None, "计划文档应放行"
+        multi.observe("fs_write", {"path": "plan.md"}, {"ok": True})
+        assert multi.gate("fs_write", {"path": "c.py"}) is None, "写完计划后应放行"
 
         verify = V4State()
-        verify.observe("declare_intent", {"goal": "g", "phase": "build", "done_when": "d"},
-                       {"ok": True})
+        verify.note_text("[build] 修缺陷 → 用例全过")
         verify.observe("fs_write", {"path": "x.py"}, {"ok": True})
         assert verify.verification_required(), "改过文件应要求验证"
         verify.observe("shell_exec", {"command": "python3 -m pytest -q"}, {"ok": True})
         assert not verify.verification_required(), "验证后不应再要求"
+        verify.observe("fs_write", {"path": "x.py"}, {"ok": True})
+        assert verify.verification_required(), "再改文件应重新要求验证"
 
         renew = V4State()
-        renew.observe("declare_intent", {"goal": "g", "phase": "build", "done_when": "d"},
-                      {"ok": True})
+        renew.note_text("[build] 批量生成文件 → 逐个落盘")
         for i in range(8):
             renew.observe("shell_exec", {"command": f"echo {i} >> log.txt"}, {"ok": True})
         assert renew.gate("fs_write", {"path": "y.py"}) is not None, "应要求重新声明"
@@ -695,7 +704,7 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         assert zero.observations == 3 and zero.mutations_total == 0, \
             "只读调用应累加观测但不计写操作"
         assert not zero.verification_required(), "没写文件不应要求验证"
-        return "7 类门禁通过"
+        return "8 类门禁通过"
 
     def agent_control_mode():
         """电脑控制模式：桌面工具进入，期间只暴露控制工具，用户接管以系统工具结果送达。"""
@@ -2808,7 +2817,7 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
     check("确认弹窗拦截", confirm_guard)
     check("Agent 生成链路（桩模型）", agent_chain)
     check("Agent 循环守卫（桩模型）", agent_loop_stop)
-    check("V4 门禁（STEP/阶段/规划/验证/零改动交付）", loop_v4_gate)
+    check("V4 门禁（内联声明/分级拦截/阶段/规划/验证/零改动交付）", loop_v4_gate)
     check("电脑控制模式与用户接管（桩模型）", agent_control_mode)
     check("Agent 只读子代理（桩模型）", agent_explore)
     check("子代理步数上限配对", agent_explore_limit)

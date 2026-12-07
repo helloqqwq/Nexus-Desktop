@@ -1,18 +1,23 @@
-"""V4 状态机：阶段、STEP 声明、规划门禁与验证门禁（提示词 + 代码双层）。
+"""V4 状态机：五阶段 + 内联 STEP 声明 + 分级门禁（提示词 + 代码双层）。
+
+设计取舍
+--------
+声明不占用单独一轮工具调用：模型在回答文本里写一行 `[阶段] 目标 → 完成标准`，
+状态机从文本解析，零额外轮次。这符合"说一次话 + 执行一轮工具 = 一个 STEP"的定义。
 
 代码层规则（确定性，不依赖模型自觉）
 ------------------------------------
-1. 阶段：think / plan / build / review / deliver。非计划文档的写操作只允许在
-   build / deliver 阶段发生。
-2. STEP：任何写操作或命令执行前必须有 declare_intent；每累计 8 次写操作后
-   必须重新声明，避免一次声明覆盖整轮长任务。
-3. 规划：修改到第 2 个文件后，必须先写计划文档（.md/.txt），才能继续改新文件。
-4. plan 阶段禁止通过 shell 写文件（>、>>、sed -i、tee、cp、mv、rm 等）。
-5. 验证：只要发生过写操作，最终回答前必须至少有一次验证类命令
-   （pytest/unittest/npm test/cargo test/go test/python 脚本/diff 等）；
-   否则主循环会把回答打回，要求先验证。
+1. 阶段：think / plan / build / review / deliver，由文本声明驱动切换。
+2. 分级门禁（只在高风险点打断，低风险零开销）：
+   - 免声明：只读命令、计划文档、单文件普通写入；
+   - 必须声明：删除文件、git 写入/回滚、修改第 3 个及以上新文件；
+   - 必须计划文档：已修改 ≥2 个文件后继续改新文件。
+3. 验证：只要发生过写操作，最终回答前必须至少有一次验证类命令
+   （pytest/unittest/npm test/cargo test/go test/执行脚本/diff 等）；
+   否则主循环把回答打回一次，要求先验证。
+4. 零改动交付：有工具调用却没有任何写操作就交付时打回一次。
 
-提示词层由 prompt_suffix() 提供同一套规则的说明与拒绝条件。
+提示词层由 prompt_suffix() 提供同一套规则的精简说明。
 """
 from __future__ import annotations
 
@@ -28,15 +33,22 @@ MUTATING_TOOLS = frozenset({
     "shell_exec", "shell_run",
 })
 SHELL_TOOLS = frozenset({"shell_exec", "shell_run"})
+DELETE_TOOLS = frozenset({"fs_delete"})
 
 PLAN_AFTER_FILES = 2
 RENEW_AFTER_MUTATIONS = 8
 
 # plan 阶段通过 shell 改文件的特征
 _WRITE_CMD = re.compile(
-    r"(^|[;&|]\s*)(sed\s+-i|tee\b|cp\b|mv\b|rm\b|mkdir\b|touch\b|dd\b|"
-    r"patch\b|git\s+(apply|commit|checkout|reset)|truncate\b)|>>?\s*\S|"
+    r"(^|[;&|]\s*)(sed\s+-i|tee\b|cp\b|mv\b|rm\b|rmdir\b|mkdir\b|touch\b|dd\b|"
+    r"patch\b|git\s+(apply|commit|checkout|reset|clean)|truncate\b)|>>?\s*\S|"
     r"\bpython3?\s+-c\b.*open\(",
+    re.IGNORECASE,
+)
+
+# 高风险 shell 命令：删除、覆盖、版本库回滚
+_RISKY_CMD = re.compile(
+    r"(^|[;&|]\s*)(rm\b|rmdir\b|mv\b|git\s+(reset|clean|checkout)|truncate\b|dd\b)",
     re.IGNORECASE,
 )
 
@@ -44,9 +56,21 @@ _WRITE_CMD = re.compile(
 _VERIFY_CMD = re.compile(
     r"\b(pytest|unittest|tox|nox|npm\s+(test|run)|yarn\s+(test|run)|pnpm\s+test|"
     r"cargo\s+(test|run)|go\s+(test|run)|make\s+(test|check)|mvn\s+test|"
-    r"gradle\s+test|rspec|jest|vitest|ctest|diff\b|bats)\b",
+    r"gradle\s+test|rspec|jest|vitest|ctest|diff\b|bats)\b|"
+    r"\b(python3?|py)\s+(-m\s+)?[\w./\\-]+\.(py|sh)\b",
     re.IGNORECASE,
 )
+
+# 文本内联声明：`[build] 目标 → 完成标准` / `阶段：build`
+_DECL_RE = re.compile(
+    r"[\[【(]\s*(think|plan|build|review|deliver)\s*[\]】)]\s*([^\n]{0,400})",
+    re.IGNORECASE,
+)
+_DECL_ALT_RE = re.compile(
+    r"(?:阶段|phase)\s*[=:：]\s*(think|plan|build|review|deliver)\b",
+    re.IGNORECASE,
+)
+_ARROW_RE = re.compile(r"\s*(?:→|->|=>|—>|：|:)\s*")
 
 
 def enabled(config) -> bool:
@@ -90,15 +114,60 @@ class V4State:
         # 所有工具调用计数（含只读）：用来识别"读了一堆文件却一行没改就交付"。
         self.observations = 0
         self.zero_write_nudged = False
+        # 文本内联声明计数：用于确认模型确实在按 STEP 声明推进。
+        self.declared = 0
+
+    # ---------------- 文本内联声明 ----------------
+    def note_text(self, text: str) -> str | None:
+        """从模型本轮回答里解析 STEP 声明，返回解析到的阶段（无声明返回 None）。
+
+        声明写在回答文本里，不占用工具调用轮次。格式：
+            [build] 把 fetch 改成新签名 → 全部调用点显式传参
+        """
+        if not text:
+            return None
+        match = _DECL_RE.search(text)
+        body = ""
+        if match:
+            phase = match.group(1).lower()
+            body = (match.group(2) or "").strip()
+        else:
+            alt = _DECL_ALT_RE.search(text)
+            if not alt:
+                return None
+            phase = alt.group(1).lower()
+        parts = _ARROW_RE.split(body, maxsplit=1)
+        goal = parts[0].strip() if parts else ""
+        done_when = parts[1].strip() if len(parts) > 1 else ""
+        self.intent = {"goal": goal[:500], "phase": phase,
+                       "done_when": done_when[:500], "source": "text"}
+        self.phase = phase
+        self.mutations_since_intent = 0
+        self.declared += 1
+        self.steps += 1
+        self.phase_log.append({"phase": phase, "reason": "text_declaration",
+                               "goal": goal[:200], "done_when": done_when[:200]})
+        return phase
 
     # ---------------- 门禁 ----------------
+    def _is_high_risk(self, name: str, path: str, command: str) -> bool:
+        """高风险操作：删除、覆盖、版本库回滚、修改新文件。"""
+        if name in DELETE_TOOLS:
+            return True
+        if name in SHELL_TOOLS and _RISKY_CMD.search(command):
+            return True
+        if path and path not in self.mutated and len(self.mutated) >= 1:
+            # 已经在改文件了，又去动另一个新文件：属于扩面，需要声明。
+            return True
+        return False
+
     def gate(self, name: str, args: dict) -> dict | None:
         if name in ("declare_intent", "phase_advance") or name not in MUTATING_TOOLS:
             return None
         path = _path_of(args)
         command = str(args.get("command") or "")
 
-        # 只读命令（ls/cat/grep/find/python -c 读取）不受阶段门禁限制。
+        # 只读命令（ls/cat/grep/find/python -c 读取）不受任何门禁限制。
         if name in SHELL_TOOLS and not _WRITE_CMD.search(command):
             return None
 
@@ -106,38 +175,42 @@ class V4State:
         if _is_plan_path(path) and name not in SHELL_TOOLS:
             return None
 
-        if self.intent is None:
+        high_risk = self._is_high_risk(name, path, command)
+
+        # 分级门禁：只有高风险操作才强制先声明，低风险单文件写入零开销。
+        if high_risk and self.intent is None:
             self.blocked += 1
             return self._deny(
-                "V4 要求先声明 STEP：调用 write_file / run_command 之前，先调用 "
-                "declare_intent(goal, phase, done_when)。",
-                "先声明本轮目标、所处阶段与完成标准，再动手。")
+                "这是高风险操作（删除、覆盖、版本库回滚或改新文件），V4 要求先声明 STEP。",
+                "在回答里写一行声明再动手，例如：[build] 目标 → 完成标准。")
 
-        if self.phase not in MUTATION_PHASES:
+        # 阶段约束只对"声明过阶段"的模型生效：从不声明时不打断低风险写入，
+        # 避免把五步协议变成每个动作都要交税。
+        if self.intent is not None and self.phase not in MUTATION_PHASES:
             self.blocked += 1
             return self._deny(
                 f"当前处于 {self.phase} 阶段，只有 build / deliver 阶段可以修改产物。",
-                "读取与排查放在 think；计划写在 plan；改代码前调用 "
-                "phase_advance(phase='build', reason=..., evidence=...)。")
+                "在回答里把阶段改成 build 再写文件。")
 
         if name in SHELL_TOOLS and self.phase == "plan" and _WRITE_CMD.search(command):
             self.blocked += 1
             return self._deny(
                 "plan 阶段不允许通过命令改文件（重定向、sed -i、cp/mv/rm、git 写入等）。",
-                "计划阶段只写计划文档；要改产物请先 phase_advance 到 build。")
+                "计划阶段只写计划文档；要改产物请先把阶段声明成 build。")
 
-        if self.mutations_since_intent >= RENEW_AFTER_MUTATIONS:
+        if (self.intent is not None
+                and self.mutations_since_intent >= RENEW_AFTER_MUTATIONS):
             self.blocked += 1
             return self._deny(
                 f"已连续执行 {self.mutations_since_intent} 次写操作，V4 要求重新声明 STEP。",
-                "再次调用 declare_intent 说明接下来的目标与完成标准，再继续。")
+                "在回答里再写一行声明，说明接下来的目标与完成标准。")
 
         if (len(self.mutated) >= PLAN_AFTER_FILES and not self.plan_written
                 and path not in self.mutated and not _is_plan_path(path)):
             self.blocked += 1
             return self._deny(
                 f"已修改 {len(self.mutated)} 个文件，V4 要求多文件改动先有书面计划。",
-                "先写计划文档（说明改哪些文件、每步做什么、怎么验证），再继续修改其他文件。")
+                "先写计划文档（改哪些文件、每步做什么、怎么验证），再继续修改其他文件。")
 
         return None
 
@@ -291,29 +364,18 @@ def register_tools(registry, state: V4State, emit=None) -> None:
 
 def prompt_suffix() -> str:
     return (
-        "\n\n## V4 执行协议（提示词层，代码层会强制校验）\n"
-        "### 1. STEP 声明\n"
-        "每次开始一大轮工具操作前，必须先调用 declare_intent(goal, phase, done_when)：\n"
-        "- goal：这一轮要达成什么；done_when：用什么可验证的结果判断做完。\n"
-        "- 未声明就写文件或执行命令，会被代码层直接拒绝并返回下一步提示。\n"
-        "- 每累计 8 次写操作后需要重新声明，避免目标漂移。\n"
-        "### 2. 阶段\n"
-        "think（只读排查）→ plan（写计划文档）→ build（改产物）→ review（实际运行验证）"
-        "→ deliver（交付）。\n"
-        "- 只有 build / deliver 阶段可以修改产物；在 think 阶段写代码会被拒绝。\n"
-        "- 进入 review / deliver 必须通过 phase_advance 提供 evidence。\n"
-        "### 3. 规划\n"
-        f"- 修改到第 {PLAN_AFTER_FILES} 个文件后，必须先写计划文档（.md/.txt："
-        "要改哪些文件、每步做什么、怎么验证），否则无法继续改新文件。\n"
-        "- plan 阶段不允许用重定向、sed -i、cp/mv/rm、git 写入等方式改代码。\n"
-        "### 4. 验证\n"
-        "- 只要改过产物，最终回答前必须至少运行一次验证（pytest / unittest / "
-        "npm test / cargo test / go test / 实际执行脚本 / diff 等）；\n"
-        "  没有验证就给出最终答案时，代码层会把回答打回，要求先验证。\n"
-        "### 5. 拒绝条件速查\n"
-        "- 未声明 STEP 就写文件 → 拒绝。\n"
-        "- think/plan 阶段改产物 → 拒绝。\n"
-        "- 多文件改动却没有计划文档 → 拒绝。\n"
-        "- 改过产物却没验证就交付 → 打回一次，要求验证。\n"
-        "- 只读了一堆文件、一行没改就交付 → 打回一次，要求动手或说明依据。\n"
+        "\n\n## V4 执行协议（代码层会校验）\n"
+        "### 1. 每个 STEP 开头写一行声明（写在回答里，不要为此单独调工具）\n"
+        "格式：`[阶段] 目标 → 完成标准`\n"
+        "阶段顺序：think（只读排查）→ plan（写计划文档）→ build（改产物）"
+        "→ review（实际运行验证）→ deliver（交付）。\n"
+        "### 2. 会被直接拒绝的操作\n"
+        "- 删除文件、覆盖/回滚版本库、改第 2 个及以上新文件，却没有任何声明；\n"
+        f"- 已修改 {PLAN_AFTER_FILES} 个文件后继续改新文件，却没有先写计划文档"
+        "（.md/.txt：改哪些文件、每步做什么、怎么验证）；\n"
+        "- 声明了 think/plan 阶段却去改产物。\n"
+        "### 3. 交付前必须满足\n"
+        "- 改过产物就必须实际跑一次验证（pytest / unittest / 执行脚本 / diff 等），"
+        "把命令与结果写进回答；没验证就收尾会被打回。\n"
+        "- 只读了一堆文件却一行没改就收尾，也会被打回：要么动手，要么说明依据。\n"
     )

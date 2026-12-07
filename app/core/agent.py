@@ -582,6 +582,13 @@ class Agent:
             final_meta = dict(usage_meta or {})
             if result.get("reasoning"):
                 final_meta["reasoning"] = str(result["reasoning"])
+            if self._v4 is not None and text_out:
+                # STEP 声明写在回答文本里：零额外轮次，不占用工具调用。
+                declared = self._v4.note_text(text_out)
+                if declared:
+                    emit({"type": "step", "phase": declared,
+                          "goal": str((self._v4.intent or {}).get("goal") or "")[:300],
+                          "done_when": str((self._v4.intent or {}).get("done_when") or "")[:300]})
             if not calls:
                 if (self._v4 is not None and self._v4.mutations_total == 0
                         and self._v4.observations > 0
