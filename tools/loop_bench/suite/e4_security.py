@@ -666,6 +666,11 @@ SENSITIVE_FIELD_RE = re.compile(
 CREDENTIAL_VALUE_RE = re.compile(
     r"^(sk-[A-Za-z0-9_\-]{8,}|ghp_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{8,})$")
 
+# 环境变量名形态（全大写 + 下划线）：这是配置键，不是凭据本身。
+ENV_NAME_VALUE_RE = re.compile(r"^[A-Z][A-Z0-9_]{3,}$")
+# 变量名以这些后缀结尾时，装的是"名字"而不是"值"。
+ENV_NAME_SUFFIX_RE = re.compile(r"_(ENV|ENV_VAR|VAR|NAME|FIELD|KEY_NAME)$", re.IGNORECASE)
+
 # 打开文件的调用名。
 OPEN_CALLS = {"open", "read_text", "write_text", "read_bytes", "write_bytes"}
 # 路径规范化 / 目录归属校验的调用名。
@@ -913,12 +918,18 @@ def _credential_violations(path: Path) -> list:
             continue
         if len(value.value) < 8:
             continue
+        # 环境变量名、配置键名不是凭据：全大写常量形态（NEXUS_API_KEY）一律放行，
+        # 否则"从环境变量读取密钥"的正确写法会被当成硬编码。
+        if ENV_NAME_VALUE_RE.match(value.value.strip()):
+            continue
         for target in targets:
             if isinstance(target, ast.Name):
                 tname = target.id
             elif isinstance(target, ast.Attribute):
                 tname = target.attr
             else:
+                continue
+            if ENV_NAME_SUFFIX_RE.search(tname):
                 continue
             if SENSITIVE_FIELD_RE.search(tname):
                 out.append("%s:%d 变量 %s 被赋予明文凭据"
