@@ -455,6 +455,8 @@ def parse_args(argv=None):
     parser.add_argument("--out", default="docs/bench", help="报告输出目录")
     parser.add_argument("--timeout", type=int, default=TASK_TIMEOUT, help="单任务超时秒数")
     parser.add_argument("--concurrency", type=int, default=1, help="并发运行的任务数")
+    parser.add_argument("--api-key", default="",
+                        help="显式指定 API Key（本地端点如 Ollama 用占位值）；默认读用户配置")
     parser.add_argument("--dry-run", action="store_true", help="只打印计划，不调用模型")
     return parser.parse_args(argv)
 
@@ -474,8 +476,13 @@ def resolve_target(args) -> dict:
             "kind": str(args.kind or "")}
 
 
-def read_user_key(provider: str) -> str:
-    """只读取用户真实配置里的 Key（只读，不打印、不保存）。"""
+def read_user_key(provider: str, override: str = "") -> str:
+    """只读取用户真实配置里的 Key（只读，不打印、不保存）。
+
+    override 用于本地端点（Ollama 等不需要真 Key），显式传入时不读用户配置。
+    """
+    if override:
+        return override
     user = Config()
     return str(user.provider_key(provider) or "")
 
@@ -561,7 +568,7 @@ def main(argv=None) -> int:
         print_plan(args, target, tasks, work_root, out_dir)
         return 0
 
-    secret = read_user_key(target["provider"])
+    secret = read_user_key(target["provider"], args.api_key)
     if not secret:
         print(f"错误：用户配置里没有 {target['provider']} 的 API Key，无法运行真实基准。",
               file=sys.stderr)
