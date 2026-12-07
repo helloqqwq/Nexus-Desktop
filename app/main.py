@@ -687,7 +687,15 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         for i in range(8):
             renew.observe("shell_exec", {"command": f"echo {i} >> log.txt"}, {"ok": True})
         assert renew.gate("fs_write", {"path": "y.py"}) is not None, "应要求重新声明"
-        return "6 类门禁通过"
+
+        zero = V4State()
+        assert zero.observations == 0 and zero.mutations_total == 0, "初始应为零观测"
+        for _ in range(3):
+            zero.observe("fs_read", {"path": "a.py"}, {"ok": True})
+        assert zero.observations == 3 and zero.mutations_total == 0, \
+            "只读调用应累加观测但不计写操作"
+        assert not zero.verification_required(), "没写文件不应要求验证"
+        return "7 类门禁通过"
 
     def agent_control_mode():
         """电脑控制模式：桌面工具进入，期间只暴露控制工具，用户接管以系统工具结果送达。"""
@@ -2800,7 +2808,7 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
     check("确认弹窗拦截", confirm_guard)
     check("Agent 生成链路（桩模型）", agent_chain)
     check("Agent 循环守卫（桩模型）", agent_loop_stop)
-    check("V4 门禁（STEP/阶段/规划/验证）", loop_v4_gate)
+    check("V4 门禁（STEP/阶段/规划/验证/零改动交付）", loop_v4_gate)
     check("电脑控制模式与用户接管（桩模型）", agent_control_mode)
     check("Agent 只读子代理（桩模型）", agent_explore)
     check("子代理步数上限配对", agent_explore_limit)

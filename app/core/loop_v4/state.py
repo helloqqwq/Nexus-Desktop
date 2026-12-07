@@ -87,6 +87,9 @@ class V4State:
         self.mutations_total = 0
         self.verified = False
         self.verify_forced = False
+        # 所有工具调用计数（含只读）：用来识别"读了一堆文件却一行没改就交付"。
+        self.observations = 0
+        self.zero_write_nudged = False
 
     # ---------------- 门禁 ----------------
     def gate(self, name: str, args: dict) -> dict | None:
@@ -143,6 +146,7 @@ class V4State:
 
     # ---------------- 状态更新 ----------------
     def observe(self, name: str, args: dict, result: dict) -> None:
+        self.observations += 1
         if name == "declare_intent":
             self.steps += 1
             if result.get("ok"):
@@ -311,4 +315,5 @@ def prompt_suffix() -> str:
         "- think/plan 阶段改产物 → 拒绝。\n"
         "- 多文件改动却没有计划文档 → 拒绝。\n"
         "- 改过产物却没验证就交付 → 打回一次，要求验证。\n"
+        "- 只读了一堆文件、一行没改就交付 → 打回一次，要求动手或说明依据。\n"
     )

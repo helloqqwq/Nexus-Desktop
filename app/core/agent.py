@@ -139,6 +139,19 @@ def _v4_verify_notice(state) -> str:
     )
 
 
+def _v4_zero_write_notice(state) -> str:
+    """V4 零改动交付门禁：读了很多东西却一行没改就收尾，打回一次。"""
+    return t(
+        "（系统检查）你在本轮执行了 " + str(state.observations) + " 次工具调用，"
+        "但没有产生任何文件修改，就要直接给出最终回答。如果任务确实需要改动代码或产物，"
+        "请现在开始动手；如果确认不需要任何改动，请在回答里明确说明依据。",
+        "(System check.) You made " + str(state.observations) + " tool calls this turn "
+        "without modifying any file, yet you are about to deliver. If the task requires "
+        "changes, start making them now; if no change is truly needed, state the evidence "
+        "explicitly.",
+    )
+
+
 def _loop_stop(info: dict) -> str:
     reason = str(info.get("reason") or "")
     name = str(info.get("name") or "")
@@ -570,6 +583,18 @@ class Agent:
             if result.get("reasoning"):
                 final_meta["reasoning"] = str(result["reasoning"])
             if not calls:
+                if (self._v4 is not None and self._v4.mutations_total == 0
+                        and self._v4.observations > 0
+                        and not self._v4.zero_write_nudged):
+                    # 查了一堆文件却一行没改就交付：这是"没动手"最常见的形态，打回一次。
+                    self._v4.zero_write_nudged = True
+                    if text_out:
+                        messages.append({"role": "assistant", "content": text_out})
+                    messages.append({"role": "user", "content": _v4_zero_write_notice(self._v4)})
+                    emit({"type": "state", "status": "working"})
+                    emit({"type": "phase", "phase": self._v4.phase, "blocked": True,
+                          "reason": "zero_write"})
+                    continue
                 if (self._v4 is not None and self._v4.verification_required()
                         and not self._v4.verify_forced):
                     # 改过产物却没有验证：打回一次，要求先实际运行，再交付。
