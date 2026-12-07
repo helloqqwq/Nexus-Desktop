@@ -682,6 +682,53 @@ class Agent:
                     messages, "（较早的沙箱截图已省略，以最新画面为准。）")
                 messages.append(pending_image_observations[-1])
 
+    @staticmethod
+    def _digest(messages: list[dict], cap: int = 160, limit: int = 60) -> str:
+        """模型摘要不可用时的机械摘要：只保留角色、开头片段与工具名。"""
+        lines = ["（模型摘要失败，以下为机械兜底摘要；完整内容仍在数据库，"
+                 "需要原文时用 tool_output_read 回读。）"]
+        for item in messages[-limit:]:
+            role = str(item.get("role") or "?")
+            text = str(item.get("content") or "").replace("\n", " ")[:cap]
+            names = [str((call.get("function") or {}).get("name") or "")
+                     for call in (item.get("tool_calls") or [])]
+            suffix = f" | tools={','.join(names)}" if names else ""
+            lines.append(f"- {role}: {text}{suffix}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _tail_groups(messages: list[dict], groups: int = 2) -> list[dict]:
+        """取最近若干个完整工具回合的起点，保证 assistant(tool_calls)/tool 成对。"""
+        starts = [i for i, item in enumerate(messages)
+                  if item.get("role") == "assistant" and item.get("tool_calls")]
+        if not starts:
+            return messages[-4:] if groups else []
+        index = starts[-groups] if len(starts) >= groups else starts[0]
+        return messages[index:]
+
+    def _apply_mechanical_handoff(self, messages: list[dict], old: list[dict],
+                                 base_tokens: int, session_id: int, emit=None) -> None:
+        """把当前轮上下文换成机械摘要 + 最近完整工具回合，逐级收紧直到低于容量。"""
+        limit = self._context_limit()
+        handoff = self._digest(old)
+        for groups in (2, 1, 0):
+            tail = self._tail_groups(old, groups) if groups else []
+            candidate = [{"role": "system",
+                          "content": self._summary_header() + handoff}, *tail]
+            after = estimate_messages(candidate) + base_tokens
+            if after < limit or groups == 0:
+                messages[1:] = candidate
+                break
+        runtime_audit.event("context", "turn_fit_mechanical", old_messages=len(old),
+                            after=after, limit=limit, session_id=session_id)
+        if emit:
+            emit({"type": "context", "action": "compressed", "session_id": session_id,
+                  "before": estimate_messages(old) + base_tokens, "after": after,
+                  "used": after, "limit": limit,
+                  "percent": self._percent(after, limit),
+                  "preview": handoff[:240], "summarized": False,
+                  "fallback": "mechanical", "scope": "current_turn"})
+
     def _fit_messages(self, messages: list[dict], base_tokens: int = 0,
                       session_id: int = 0, emit=None) -> None:
         """把当前轮较早的完整工具工作段编译为交接提示词。
@@ -716,7 +763,9 @@ class Agent:
                 emit({"type": "context", "action": "compress_failed",
                       "session_id": session_id, "message": str(exc),
                       "scope": "all"})
-            raise
+            # V4：模型摘要失败不终止本轮，退回机械摘要 + 保留最近完整工具回合。
+            self._apply_mechanical_handoff(messages, old, base_tokens, session_id, emit)
+            return
         messages[1:] = [{
             "role": "system",
             "content": self._summary_header() + handoff,
@@ -849,10 +898,20 @@ class Agent:
                           "session_id": session_id,
                           "before": total, "limit": limit, "threshold": threshold,
                           "message": str(e), "manual": False})
-                raise LLMError(
-                    "上下文压缩失败，尚未发送本轮请求",
-                    "没有删除任何历史消息。请重试压缩，或新建会话后继续；完整原文仍在数据库。",
-                ) from e
+                # V4：模型摘要失败不终止本轮，退回机械摘要；不推进交接游标，
+                # 下一轮仍会重试模型摘要，完整原文保留在数据库。
+                if rows:
+                    digest = self._digest(rows)
+                    summary = (summary + "\n\n" + digest) if summary else digest
+                    rows = []
+                runtime_audit.event("context", "history_mechanical",
+                                    session_id=session_id, rows=len(all_rows))
+                if emit:
+                    emit({"type": "context", "action": "compressed",
+                          "session_id": session_id, "before": total,
+                          "after": estimate_tokens(summary) + base_tokens,
+                          "limit": limit, "summarized": False,
+                          "fallback": "mechanical", "scope": "all"})
 
         remaining = rows + ([current] if current is not None else [])
         after = estimate_rows(remaining) + estimate_tokens(summary) + base_tokens
@@ -1018,7 +1077,17 @@ class Agent:
                   "before": before, "limit": limit, "threshold": threshold,
                   "manual": True})
 
-        compressed = self._summarize(summary, rows, session_id)
+        try:
+            compressed = self._summarize(summary, rows, session_id)
+        except Exception as exc:
+            log.warning("手动压缩失败：%s", exc)
+            if emit:
+                emit({"type": "context", "action": "compress_failed",
+                      "session_id": session_id, "before": before, "limit": limit,
+                      "threshold": threshold, "message": str(exc), "manual": True})
+            return {"ok": False, "error": str(exc),
+                    "hint": "模型没有返回可用的交接文档；历史未做任何改动，可稍后重试。",
+                    "before": before, "limit": limit}
         upto_id = int(rows[-1].get("id") or 0)
         self.store.set_session_summary(session_id, compressed, upto_id)
         keep = []
