@@ -33,6 +33,8 @@ from .skills import Skills
 from .safety import Safety, reset_workspace, set_workspace
 from .store import Store
 from .tools import CONTROL_TOOLS, Registry, exclude_for
+from .loop_v4 import V4State, enabled as v4_enabled, prompt_suffix as v4_prompt_suffix
+from .loop_v4.state import register_tools as v4_register_tools
 
 TOOL_RESULT_CHARS = 12000 # 普通工具结果首页字符数；全文可按 result_ref 回读
 DOC_RESULT_CHARS = 20000  # 技能正文、插件 API 等文档类结果的首页字符数
@@ -204,6 +206,7 @@ class Agent:
         self._control_mode = False
         self._takeover = threading.Event()
         self._takeover_lock = False
+        self._v4: V4State | None = None
 
     # ---------------- 对外入口 ----------------
     def run(self, session_id: int, text: str, on_event=None, confirm=None,
@@ -214,6 +217,9 @@ class Agent:
         self._control_mode = False
         self._takeover.clear()
         self._takeover_lock = False
+        self._v4 = V4State(self.config) if v4_enabled(self.config) else None
+        if self._v4 is not None:
+            v4_register_tools(self.registry, self._v4)
         started = time.perf_counter()
         runtime_audit.event("agent", "turn_begin", attachment_count=len(attachments or []),
                              skill=bool(skill_id))
@@ -237,6 +243,7 @@ class Agent:
                     pass
             self.registry.cancel_event = None
             self._plugin_hook("turn_end", {"session_id": session_id})
+            self._v4 = None
 
     def user_takeover(self) -> None:
         """用户按 ESC 主动接管屏幕：退出电脑控制模式，并在下一轮告知模型。
@@ -399,6 +406,8 @@ class Agent:
             self.config, catalog, memories, active_skill, custom_prompts,
             plugin_prompts=plugin_prompts, workspace=workspace,
             allowed=self._allowed_paths(workspace))
+        if self._v4 is not None:
+            system_prompt += v4_prompt_suffix()
         messages = [{"role": "system", "content": system_prompt}]
         base_exclude = exclude_for(mode, self.registry)
         tools = self.registry.schemas(exclude=base_exclude)
@@ -1109,6 +1118,7 @@ class Agent:
         emit({"type": "tool_start", "id": call_id, "name": name, "args": args,
               "activity": tool.activity if tool is not None else "",
               "origin": tool.origin if tool is not None else ""})
+        v4_block = self._v4.gate(name, args) if self._v4 is not None else None
         runtime_audit.event("tool", "start", call_id=call_id, name=name,
                              arg_keys=sorted(args.keys()),
                              control=is_control, blocked=blocked is not None,
@@ -1140,6 +1150,8 @@ class Agent:
                           "error": str(verdict.get("reason") or "插件拒绝了这次调用")}
             elif blocked is not None:
                 result = blocked
+            elif v4_block is not None:
+                result = v4_block
             elif tool is None:
                 result = {"ok": False, "error": f"未知工具：{name}"}
             elif name == "ask_user":
@@ -1159,6 +1171,12 @@ class Agent:
             })
             if isinstance(post, dict) and isinstance(post.get("result"), dict):
                 result = post["result"]
+            if self._v4 is not None:
+                self._v4.observe(name, args, result)
+                if name in ("declare_intent", "phase_advance") and result.get("ok"):
+                    emit({"type": "step" if name == "declare_intent" else "phase",
+                          "phase": self._v4.phase,
+                          "goal": str((self._v4.intent or {}).get("goal") or "")[:300]})
         except Exception as exc:
             runtime_audit.event("tool", "exception", call_id=call_id, name=name,
                                  error_type=type(exc).__name__, error=str(exc),

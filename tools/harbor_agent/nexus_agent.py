@@ -399,6 +399,7 @@ class NexusAgent(BaseAgent):
         cfg.set(f"llm.providers.{provider}",
                 {"base_url": base_url, "kind": "openai", "models": [model]})
         cfg.set("mode", "full")
+        cfg.set("loop.version", os.environ.get("NEXUS_HARBOR_LOOP", "v4"))
         cfg.set("memory.enabled", False)
         cfg.set("paths.output_dir", str(work / "files"))
         cfg.set("paths.extra_dirs", [])
