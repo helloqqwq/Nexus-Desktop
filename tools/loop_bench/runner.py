@@ -420,9 +420,14 @@ def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
         run.checks = [item.to_dict() for item in result.checks]
         run.gate_failures = list(result.gate_failures)
         run.blocker_failures = list(result.blocker_failures)
-        failed = [f"{c.label}（{c.detail[:80]}）" for c in result.checks if not c.passed]
+        # 失败原因按"阻断 → 门禁 → 子检查"顺序给出：阻断与门禁才是压分主因。
+        failed = [f"阻断：{c.label}（{c.detail[:120]}）" for c in result.blockers if not c.passed]
+        failed += [f"门禁：{c.label}（{c.detail[:120]}）" for c in result.gates if not c.passed]
+        failed += [f"{c.label}（{c.detail[:80]}）" for c in result.checks if not c.passed]
         run.detail = bench_metrics.redact(
-            "；".join(failed[:6]) if failed else "全部子检查通过", secret)
+            "；".join(failed[:8]) if failed else "全部子检查通过", secret)
+        if result.error:
+            run.error = result.error
 
     run.kept = run.timed_out
     if not run.kept:

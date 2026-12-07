@@ -304,7 +304,8 @@ def render_markdown(meta: dict, runs: list[dict], aggregate: dict) -> str:
     lines.append("- cost = 按 app 内置官方价格表（core-usage 插件）计算，峰谷价按运行开始时刻判定、"
                  "阶梯价按本次上下文规模取档；价格表缺该模型时 cost_known=false，不计入成本指标。")
     lines.append("- 质量指数 = Σ(任务权重 × 该任务平均连续分) / Σ权重；"
-                 "95% CI 为任务内分层 bootstrap（2000 次，固定种子 20261207）。")
+                 "95% CI 为任务内分层 bootstrap（2000 次，固定种子 20261207）。"
+                 "repeat=1 时 bootstrap 无方差、CI 退化为点估计，评估稳定性需 repeat≥3。")
     lines.append("- 连续分 = 子检查加权通过率 × 100；阻断项失败记 0 分，硬门禁失败封顶 40 分。")
     lines.append("- 二值通过指数 = Σ(任务权重 × 该任务全通过率) / Σ权重 × 100，"
                  "「全通过」指所有子检查通过且无阻断、无门禁失败。")

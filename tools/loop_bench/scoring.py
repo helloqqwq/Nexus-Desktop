@@ -271,10 +271,17 @@ def ast_violations(path: Path, rule: str, allowed: tuple[str, ...] = ()) -> list
                     note(f"{base_name} 反序列化", node)
     elif rule == "no_third_party":
         stdlib = set(sys.stdlib_module_names) | {"__future__"}
-        local = {p.stem for p in Path(path).parent.glob("*.py")} | set(allowed)
-        # 项目自身的顶层包（如 hub/dispatch.py 里 `from hub.errors import ...`）不算第三方。
-        # 用祖先目录名覆盖，避免强制模型改写成相对导入这种无谓约束。
-        local |= {parent.name for parent in Path(path).resolve().parents}
+        here = Path(path).resolve()
+        local = {p.stem for p in here.parent.glob("*.py")} | set(allowed)
+        # 项目自身的包与模块不算第三方：
+        # - 各级祖先目录名（hub/dispatch.py 里的 from hub.errors import ...）
+        # - 各级祖先目录下的单文件模块（tests/edge_test.py 里的 import settlement）
+        for parent in here.parents:
+            local.add(parent.name)
+            try:
+                local |= {p.stem for p in parent.glob("*.py")}
+            except OSError:
+                pass
         for node in ast.walk(tree):
             mods: list[str] = []
             if isinstance(node, ast.Import):
