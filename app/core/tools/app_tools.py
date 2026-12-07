@@ -198,6 +198,9 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
         path = folder / f"shot_{time.strftime('%Y%m%d_%H%M%S')}.png"
         img.save(path, "PNG")
         safety.audit("screenshot", {"path": str(path), "size": img.size})
+        from .. import audit as runtime_audit
+        runtime_audit.event("screenshot", "capture", width=img.width, height=img.height,
+                             saved=True, inline=bool(args.get("inline")))
         result = {"ok": True, "path": str(path), "width": img.size[0], "height": img.size[1]}
         if args.get("inline"):
             buf = io.BytesIO()

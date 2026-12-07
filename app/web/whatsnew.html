@@ -6,7 +6,7 @@
   <title>Nexus · 新功能</title>
   <link rel="stylesheet" href="assets/setup.css">
 </head>
-<body>
+<body class="whatsnew">
   <div class="shell">
     <header class="titlebar">
       <div class="brand"><span class="brand-mark"></span>Nexus</div>
@@ -16,34 +16,44 @@
 
     <main class="content">
       <div class="kicker" data-i18n="本次更新">本次更新</div>
-      <h1 data-i18n="Nexus 0.2.0：技能、提示词与记忆">Nexus 0.2.0：技能、提示词与记忆</h1>
+      <h1 id="whatsnewTitle">Nexus：插件系统</h1>
       <div class="version-badge"><span data-i18n="版本">版本</span> <b id="versionText">-</b></div>
-      <p class="lead" data-i18n="这次更新带来技能、系统提示词和长期记忆，并让上下文计量更准确。">这次更新带来技能、系统提示词和长期记忆，并让上下文计量更准确。</p>
+      <p class="lead" data-i18n="这次更新让 Nexus 变成可以自己长能力的地方：插件放进去就能用，AI 接管电脑时也能把控制权还给你。">这次更新让 Nexus 变成可以自己长能力的地方：插件放进去就能用，AI 接管电脑时也能把控制权还给你。</p>
 
       <div class="feature-grid">
         <div class="feature">
-          <div class="feature-icon">✦</div>
-          <h3 data-i18n="技能（Skills）">技能（Skills）</h3>
-          <p data-i18n="内置会议纪要、电脑排查、单页网页与周报四个技能；用 / 或输入框的 + 调用，也可以把自己的 SKILL.md 放进技能目录。">内置会议纪要、电脑排查、单页网页与周报四个技能；用 / 或输入框的 + 调用，也可以把自己的 SKILL.md 放进技能目录。</p>
+          <div class="feature-icon">◈</div>
+          <h3 data-i18n="插件系统">插件系统</h3>
+          <p data-i18n="把插件文件夹或 ZIP 放进 Plugins 目录即可启用，约 4 秒热加载，无需重启；插件可以加工具、技能、命令、面板，也能修改主界面外观。">把插件文件夹或 ZIP 放进 Plugins 目录即可启用，约 4 秒热加载，无需重启；插件可以加工具、技能、命令、面板，也能修改主界面外观。</p>
         </div>
         <div class="feature">
-          <div class="feature-icon">≡</div>
-          <h3 data-i18n="系统提示词库">系统提示词库</h3>
-          <p data-i18n="多条 Markdown 规则可单独启停，左侧编辑、右侧实时预览；名称留空会按内容自动命名。">多条 Markdown 规则可单独启停，左侧编辑、右侧实时预览；名称留空会按内容自动命名。</p>
+          <div class="feature-icon">◆</div>
+          <h3 data-i18n="插件创作工作台">插件创作工作台</h3>
+          <p data-i18n="内置插件创作插件，按完整手册生成清单、工具与面板；写完立即出现在顶栏的 + 菜单里，可以边用边改。">内置插件创作插件，按完整手册生成清单、工具与面板；写完立即出现在顶栏的 + 菜单里，可以边用边改。</p>
         </div>
         <div class="feature">
-          <div class="feature-icon">◎</div>
-          <h3 data-i18n="长期记忆">长期记忆</h3>
-          <p data-i18n="你明确说过的偏好会自动记住，下次对话直接生效；设置里可以查看、编辑、删除，内容加密保存在本机。">你明确说过的偏好会自动记住，下次对话直接生效；设置里可以查看、编辑、删除，内容加密保存在本机。</p>
+          <div class="feature-icon">⌖</div>
+          <h3 data-i18n="电脑控制模式">电脑控制模式</h3>
+          <p data-i18n="AI 接管电脑时只能使用电脑控制工具，不会在占用键鼠时改文件；按 ESC 随时拿回控制权，对话不中断，模型会收到接管通知。">AI 接管电脑时只能使用电脑控制工具，不会在占用键鼠时改文件；按 ESC 随时拿回控制权，对话不中断，模型会收到接管通知。</p>
         </div>
         <div class="feature">
-          <div class="feature-icon">≋</div>
-          <h3 data-i18n="更准确的上下文计量">更准确的上下文计量</h3>
-          <p data-i18n="系统提示词、工具定义和真实 API 用量一起计入，环图百分比与实际请求一致，达到 50% 自动压缩。">系统提示词、工具定义和真实 API 用量一起计入，环图百分比与实际请求一致，达到 50% 自动压缩。</p>
+          <div class="feature-icon">☰</div>
+          <h3 data-i18n="完整对话历史">完整对话历史</h3>
+          <p data-i18n="长会话分段加载，工具调用参数、结果与模型思考全部加密保存；切换会话后可完整回放，不再丢消息。">长会话分段加载，工具调用参数、结果与模型思考全部加密保存；切换会话后可完整回放，不再丢消息。</p>
+        </div>
+        <div class="feature">
+          <div class="feature-icon">▤</div>
+          <h3 data-i18n="工作区文件面板">工作区文件面板</h3>
+          <p data-i18n="选定工作区后，右侧文件树跟随当前会话；预览、编辑和拖入文件都在主界面完成，不用再开资源管理器。">选定工作区后，右侧文件树跟随当前会话；预览、编辑和拖入文件都在主界面完成，不用再开资源管理器。</p>
+        </div>
+        <div class="feature">
+          <div class="feature-icon">↻</div>
+          <h3 data-i18n="Agent 循环 V3">Agent 循环 V3</h3>
+          <p data-i18n="重复调用、同一错误重试和长时间只读都会被识别并提醒，长任务收尾更果断，少走弯路、少烧 Token。">重复调用、同一错误重试和长时间只读都会被识别并提醒，长任务收尾更果断，少走弯路、少烧 Token。</p>
         </div>
       </div>
 
-      <p class="hint" style="margin-top:16px" data-i18n="所有偏好都可以在设置里随时修改。">所有偏好都可以在设置里随时修改。</p>
+      <p class="hint" style="margin-top:16px" data-i18n="插件目录：安装版在 %APPDATA%\Nexus\Plugins，绿色版在程序目录的 Plugins 文件夹；放入后自动启用。">插件目录：安装版在 %APPDATA%\Nexus\Plugins，绿色版在程序目录的 Plugins 文件夹；放入后自动启用。</p>
     </main>
 
     <footer class="footer">
@@ -59,7 +69,6 @@
     (function () {
       'use strict';
       var CHANGELOG_URL = 'https://github.com/helloqqwq/Nexus-Desktop/blob/main/CHANGELOG.md';
-      var T = function (s) { return window.NexusI18n ? window.NexusI18n.t(s) : s; };
       function api() { return window.pywebview && window.pywebview.api; }
       function call(name) {
         var a = api();
@@ -81,6 +90,10 @@
           document.documentElement.setAttribute('data-accent', st.accent || 'blue');
           document.getElementById('versionText').textContent = 'v' + (st.version || '');
         }
+        var en = !!(window.NexusI18n && window.NexusI18n.lang === 'en');
+        var ver = (st && st.version) ? ' ' + st.version : '';
+        document.getElementById('whatsnewTitle').textContent =
+          'Nexus' + ver + (en ? ': the plugin system' : '：插件系统');
         window.NexusI18n && window.NexusI18n.apply(document);
       }
       document.getElementById('doneBtn').addEventListener('click', function () { call('whatsnew_done'); });

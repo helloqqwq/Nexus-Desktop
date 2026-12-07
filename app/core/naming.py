@@ -30,7 +30,8 @@ def _local_name(body: str, kind: str) -> str:
     return t("未命名提示词", "Untitled prompt") if kind == "prompt" else t("未命名技能", "Untitled skill")
 
 
-def _model_name(config: Config, body: str, kind: str, limit: int) -> str:
+def _model_name(config: Config, body: str, kind: str, limit: int,
+                store=None) -> str:
     from .llm import LLMClient
 
     label = "系统提示词" if kind == "prompt" else "技能"
@@ -44,23 +45,31 @@ def _model_name(config: Config, body: str, kind: str, limit: int) -> str:
             f"下面是用户写的{label}正文，但他没有命名。请根据正文内容取一个简洁的名称"
             "（2-10 个字），只输出名称本身，不要引号，不要解释。\n\n"
         )
-    text = LLMClient(config).complete(
+    result = LLMClient(config).complete(
         [{"role": "user", "content": instruction + str(body)[:MAX_BODY]}],
         max_tokens=32,
         temperature=0.2,
+        with_usage=store is not None,
     )
+    text, usage = result if isinstance(result, tuple) else (result, None)
+    if store is not None:
+        store.add_usage_event(
+            usage, kind="naming", provider=str(config.active_provider()),
+            model=str(config.active_model()),
+        )
     first = str(text or "").splitlines()[0] if str(text or "").strip() else ""
     return _clean(first, limit)
 
 
-def suggest_name(config: Config, body: str, kind: str = "prompt", limit: int = 40) -> str:
+def suggest_name(config: Config, body: str, kind: str = "prompt", limit: int = 40,
+                 store=None) -> str:
     """给没有名称的提示词/技能生成名称；返回空字符串表示正文也为空。"""
     text = str(body or "").strip()
     if not text:
         return ""
     if config.api_key:
         try:
-            name = _model_name(config, text, kind, limit)
+            name = _model_name(config, text, kind, limit, store=store)
             if name:
                 return name
         except Exception:

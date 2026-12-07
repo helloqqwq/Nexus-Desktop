@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>NexusGamePrompt</title>
+<style>
+  :root {
+    --ink: #0f1115; --text: #1b1f27; --muted: #727c8c;
+    --line: #e5e8ef; --accent: #4176e6; --accent-soft: #edf2fe;
+    --bg: #ffffff; --warn: #b45309;
+    --ease: cubic-bezier(.2, 0, 0, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; background: var(--bg); overflow: hidden;
+    font: 13px/1.5 "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif; color: var(--text); }
+  body { border: 1px solid var(--line); border-radius: 14px; }
+  #card { min-height: 100%; display: flex; flex-direction: column; padding: 16px 18px 14px; }
+  .head { display: flex; align-items: center; gap: 9px; }
+  .mark { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+    background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 12px; }
+  .brand { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .2px; }
+  .close { margin-left: auto; width: 24px; height: 24px; border: none; border-radius: 7px;
+    background: transparent; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; }
+  .close:hover { background: #f2f4f8; color: var(--text); }
+  h1 { margin: 12px 0 4px; font-size: 16px; font-weight: 650; letter-spacing: -.2px; }
+  p { margin: 0; color: var(--muted); font-size: 12px; }
+  .note { margin-top: 7px; padding: 7px 9px; border-radius: 8px; background: #f6f8fc;
+    color: #5a6472; font-size: 11.5px; line-height: 1.55; }
+  .remember { display: flex; align-items: center; gap: 7px; margin-top: 11px;
+    color: var(--muted); font-size: 11.5px; cursor: pointer; user-select: none; }
+  .remember input { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; }
+  .boost { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .boost[hidden] { display: none; }
+  .boost-title { padding: 7px 10px; background: #f8fafd; border-bottom: 1px solid var(--line);
+    font-size: 11.5px; font-weight: 600; color: #4b5563; }
+  .boost-list { max-height: 150px; overflow-y: auto; padding: 4px; }
+  .boost-row { display: flex; align-items: center; gap: 8px; padding: 6px 7px; border-radius: 7px; cursor: pointer; }
+  .boost-row:hover { background: #f6f8fc; }
+  .boost-row input { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; flex: 0 0 14px; }
+  .boost-name { flex: 1; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .boost-meta { flex: 0 0 auto; font-size: 10.5px; color: var(--muted); }
+  .boost-tip { padding: 6px 10px 8px; font-size: 10.5px; color: var(--warn); }
+  .actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: auto; padding-top: 12px; }
+  button.act { height: 32px; padding: 0 14px; border-radius: 9px; font-size: 12.5px; cursor: pointer;
+    border: 1px solid var(--line); background: #fff; color: var(--text);
+    transition: background-color .14s var(--ease), transform .14s var(--ease); }
+  button.act:hover { background: #f5f7fb; }
+  button.act:active { transform: scale(.97); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: #3667d2; }
+  button.act:disabled { opacity: .6; cursor: default; }
+</style>
+</head>
+<body>
+  <div id="card">
+    <div class="head">
+      <div class="mark">N</div>
+      <div class="brand" id="brand">Nexus · 游戏优化</div>
+      <button class="close" id="closeBtn" aria-label="关闭">×</button>
+    </div>
+    <h1 id="title">检测到 Steam</h1>
+    <p id="subtitle">要用 Nexus 对系统做一次游戏优化吗？</p>
+    <div class="note" id="note">优化内容：高性能电源计划、降低 Nexus 自身优先级、释放自身内存；退出游戏后自动恢复。</div>
+    <div class="boost" id="boostBox" hidden>
+      <div class="boost-title" id="boostTitle">建议关闭以下高开销程序</div>
+      <div class="boost-list" id="boostList"></div>
+      <div class="boost-tip" id="boostTip">关闭会丢失这些程序里未保存的内容，请先确认。</div>
+    </div>
+    <label class="remember">
+      <input type="checkbox" id="remember">
+      <span id="rememberText">以后自动优化，不再询问</span>
+    </label>
+    <div class="actions">
+      <button class="act" id="declineBtn">暂不</button>
+      <button class="act primary" id="optimizeBtn">优化游戏性能</button>
+    </div>
+  </div>
+<script>
+(function () {
+  var COPY = {
+    zh: {
+      brand: 'Nexus · 游戏优化',
+      title: '检测到 {name}',
+      subtitle: '要用 Nexus 对系统做一次游戏优化吗？',
+      note: '优化内容：高性能电源计划、降低 Nexus 自身优先级、释放自身内存；退出游戏后自动恢复。',
+      boostTitle: '建议关闭以下高开销程序',
+      boostTip: '关闭会丢失这些程序里未保存的内容，请先确认。',
+      remember: '以后自动优化，不再询问',
+      decline: '暂不',
+      optimize: '优化游戏性能',
+      closeAndBoost: '关闭选中项并优化'
+    },
+    en: {
+      brand: 'Nexus · Game boost',
+      title: 'Detected {name}',
+      subtitle: 'Run a one-time system boost with Nexus?',
+      note: 'High-performance power plan, lower Nexus process priority, and freed memory; everything is restored when the game exits.',
+      boostTitle: 'High-overhead apps you can close',
+      boostTip: 'Closing them may discard unsaved work. Check before continuing.',
+      remember: 'Always optimize without asking',
+      decline: 'Not now',
+      optimize: 'Boost performance',
+      closeAndBoost: 'Close selected and boost'
+    }
+  };
+  var lang = 'zh';
+  var launcher = '';
+  var recs = [];
+  var busy = false;
+  function api() { return window.pywebview && window.pywebview.api; }
+  function call(name, arg) {
+    var a = api();
+    if (!a || !a[name]) return Promise.resolve(null);
+    try { return arg === undefined ? a[name]() : a[name](arg); }
+    catch (e) { return Promise.resolve(null); }
+  }
+  function text(key, vars) {
+    var s = (COPY[lang] || COPY.zh)[key] || '';
+    if (vars) Object.keys(vars).forEach(function (k) { s = s.replace('{' + k + '}', vars[k]); });
+    return s;
+  }
+  function fmtMem(mb) {
+    var n = Number(mb || 0);
+    return n >= 1024 ? (n / 1024).toFixed(1) + ' GB' : Math.round(n) + ' MB';
+  }
+  function render() {
+    document.getElementById('brand').textContent = text('brand');
+    document.getElementById('title').textContent = text('title', { name: launcher || 'Steam' });
+    document.getElementById('subtitle').textContent = text('subtitle');
+    document.getElementById('note').textContent = text('note');
+    document.getElementById('boostTitle').textContent = text('boostTitle');
+    document.getElementById('boostTip').textContent = text('boostTip');
+    document.getElementById('rememberText').textContent = text('remember');
+    document.getElementById('declineBtn').textContent = text('decline');
+    document.getElementById('optimizeBtn').textContent =
+      recs.length ? text('closeAndBoost') : text('optimize');
+    var box = document.getElementById('boostBox');
+    var list = document.getElementById('boostList');
+    if (!recs.length) {
+      box.hidden = true;
+      list.innerHTML = '';
+    } else {
+      box.hidden = false;
+      list.innerHTML = recs.map(function (item, i) {
+        return '<label class="boost-row" data-i="' + i + '">' +
+          '<input type="checkbox" checked>' +
+          '<span class="boost-name">' + escapeHtml(item.title || item.name || '') + '</span>' +
+          '<span class="boost-meta">' + Number(item.cpu || 0).toFixed(1) + '% · ' +
+            fmtMem(item.mem_mb) + '</span></label>';
+      }).join('');
+    }
+    document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+    scheduleLayout();
+  }
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+  var layoutTimer = 0;
+  function scheduleLayout() {
+    clearTimeout(layoutTimer);
+    layoutTimer = setTimeout(function () {
+      var card = document.getElementById('card');
+      var height = Math.ceil(card.getBoundingClientRect().height) + 2;
+      call('game_prompt_layout', { height: height });
+    }, 30);
+  }
+  function checkedPicks() {
+    var picks = [];
+    Array.prototype.slice.call(document.querySelectorAll('.boost-row')).forEach(function (row) {
+      var input = row.querySelector('input');
+      if (!input || !input.checked) return;
+      var item = recs[Number(row.dataset.i)];
+      if (item) picks.push({ pid: item.pid, name: item.name });
+    });
+    return picks;
+  }
+  function decide(optimize) {
+    if (busy) return;
+    busy = true;
+    document.getElementById('optimizeBtn').disabled = true;
+    document.getElementById('declineBtn').disabled = true;
+    call('game_mode_decide', {
+      optimize: !!optimize,
+      remember: !!document.getElementById('remember').checked,
+      pids: optimize ? checkedPicks() : [],
+      force: true
+    }).then(function () { busy = false; });
+  }
+  document.getElementById('optimizeBtn').addEventListener('click', function () { decide(true); });
+  document.getElementById('declineBtn').addEventListener('click', function () { decide(false); });
+  document.getElementById('closeBtn').addEventListener('click', function () { decide(false); });
+
+  var booted = false;
+  window.NexusGamePrompt = {
+    boot: function () {
+      if (booted) return;
+      booted = true;
+      call('game_prompt_info').then(function (info) {
+        if (info) {
+          launcher = info.launcher || '';
+          lang = info.language === 'en' ? 'en' : 'zh';
+          recs = Array.isArray(info.recommendations) ? info.recommendations : [];
+        }
+        render();
+      });
+    }
+  };
+  if (api()) window.NexusGamePrompt.boot();
+  else window.addEventListener('pywebviewready', function () { window.NexusGamePrompt.boot(); }, { once: true });
+})();
+</script>
+</body>
+</html>

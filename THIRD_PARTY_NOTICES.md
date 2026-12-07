@@ -12,6 +12,7 @@ Nexus 的源代码以 MIT 许可证发布（见 [LICENSE](LICENSE)）。官方�
 | [beautifulsoup4](https://www.crummy.com/software/BeautifulSoup/) | 4.14.3 | MIT |
 | [comtypes](https://github.com/enthought/comtypes) | 1.4.16 | MIT |
 | [cryptography](https://github.com/pyca/cryptography) | 43.0.3 | Apache-2.0 OR BSD-3-Clause |
+| [argon2-cffi](https://github.com/hynek/argon2-cffi) / argon2-cffi-bindings | 23.1.0 | MIT；Argon2 实现为 CC0 / Apache-2.0 |
 | [python-docx](https://github.com/python-openxml/python-docx) | 1.2.0 | MIT |
 | [numpy](https://numpy.org/) | 2.4.4 | BSD-3-Clause（含 0BSD / MIT / Zlib / CC0 片段） |
 | [openpyxl](https://openpyxl.readthedocs.io/) | 3.1.5 | MIT |
@@ -34,11 +35,16 @@ Nexus 的源代码以 MIT 许可证发布（见 [LICENSE](LICENSE)）。官方�
 | --- | --- | --- |
 | [xterm.js](https://github.com/xtermjs/xterm.js) | `app/web/assets/vendor/xterm.js`、`xterm.css` | MIT |
 | [@xterm/addon-fit](https://github.com/xtermjs/xterm.js) | `app/web/assets/vendor/addon-fit.js` | MIT |
+| [hls.js](https://github.com/video-dev/hls.js) 1.7.4 | `app/web/assets/vendor/hls.min.js` | Apache-2.0；许可证见 `HLS-LICENSE.txt` |
 | [JetBrains Mono](https://www.jetbrains.com/lp/mono/) | `app/web/assets/vendor/fonts/` | SIL Open Font License 1.1 |
 
 ## 商标与厂商图标
 
 `app/web/assets/providers/` 与 `site/assets/providers/` 中的各模型厂商图标，其版权与商标归对应公司所有。Nexus 仅在界面中用它标识用户所配置的模型服务，不表示任何隶属、合作或背书关系。这些图标不在 MIT 许可证覆盖范围内。
+
+## 按需下载的视频运行时
+
+模型电脑的连续画面使用 [PyAV](https://github.com/PyAV-Org/PyAV) 16.1.0（BSD-3-Clause）及其 wheel 内的 FFmpeg 共享库。该组件不进入 Nexus 安装包，官网页面也不提供独立下载按钮；用户安装并启动 Nexus、首次打开模型电脑实时画面后，客户端才从 Nexus 官网运行时通道下载，官方通道不可用时回退到固定 PyPI 文件地址。安装包经 SHA256 校验后直接解压到 `data/computer-tools/video-versions/16.1.0`，完成后写入就绪标记，并只读映射进沙箱。PyAV wheel 同时包含多种第三方编解码库；Nexus 的业务代码只调用 Media Foundation H.264 编码与 MPEG-TS/HLS 输出，不使用 x264/x265 接口。实际下载的 wheel 保留其完整许可证与版权文件，官网运行时目录同时提供该版本的许可说明。
 
 ## 系统组件
 

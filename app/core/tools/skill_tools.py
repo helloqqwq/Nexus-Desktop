@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from ..config import Config
+from ..memory import MemoryBook
 from ..safety import Safety
 from ..skills import Skills
 from ..store import Store
@@ -32,38 +33,40 @@ def register(reg: Registry, config: Config, safety: Safety, store: Store | None 
             "content": skills.render(skill["body"]),
         }
 
+    book = MemoryBook(config.dir, config.box)
+
+    def memory_read(args: dict) -> dict:
+        if not config.get("memory.enabled", True):
+            return {"ok": False, "error": "长期记忆已在设置中关闭"}
+        text = book.read()
+        return {"ok": True, "content": text, "output": text or "（长期记忆为空）"}
+
     def memory_save(args: dict) -> dict:
         if not config.get("memory.enabled", True):
             return {"ok": False, "error": "长期记忆已在设置中关闭"}
-        if store is None:
-            return {"ok": False, "error": "记忆存储不可用"}
-        text = str(args.get("text") or "").strip()
-        if not text:
-            return {"ok": False, "error": "缺少要记住的内容"}
-        category = str(args.get("category") or "preference").strip().lower()
-        if category not in ("preference", "habit", "fact"):
-            category = "preference"
-        memory_id = store.add_memory(text, category)
-        safety.audit("memory_save", {"id": memory_id, "chars": len(text)})
-        return {"ok": True, "id": memory_id, "output": "已记住"}
+        content = args.get("content")
+        if content is None:
+            # 兼容旧调用：text 表示追加一条，而不是覆盖整份文档。
+            text = str(args.get("text") or "").strip()
+            if not text:
+                return {"ok": False, "error": "缺少完整的 Markdown content"}
+            category = str(args.get("category") or "preference").strip().lower()
+            content = book.append(text, category)
+        else:
+            content = book.save(str(content))
+        safety.audit("memory_save", {"chars": len(content)})
+        return {"ok": True, "content": content, "output": "长期记忆文档已保存"}
 
     def memory_forget(args: dict) -> dict:
-        if store is None:
-            return {"ok": False, "error": "记忆存储不可用"}
-        raw = args.get("id")
-        if raw not in (None, ""):
-            try:
-                deleted = store.delete_memory(int(raw))
-            except (TypeError, ValueError):
-                return {"ok": False, "error": "记忆 id 无效"}
-            return {"ok": True, "deleted": deleted}
-        text = " ".join(str(args.get("text") or "").split())
+        text = str(args.get("text") or "").strip()
         if not text:
-            return {"ok": False, "error": "请提供记忆 id 或内容"}
-        for item in store.memories(limit=200):
-            if item["text"] == text:
-                return {"ok": True, "deleted": store.delete_memory(int(item["id"]))}
-        return {"ok": False, "error": "没有找到匹配的记忆"}
+            return {"ok": False, "error": "请提供要删除的记忆原文或关键词"}
+        content, removed = book.forget(text)
+        if not removed:
+            return {"ok": False, "error": "没有找到匹配的记忆"}
+        safety.audit("memory_forget", {"text": text, "removed": removed})
+        return {"ok": True, "removed": removed, "content": content,
+                "output": f"已删除 {removed} 条匹配内容"}
 
     reg.add(Tool(
         name="skill_use",
@@ -82,35 +85,44 @@ def register(reg: Registry, config: Config, safety: Safety, store: Store | None 
         tag="skill",
     ))
     reg.add(Tool(
+        name="memory_read",
+        description="读取完整的长期记忆 Markdown 文档。整理或修改记忆前先调用。",
+        parameters={"type": "object", "properties": {}},
+        handler=memory_read,
+        read_only=True,
+        tag="memory",
+    ))
+    reg.add(Tool(
         name="memory_save",
         description=(
-            "把用户稳定的偏好、习惯或长期有效的事实写入长期记忆。"
-            "不要保存密码、密钥、验证码或一次性信息；同一内容会自动去重。"
+            "保存完整的长期记忆 Markdown 文档。必须先 memory_read，提交保留所有仍有效"
+            "内容的完整修订版，而不是只提交新增行或差异。不要保存密码、密钥、验证码"
+            "或一次性信息。兼容旧参数 text+category：只追加一条。"
         ),
         parameters={
             "type": "object",
             "properties": {
-                "text": {"type": "string", "description": "要记住的一句话，尽量具体"},
+                "content": {"type": "string", "description": "完整 Markdown 文档"},
+                "text": {"type": "string", "description": "兼容旧调用：要追加的一条记忆"},
                 "category": {
                     "type": "string",
                     "enum": ["preference", "habit", "fact"],
-                    "description": "偏好 / 习惯 / 事实，默认 preference",
+                    "description": "旧参数 text 的分类，默认 preference",
                 },
             },
-            "required": ["text"],
         },
         handler=memory_save,
         tag="memory",
     ))
     reg.add(Tool(
         name="memory_forget",
-        description="删除一条长期记忆。用户要求忘记某事时使用。",
+        description="从长期记忆 Markdown 中删除包含指定原文或关键词的条目。用户明确要求忘记时使用。",
         parameters={
             "type": "object",
             "properties": {
-                "id": {"type": "integer", "description": "记忆 id"},
-                "text": {"type": "string", "description": "记忆内容（按原文精确匹配）"},
+                "text": {"type": "string", "description": "要删除条目的原文或关键词"},
             },
+            "required": ["text"],
         },
         handler=memory_forget,
         tag="memory",

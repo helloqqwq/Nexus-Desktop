@@ -34,6 +34,12 @@ def setup_app(ctx):
     app_tools.register(ctx.registry_adapter(), config, safety)
 
 
+def setup_sandbox(ctx):
+    from ..tools import sandbox_tools
+    config, safety, _ = _deps(ctx)
+    sandbox_tools.register(ctx.registry_adapter(), config, safety)
+
+
 def setup_desktop(ctx):
     from ..tools import desktop_tools
     config, safety, _ = _deps(ctx)
@@ -60,9 +66,12 @@ def setup_office(ctx):
 
 def setup_skills(ctx):
     from ..tools import skill_tools
+    from ..tool_results import register as register_result_reader
     config, safety, store = _deps(ctx)
     skill_tools.register(ctx.registry_adapter(), config, safety, store,
                          plugins=ctx.manager)
+    if store is not None:
+        register_result_reader(ctx.registry_adapter(), store)
 
 
 def setup_schedule(ctx):
@@ -82,8 +91,9 @@ def setup_plugin_creator(ctx):
 def setup_agent(ctx):
     """Agent 级工具：只读调研子代理。"""
     from ..tools import agent_tools
-    config, safety, _ = _deps(ctx)
-    agent_tools.register(ctx.registry_adapter(), config, safety, ctx.manager.registry)
+    config, safety, store = _deps(ctx)
+    agent_tools.register(ctx.registry_adapter(), config, safety,
+                         ctx.manager.registry, store=store)
 
 
 def setup_default(ctx):
@@ -92,6 +102,7 @@ def setup_default(ctx):
     setup_shell(ctx)
     setup_diag(ctx)
     setup_app(ctx)
+    setup_sandbox(ctx)
     setup_web(ctx)
     setup_interaction(ctx)
     setup_office(ctx)

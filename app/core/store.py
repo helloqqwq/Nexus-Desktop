@@ -84,15 +84,21 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT
 );
-CREATE TABLE IF NOT EXISTS memories (
+CREATE TABLE IF NOT EXISTS usage_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    text TEXT NOT NULL,
-    category TEXT NOT NULL DEFAULT 'preference',
-    source_session INTEGER,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    session_id INTEGER,
+    message_id INTEGER,
+    kind TEXT NOT NULL DEFAULT 'aux',
+    provider TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    input INTEGER NOT NULL DEFAULT 0,
+    output INTEGER NOT NULL DEFAULT 0,
+    cache_read INTEGER NOT NULL DEFAULT 0,
+    cache_write INTEGER NOT NULL DEFAULT 0,
+    total INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_memories_updated ON memories(updated_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_usage_events_ts ON usage_events(created_at);
 """
 
 # 需要加密的字段：表名 -> 列
@@ -103,7 +109,6 @@ _SENSITIVE_COLUMNS = {
     "files": ("path", "name"),
     "audit": ("detail",),
     "schedules": ("title", "prompt", "last_result"),
-    "memories": ("text",),
 }
 _CRYPTO_VERSION = "1"
 
@@ -111,6 +116,7 @@ _CRYPTO_VERSION = "1"
 class Store:
     def __init__(self, db_path: Path, box: SecretBox):
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        self.db_path = Path(db_path)
         self._box = box
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
@@ -125,6 +131,8 @@ class Store:
             self._conn.commit()
             self._ensure_columns()
             self._migrate_plaintext()
+            self._migrate_memories()
+            self._migrate_usage_ledger()
 
     def _ensure_columns(self) -> None:
         """为旧数据库补上后加的字段。"""
@@ -135,6 +143,9 @@ class Store:
             self._conn.execute("ALTER TABLE sessions ADD COLUMN summary_upto INTEGER DEFAULT 0")
         if "workspace" not in cols:
             self._conn.execute("ALTER TABLE sessions ADD COLUMN workspace TEXT NOT NULL DEFAULT ''")
+        usage_cols = {row[1] for row in self._conn.execute("PRAGMA table_info(usage_events)")}
+        if usage_cols and "message_id" not in usage_cols:
+            self._conn.execute("ALTER TABLE usage_events ADD COLUMN message_id INTEGER")
         schedule_cols = {row[1] for row in self._conn.execute("PRAGMA table_info(schedules)")}
         if "once" not in schedule_cols:
             self._conn.execute("ALTER TABLE schedules ADD COLUMN once INTEGER NOT NULL DEFAULT 0")
@@ -180,6 +191,82 @@ class Store:
                 self._conn.execute("VACUUM")
             except sqlite3.Error:
                 pass
+
+    def _migrate_memories(self) -> None:
+        """旧版逐条记忆先迁移到 MemoryBook，成功后才删除旧表。"""
+        row = self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='memories'"
+        ).fetchone()
+        if row is None:
+            return
+        # 新安装的 SCHEMA 已不再创建该表；只有旧库升级会走到这里。
+        from .memory import MemoryBook
+
+        rows = self._conn.execute(
+            "SELECT id, text, category FROM memories ORDER BY id ASC"
+        ).fetchall()
+        book = MemoryBook(Path(self._box.dir), self._box)
+        existing = book.read()
+        if not existing:
+            legacy = []
+            for item in rows:
+                value = dict(item)
+                value["text"] = self._box.decrypt_text(item["text"])
+                legacy.append(value)
+            book.migrate_legacy(legacy)
+        else:
+            for item in rows:
+                text = self._box.decrypt_text(item["text"]) or ""
+                if text and text not in existing:
+                    book.append(text, str(item["category"] or "preference"))
+                    existing = book.read()
+        self._conn.execute("DROP TABLE memories")
+        self._conn.commit()
+
+    def _migrate_usage_ledger(self) -> None:
+        """把旧版只存在助手消息 meta 中的真实用量复制到独立累计账本。
+
+        仅迁移一次；之后主请求在消息落库时同步写 usage_events。删除会话
+        不会删除这份账本，因此“工作以来的总量”不随历史清理而归零。
+        """
+        row = self._conn.execute(
+            "SELECT value FROM meta WHERE key='usage_ledger_version'").fetchone()
+        if row and str(row["value"]) == "1":
+            return
+        rows = self._conn.execute(
+            "SELECT id,session_id,meta,created_at FROM messages "
+            "WHERE role='assistant' AND meta IS NOT NULL ORDER BY id ASC").fetchall()
+        with self._conn:
+            for item in rows:
+                exists = self._conn.execute(
+                    "SELECT 1 FROM usage_events WHERE kind='chat' AND message_id=? LIMIT 1",
+                    (item["id"],)).fetchone()
+                if exists:
+                    continue
+                meta_text = self._box.decrypt_text(item["meta"])
+                try:
+                    meta = json.loads(meta_text) if meta_text else {}
+                except json.JSONDecodeError:
+                    continue
+                usage = meta.get("usage") if isinstance(meta, dict) else None
+                if not isinstance(usage, dict):
+                    continue
+                values = {key: max(0, int(usage.get(key) or 0))
+                           for key in ("input", "output", "cache_read", "cache_write")}
+                if sum(values.values()) <= 0:
+                    continue
+                self._conn.execute(
+                    "INSERT INTO usage_events(session_id,message_id,kind,provider,model,"
+                    "input,output,cache_read,cache_write,total,created_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    (item["session_id"], item["id"], "chat",
+                     str(meta.get("provider") or ""), str(meta.get("model") or ""),
+                     values["input"], values["output"], values["cache_read"],
+                     values["cache_write"], sum(values.values()), item["created_at"]),
+                )
+            self._conn.execute(
+                "INSERT OR REPLACE INTO meta(key,value) VALUES('usage_ledger_version','1')")
+        self._usage_cache_key = None
 
     def close(self) -> None:
         with self._lock:
@@ -255,21 +342,24 @@ class Store:
             self._conn.commit()
 
     def clear_all_sessions(self) -> int:
-        """清空全部对话、工具记录与文件记录，返回删除的会话数。"""
+        """清空对话、工具和文件记录；独立 Token 累计账本保留。"""
         with self._lock:
             count = int(self._conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0])
             with self._conn:
                 for table in ("messages", "tool_runs", "files", "sessions"):
                     self._conn.execute(f"DELETE FROM {table}")
+            self._usage_cache_key = None
             return count
 
-    def list_sessions(self, limit: int = 30) -> list[dict]:
+    def list_sessions(self, limit: int | None = None) -> list[dict]:
+        sql = ("SELECT s.*, (SELECT COUNT(*) FROM messages m WHERE m.session_id=s.id) AS msg_count "
+               "FROM sessions s ORDER BY s.updated_at DESC, s.id DESC")
+        params: tuple = ()
+        if limit is not None and int(limit) > 0:
+            sql += " LIMIT ?"
+            params = (int(limit),)
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT s.*, (SELECT COUNT(*) FROM messages m WHERE m.session_id=s.id) AS msg_count "
-                "FROM sessions s ORDER BY s.updated_at DESC, s.id DESC LIMIT ?",
-                (int(limit),),
-            ).fetchall()
+            rows = self._conn.execute(sql, params).fetchall()
         out = []
         for row in rows:
             item = dict(row)
@@ -280,14 +370,23 @@ class Store:
     # ---------- messages ----------
     def add_message(self, session_id: int, role: str, content: str, meta: dict | None = None) -> int:
         meta_text = json.dumps(meta, ensure_ascii=False) if meta else None
+        created = _now()
         with self._lock:
             cur = self._conn.execute(
                 "INSERT INTO messages(session_id, role, content, meta, created_at) VALUES(?,?,?,?,?)",
                 (session_id, role, self._box.encrypt_text(content or ""),
-                 self._box.encrypt_text(meta_text), _now()),
+                 self._box.encrypt_text(meta_text), created),
             )
-            self._conn.commit()
             msg_id = int(cur.lastrowid)
+            if role == "assistant" and isinstance(meta, dict):
+                usage = meta.get("usage")
+                if isinstance(usage, dict):
+                    self._insert_usage_event(session_id, usage, kind="chat",
+                                             provider=str(meta.get("provider") or ""),
+                                             model=str(meta.get("model") or ""),
+                                             message_id=msg_id, created=created)
+            self._conn.commit()
+            self._usage_cache_key = None
         log.info("消息落库：会话 %s，%s，id=%s", session_id, role, msg_id)
         return msg_id
 
@@ -319,6 +418,16 @@ class Store:
             ).fetchall()
         return self._decrypt_messages(reversed(rows))
 
+    def get_message(self, session_id: int, message_id: int) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM messages WHERE session_id=? AND id=?",
+                (int(session_id), int(message_id)),
+            ).fetchone()
+        if row is None:
+            return None
+        return self._decrypt_messages([row])[0]
+
     def has_messages_before(self, session_id: int, before_id: int) -> bool:
         with self._lock:
             row = self._conn.execute(
@@ -335,13 +444,15 @@ class Store:
         return int(row[0]) if row else 0
 
     def messages_after(self, session_id: int, after_id: int = 0,
-                       limit: int = 50000) -> list[dict]:
+                       limit: int | None = None) -> list[dict]:
         """返回指定 id 之后的全部消息，按时间正序；用于全量上下文压缩。"""
+        sql = "SELECT * FROM messages WHERE session_id=? AND id>? ORDER BY id ASC"
+        params: list = [session_id, int(after_id or 0)]
+        if limit is not None and int(limit) > 0:
+            sql += " LIMIT ?"
+            params.append(int(limit))
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM messages WHERE session_id=? AND id>? ORDER BY id ASC LIMIT ?",
-                (session_id, int(after_id or 0), int(limit)),
-            ).fetchall()
+            rows = self._conn.execute(sql, params).fetchall()
         return self._decrypt_messages(rows)
 
     def last_usage(self, session_id: int, scan: int = 30) -> dict | None:
@@ -364,51 +475,46 @@ class Store:
                 }
         return None
 
-    def usage_summary(self, limit: int = 8000) -> dict:
-        """汇总供应商回传的真实 usage，按会话、模型、日期与小时分桶。
+    def usage_summary(self, limit: int | None = None) -> dict:
+        """汇总独立用量账本中的全部真实 usage，按会话、模型、日期与小时分桶。
 
-        meta 是加密字段，无法直接用 SQL 聚合；这里只在助手消息的条数或最大 id
-        变化时重新扫描，面板高频刷新不会重复解密全部历史。
+        limit 仅保留给旧调用方的抽样兼容；数据页和用量插件默认传 None。
+        账本不随会话删除，保证“工作以来”的累计值不被历史清理归零。
         """
-        limit = max(1, min(50000, int(limit or 8000)))
+        if limit is not None:
+            limit = max(1, int(limit))
         with self._lock:
-            stat = self._conn.execute(
-                "SELECT COUNT(*) AS total, MAX(id) AS last_id FROM messages "
-                "WHERE role='assistant' AND meta IS NOT NULL"
+            if self._conn.execute(
+                    "SELECT 1 FROM meta WHERE key='usage_ledger_version' AND value='1'"
+            ).fetchone() is None:
+                self._migrate_usage_ledger()
+            event_stat = self._conn.execute(
+                "SELECT COUNT(*) AS total, MAX(id) AS last_id FROM usage_events"
             ).fetchone()
-            key = (int(stat["total"] or 0), int(stat["last_id"] or 0), limit)
+            key = (int(event_stat["total"] or 0), int(event_stat["last_id"] or 0), limit)
             if self._usage_cache_key == key and self._usage_cache is not None:
                 return copy.deepcopy(self._usage_cache)
-            rows = self._conn.execute(
-                "SELECT id, session_id, meta, created_at FROM messages "
-                "WHERE role='assistant' AND meta IS NOT NULL "
-                "ORDER BY id DESC LIMIT ?", (limit,)
-            ).fetchall()
+            sql = "SELECT * FROM usage_events ORDER BY id ASC"
+            params: tuple = ()
+            if limit is not None:
+                sql += " LIMIT ?"
+                params = (limit,)
+            events = self._conn.execute(sql, params).fetchall()
         buckets: dict[tuple, dict] = {}
         scanned = 0
         first_at = ""
         last_at = ""
-        for row in rows:
-            created = str(row["created_at"] or "")
+        for event in events:
+            created = str(event["created_at"] or "")
             if created:
                 if not last_at or created > last_at:
                     last_at = created
                 if not first_at or created < first_at:
                     first_at = created
-            meta_text = self._box.decrypt_text(row["meta"])
-            if not meta_text:
-                continue
-            try:
-                meta = json.loads(meta_text)
-            except json.JSONDecodeError:
-                continue
-            usage = meta.get("usage") if isinstance(meta, dict) else None
-            if not isinstance(usage, dict):
-                continue
-            input_tokens = max(0, int(usage.get("input") or 0))
-            output_tokens = max(0, int(usage.get("output") or 0))
-            cache_read = max(0, int(usage.get("cache_read") or 0))
-            cache_write = max(0, int(usage.get("cache_write") or 0))
+            input_tokens = max(0, int(event["input"] or 0))
+            output_tokens = max(0, int(event["output"] or 0))
+            cache_read = max(0, int(event["cache_read"] or 0))
+            cache_write = max(0, int(event["cache_write"] or 0))
             total = input_tokens + output_tokens + cache_read + cache_write
             if total <= 0:
                 continue
@@ -421,36 +527,23 @@ class Store:
                 weekday, hour = int(now.tm_wday), int(now.tm_hour)
             day = created[:10] if len(created) >= 10 else time.strftime("%Y-%m-%d")
             prompt = input_tokens + cache_read + cache_write
-            if prompt <= 32768:
-                bucket = 32768
-            elif prompt <= 131072:
-                bucket = 131072
-            elif prompt <= 262144:
-                bucket = 262144
-            elif prompt <= 524288:
-                bucket = 524288
-            elif prompt <= 1048576:
-                bucket = 1048576
-            else:
-                bucket = 0
-            provider = str(meta.get("provider") or "")
-            model = str(meta.get("model") or "")
-            group_key = (int(row["session_id"] or 0), provider, model, day,
+            bucket = (32768 if prompt <= 32768 else 131072 if prompt <= 131072 else
+                      262144 if prompt <= 262144 else 524288 if prompt <= 524288 else
+                      1048576 if prompt <= 1048576 else 0)
+            provider = str(event["provider"] or "")
+            model = str(event["model"] or "")
+            group_key = (int(event["session_id"] or 0), provider, model, day,
                          weekday, hour, bucket, output_tokens >= 200)
             item = buckets.get(group_key)
             if item is None:
                 item = {
-                    "session_id": int(row["session_id"] or 0),
-                    "provider": provider,
-                    "model": model,
-                    "day": day,
-                    "weekday": weekday,
-                    "hour": hour,
-                    "input_bucket": bucket,
+                    "session_id": int(event["session_id"] or 0),
+                    "provider": provider, "model": model, "day": day,
+                    "weekday": weekday, "hour": hour, "input_bucket": bucket,
                     "output_ge_200": output_tokens >= 200,
-                    "input": 0, "output": 0,
-                    "cache_read": 0, "cache_write": 0,
-                    "total": 0, "messages": 0,
+                    "input": 0, "output": 0, "cache_read": 0,
+                    "cache_write": 0, "total": 0, "messages": 0,
+                    "requests": 0,
                 }
                 buckets[group_key] = item
             item["input"] += input_tokens
@@ -458,11 +551,13 @@ class Store:
             item["cache_read"] += cache_read
             item["cache_write"] += cache_write
             item["total"] += total
-            item["messages"] += 1
+            item["requests"] = int(item.get("requests") or 0) + 1
+            if str(event["kind"] or "") == "chat":
+                item["messages"] += 1
         result = {
             "ok": True,
             "scanned": scanned,
-            "truncated": len(rows) >= limit,
+            "truncated": limit is not None and len(events) >= limit,
             "first_at": first_at,
             "last_at": last_at,
             "groups": sorted(buckets.values(), key=lambda x: (
@@ -472,6 +567,57 @@ class Store:
             self._usage_cache_key = key
             self._usage_cache = result
         return copy.deepcopy(result)
+
+    def _insert_usage_event(self, session_id: int | None, usage: dict, *,
+                            kind: str, provider: str, model: str,
+                            message_id: int | None = None,
+                            created: str | None = None) -> bool:
+        values = {key: max(0, int(usage.get(key) or 0))
+                  for key in ("input", "output", "cache_read", "cache_write")}
+        total = sum(values.values())
+        if total <= 0:
+            return False
+        self._conn.execute(
+            "INSERT INTO usage_events(session_id,message_id,kind,provider,model,input,output,"
+            "cache_read,cache_write,total,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (session_id, message_id, str(kind or "aux")[:40],
+             str(provider or "")[:120], str(model or "")[:160], values["input"],
+             values["output"], values["cache_read"], values["cache_write"], total,
+             created or _now()),
+        )
+        return True
+
+    def add_usage_event(self, usage: dict | None, *, session_id: int | None = None,
+                        kind: str = "aux", provider: str = "", model: str = "") -> None:
+        """记录不形成助手消息的模型请求，如上下文交接、子代理和自动命名。"""
+        if not isinstance(usage, dict):
+            return
+        with self._lock:
+            if self._insert_usage_event(session_id, usage, kind=kind,
+                                        provider=provider, model=model):
+                self._conn.commit()
+                self._usage_cache_key = None
+
+    def data_stats(self) -> dict:
+        """数据页的全量计数；不读取或解密正文。"""
+        with self._lock:
+            counts = {}
+            for table in ("sessions", "messages", "tool_runs", "files", "audit",
+                          "schedules", "usage_events"):
+                counts[table] = int(self._conn.execute(
+                    f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+            first = self._conn.execute(
+                "SELECT MIN(created_at) FROM messages").fetchone()[0]
+            last = self._conn.execute(
+                "SELECT MAX(created_at) FROM messages").fetchone()[0]
+            db_bytes = 0
+            for suffix in ("", "-wal", "-shm"):
+                try:
+                    db_bytes += Path(str(self.db_path) + suffix).stat().st_size
+                except OSError:
+                    pass
+        return {"ok": True, "counts": counts, "first_at": first or "",
+                "last_at": last or "", "database_bytes": db_bytes}
 
     def _decrypt_messages(self, rows) -> list[dict]:
         out = []
@@ -492,25 +638,30 @@ class Store:
                 self._conn.execute(f"DELETE FROM {table} WHERE {'id' if table == 'sessions' else 'session_id'}=?",
                                    (session_id,))
             self._conn.commit()
+            self._usage_cache_key = None
 
     # ---------- tool runs ----------
     def add_tool_run(self, session_id: int | None, tool: str, args: dict | None,
                      ok: bool, summary: str, ms: int) -> None:
+        args_text = json.dumps(args or {}, ensure_ascii=False)
         with self._lock:
             self._conn.execute(
                 "INSERT INTO tool_runs(session_id, tool, args, ok, summary, ms, created_at) VALUES(?,?,?,?,?,?,?)",
                 (session_id, tool,
-                 self._box.encrypt_text(json.dumps(args or {}, ensure_ascii=False)[:4000]),
-                 1 if ok else 0, self._box.encrypt_text((summary or "")[:2000]),
+                 self._box.encrypt_text(args_text),
+                 1 if ok else 0, self._box.encrypt_text(summary or ""),
                  int(ms), _now()),
             )
             self._conn.commit()
 
-    def list_tool_runs(self, limit: int = 50) -> list[dict]:
+    def list_tool_runs(self, limit: int | None = None) -> list[dict]:
+        sql = "SELECT * FROM tool_runs ORDER BY id DESC"
+        params: tuple = ()
+        if limit is not None and int(limit) > 0:
+            sql += " LIMIT ?"
+            params = (int(limit),)
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM tool_runs ORDER BY id DESC LIMIT ?", (int(limit),)
-            ).fetchall()
+            rows = self._conn.execute(sql, params).fetchall()
         return [self._decrypt_run(r) for r in rows]
 
     def _decrypt_run(self, row) -> dict:
@@ -535,27 +686,34 @@ class Store:
         item["name"] = self._box.decrypt_text(item.get("name"))
         return item
 
-    def list_files(self, limit: int = 50) -> list[dict]:
+    def list_files(self, limit: int | None = None) -> list[dict]:
+        sql = "SELECT * FROM files ORDER BY id DESC"
+        params: tuple = ()
+        if limit is not None and int(limit) > 0:
+            sql += " LIMIT ?"
+            params = (int(limit),)
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM files ORDER BY id DESC LIMIT ?", (int(limit),)
-            ).fetchall()
+            rows = self._conn.execute(sql, params).fetchall()
         return [self._decrypt_file(r) for r in rows]
 
-    def session_files(self, session_id: int, limit: int = 60) -> list[dict]:
+    def session_files(self, session_id: int, limit: int | None = None) -> list[dict]:
+        sql = "SELECT * FROM files WHERE session_id=? ORDER BY id ASC"
+        params: list = [int(session_id)]
+        if limit is not None and int(limit) > 0:
+            sql += " LIMIT ?"
+            params.append(int(limit))
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM files WHERE session_id=? ORDER BY id ASC LIMIT ?",
-                (int(session_id), int(limit)),
-            ).fetchall()
+            rows = self._conn.execute(sql, params).fetchall()
         return [self._decrypt_file(r) for r in rows]
 
-    def session_tool_runs(self, session_id: int, limit: int = 80) -> list[dict]:
+    def session_tool_runs(self, session_id: int, limit: int | None = None) -> list[dict]:
+        sql = "SELECT * FROM tool_runs WHERE session_id=? ORDER BY id ASC"
+        params: list = [int(session_id)]
+        if limit is not None and int(limit) > 0:
+            sql += " LIMIT ?"
+            params.append(int(limit))
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM tool_runs WHERE session_id=? ORDER BY id ASC LIMIT ?",
-                (int(session_id), int(limit)),
-            ).fetchall()
+            rows = self._conn.execute(sql, params).fetchall()
         return [self._decrypt_run(r) for r in rows]
 
     # ---------- audit ----------
@@ -565,7 +723,7 @@ class Store:
         with self._lock:
             self._conn.execute(
                 "INSERT INTO audit(ts, action, detail, ok) VALUES(?,?,?,?)",
-                (_now(), action, self._box.encrypt_text((detail or "")[:4000]),
+                (_now(), action, self._box.encrypt_text(detail or ""),
                  1 if ok else 0),
             )
             self._conn.commit()
@@ -643,75 +801,3 @@ class Store:
             cur = self._conn.execute("DELETE FROM schedules WHERE id=?", (int(schedule_id),))
             self._conn.commit()
             return cur.rowcount > 0
-
-    # ---------- memories ----------
-    def add_memory(self, text: str, category: str = "preference",
-                   session_id: int | None = None) -> int:
-        value = " ".join(str(text or "").split())[:500]
-        if not value:
-            raise ValueError("记忆内容为空")
-        category = str(category or "preference").strip().lower()[:20] or "preference"
-        now = _now()
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT id, text FROM memories ORDER BY updated_at DESC, id DESC LIMIT 200"
-            ).fetchall()
-            for row in rows:
-                if self._box.decrypt_text(row["text"]) == value:
-                    self._conn.execute(
-                        "UPDATE memories SET category=?, updated_at=? WHERE id=?",
-                        (category, now, int(row["id"])),
-                    )
-                    self._conn.commit()
-                    return int(row["id"])
-            cur = self._conn.execute(
-                "INSERT INTO memories(text, category, source_session, created_at, updated_at) "
-                "VALUES(?,?,?,?,?)",
-                (self._box.encrypt_text(value), category, session_id, now, now),
-            )
-            self._conn.commit()
-            return int(cur.lastrowid)
-
-    def memories(self, limit: int = 40) -> list[dict]:
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM memories ORDER BY updated_at DESC, id DESC LIMIT ?",
-                (int(limit),),
-            ).fetchall()
-        out = []
-        for row in rows:
-            item = dict(row)
-            item["text"] = self._box.decrypt_text(item.get("text"))
-            out.append(item)
-        return out
-
-    def update_memory(self, memory_id: int, text: str, category: str | None = None) -> bool:
-        value = " ".join(str(text or "").split())[:500]
-        if not value:
-            return False
-        with self._lock:
-            if category:
-                cur = self._conn.execute(
-                    "UPDATE memories SET text=?, category=?, updated_at=? WHERE id=?",
-                    (self._box.encrypt_text(value), str(category)[:20], _now(), int(memory_id)),
-                )
-            else:
-                cur = self._conn.execute(
-                    "UPDATE memories SET text=?, updated_at=? WHERE id=?",
-                    (self._box.encrypt_text(value), _now(), int(memory_id)),
-                )
-            self._conn.commit()
-            return cur.rowcount > 0
-
-    def delete_memory(self, memory_id: int) -> bool:
-        with self._lock:
-            cur = self._conn.execute("DELETE FROM memories WHERE id=?", (int(memory_id),))
-            self._conn.commit()
-            return cur.rowcount > 0
-
-    def clear_memories(self) -> int:
-        with self._lock:
-            count = int(self._conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
-            self._conn.execute("DELETE FROM memories")
-            self._conn.commit()
-            return count

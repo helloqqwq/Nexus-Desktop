@@ -87,12 +87,6 @@ def _place_window(root, x: int, y: int, width: int, height: int) -> int:
     return hwnd
 
 
-def _client_origin(hwnd: int) -> tuple[int, int]:
-    pt = wintypes.POINT(0, 0)
-    ctypes.windll.user32.ClientToScreen(hwnd, ctypes.byref(pt))
-    return int(pt.x), int(pt.y)
-
-
 def _client_size(hwnd: int) -> tuple[int, int]:
     rect = wintypes.RECT()
     ctypes.windll.user32.GetClientRect(hwnd, ctypes.byref(rect))

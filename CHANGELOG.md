@@ -6,6 +6,32 @@ Release notes for Nexus Desktop. This file lists new features and improvements o
 
 ---
 
+## 0.4.0（开发中，未发布）
+
+自动更新与升级体验修复，会话侧栏支持排序与分类。
+
+### 新增与改进
+
+- **自动更新**：点击更新后可完成下载、安装并自动重启。绿色版使用安装包原地升级，数据与插件保持；完成标记在所有文件落盘后才写入，避免启动读到旧字节码。
+- **升级引导页**：新版介绍页按运行版本生成标题；运行时窗口创建串行化并延后，避免升级后页面无响应。
+- **会话侧栏**：新增排序与分类，可按最近活跃、创建时间、名称 A→Z / Z→A 排序，也能按工作区分类，跨工作区用分隔线分开。
+- **顶栏收纳**：窄窗时按插件加号、工作区、活动状态、标签文字、会话标题的顺序自动收起，不再压到窗口按钮；单击插件标签可恢复最小化窗口，双击不再误切主窗口大小。
+- **设置搜索**：分类栏上方新增搜索框，可按名称检索全部设置项，点击直接跳转并高亮所在分组。
+- **游戏守护**：检测到游戏时自动隐藏悬浮球；打开 Steam 等平台时提醒是否优化，确认后切换高性能电源计划、降低 Nexus 自身优先级并释放内存，退出游戏后自动恢复。同时识别浏览器等可关闭的高开销程序，确认后一键关闭；不会关闭 Nexus、系统进程、游戏或 Steam 等平台。
+- **模型电脑**：右侧面板新增「模型电脑」标签，是模型专属的独立 Windows 工作区，可执行命令、管理文件、运行 Node.js/Python、安装软件并操作窗口和任意坐标界面，实时查看画面、指针和操作记录。文件与整个项目目录可按需复制到一次性工作区，Node/Python 运行时自动准备并复用。沙箱拥有独立、临时的文件系统与注册表，不接管宿主键鼠；关闭后安装、登录状态、截图、报告和临时文件全部清除，只有主动导出的产物会保留。启动前自动检查系统、架构、磁盘和所选文件；默认断网并关闭剪贴板、麦克风、摄像头与打印机。首次启用 Windows 沙盒需要管理员授权并手动重启。
+- 继承 0.3.0 的插件系统、插件创作工作台、电脑控制模式、完整历史与工作区文件面板。
+
+### English
+
+- **Auto-update**: updates download, install, and restart reliably. The portable build upgrades in place and keeps its data and plugins; the completion marker is written only after every file lands.
+- **Upgrade guide**: the what's-new page title follows the running version, and setup-window creation is serialized and deferred so it no longer hangs after an update.
+- **Session sidebar**: sort by recent activity, creation time, or name A→Z / Z→A, and group by workspace with dividers between workspaces.
+- **Top bar**: in narrow windows, items collapse right-to-left — plugin plus, workspace, activity, tab labels, then the conversation title — so nothing overlaps the window buttons. Clicking a plugin tab restores its minimized window, and double-clicking no longer toggles the main window size.
+- **Settings search**: a search box above the category list finds any setting by name and jumps to its group with a highlight.
+- **Game guard**: hides the floating orb while a game is running; when Steam or another launcher opens, it offers a boost that switches to the high-performance power plan, lowers Nexus process priority, and frees its memory, then restores everything when the game exits. It also lists high-overhead apps such as browsers and closes the ones you select; Nexus, system processes, games, and launchers such as Steam are never closed.
+- **Model computer**: a new Model computer tab in the right panel is the model's dedicated Windows workspace for commands, file management, Node.js/Python, software installation, UIA controls, and coordinate-based input. Files and whole project folders can be copied into a disposable workspace without modifying the host originals; Node/Python runtimes are prepared automatically and reused. The live view shows the screen, pointer, activity, and an estimated session disk delta. The guest does not capture the host mouse or keyboard. Closing it erases installations, registry changes, project copies, screenshots, and output; only explicitly exported files are kept. Networking, clipboard, microphone, camera, and printing are off by default. Enabling Windows Sandbox once requires administrator approval and a manual restart.
+- Includes the 0.3.0 plugin system, Plugin Creator workbench, computer control mode, full history, and workspace file panel.
+
 ## 0.3.0 — 2026-11-28
 
 插件系统：把能力做成可以安装、热加载、自己创作的插件。

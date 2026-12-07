@@ -23,11 +23,14 @@ from urllib.parse import quote
 import webview
 
 from .core.agent import Agent
+from .core import audit as runtime_audit
 from .core import avatar as avatar_store
 from .core.browser import BrowserHost
 from .core.compress import COMPRESS_RATIO
 from .core.config import Config
 from .core.asr import SpeechRecognizer
+from .core import game_boost
+from .core.game_guard import GameGuard
 from .core.glow import ScreenGlow
 from .core.i18n import get_language, set_language, t
 from .core.orb import OrbWindow
@@ -36,6 +39,9 @@ from .core.perf import ResourceMonitor
 from .core.llm import LLMClient, LLMError
 from .core import providers as provider_catalog
 from .core.safety import Safety
+from .core.sandbox import SandboxManager, set_default_manager as set_sandbox_manager
+from .core.sandbox_view import SandboxViewHost
+from .core.window_diagnostics import WindowDiagnostics
 from .core.scheduler import Scheduler, register_tools as register_schedule_tools
 from .core.store import Store
 from .core.term import TerminalHub
@@ -59,6 +65,47 @@ def _office(name: str):
     return getattr(office, name)
 
 
+def locate_webview2_runtime() -> str:
+    """定位已安装的 WebView2 运行时目录，找不到时返回空串。
+
+    部分环境（Windows 沙箱、Edge 自动更新后注册表滞后）中，系统默认发现会
+    报“找不到兼容的 WebView2 运行时”，但运行时目录实际存在。按版本目录选择
+    最高版本，可避免界面空白且没有任何提示。
+    """
+    bases = []
+    for env in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+        root = os.environ.get(env)
+        if root:
+            bases.append(Path(root) / "Microsoft" / "EdgeWebView" / "Application")
+    found = []
+    for base in bases:
+        try:
+            entries = list(base.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if not entry.is_dir():
+                continue
+            parts = entry.name.split(".")
+            if len(parts) < 2 or not all(part.isdigit() for part in parts):
+                continue
+            if (entry / "msedgewebview2.exe").is_file():
+                found.append((tuple(int(part) for part in parts), entry))
+    if not found:
+        return ""
+    return str(max(found, key=lambda item: item[0])[1])
+
+
+class _PywebviewLogHandler(logging.Handler):
+    """把 pywebview 内部日志转发到 Nexus 日志，避免 WebView2 失败时无从排查。"""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            log.log(record.levelno, "pywebview: %s", record.getMessage())
+        except Exception:
+            pass
+
+
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 WEB = ROOT / "app" / "web"
 MAIN_TITLE = "Nexus"
@@ -66,6 +113,7 @@ ORB_TITLE = "NexusOrb"
 QUICK_TITLE = "NexusQuick"
 ONBOARD_TITLE = "NexusOnboarding"
 WHATSNEW_TITLE = "NexusWhatsNew"
+GAMEPROMPT_TITLE = "NexusGamePrompt"
 ICON_PATH = WEB / "assets" / "nexus.ico"
 ORB_SIZE = 43  # 悬浮球逻辑直径（px，约为旧版 86 的一半）
 
@@ -124,11 +172,6 @@ def browser_exe() -> Path | None:
     return None
 
 
-class RECT(ctypes.Structure):
-    _fields_ = [("left", wintypes.LONG), ("top", wintypes.LONG),
-                ("right", wintypes.LONG), ("bottom", wintypes.LONG)]
-
-
 def _hwnd(title: str) -> int:
     try:
         user32 = ctypes.windll.user32
@@ -137,6 +180,23 @@ def _hwnd(title: str) -> int:
         return int(user32.FindWindowW(None, title) or 0)
     except OSError:
         return 0
+
+
+def _win_hwnd(win, title: str) -> int:
+    """优先用 pywebview 窗口自身的原生句柄。
+
+    运行时创建的窗口可能出现同名隐藏窗口（WinForms 内部窗口），
+    FindWindowW 可能先拿到那个隐藏句柄，导致误判“窗口不可见”并反复重试。
+    """
+    try:
+        handle = getattr(getattr(win, "native", None), "Handle", None)
+        if handle is not None:
+            value = int(handle.ToInt64()) if hasattr(handle, "ToInt64") else int(handle)
+            if value:
+                return value
+    except Exception:
+        pass
+    return _hwnd(title)
 
 
 def _window_visible(title: str) -> bool:
@@ -159,8 +219,15 @@ def _cursor() -> tuple[int, int]:
 
 
 def _window_rect(hwnd: int) -> tuple[int, int, int, int]:
-    rect = RECT()
-    ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    rect = wintypes.RECT()
+    user32 = ctypes.windll.user32
+    # 其他模块也会设置 GetWindowRect.argtypes；必须与 wintypes.RECT 一致，
+    # 不能使用本模块自定义的同布局 Structure，否则 ctypes 会拒绝指针类型。
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetWindowRect.restype = wintypes.BOOL
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        error = ctypes.get_last_error()
+        raise OSError(error, f"GetWindowRect 失败（HWND={hwnd}）")
     return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
 
 
@@ -207,7 +274,7 @@ def _raise_window(hwnd: int) -> None:
 
 
 def _work_area() -> tuple[int, int, int, int]:
-    rect = RECT()
+    rect = wintypes.RECT()
     ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0)
     return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
 
@@ -358,6 +425,7 @@ class NexusApp:
         self.speech = SpeechRecognizer(config.dir, self._voice_progress)
         self.terminals = TerminalHub(self.push)
         self.embedded = BrowserHost(lambda: _hwnd(MAIN_TITLE))
+        self.sandbox_view = SandboxViewHost(lambda: _hwnd(MAIN_TITLE))
         self._mic = None
         self._mic_chunks: list = []
         self._mic_lock = threading.Lock()
@@ -390,6 +458,20 @@ class NexusApp:
         self._run_session_id: int | None = None
         self._run_id = ""
         self.perf = ResourceMonitor()
+        self.sandbox = SandboxManager(config, emit=self.push)
+        set_sandbox_manager(self.sandbox)
+        self.window_diagnostics = WindowDiagnostics(
+            config.log_dir,
+            watched_pids_provider=lambda: list(self.sandbox._session_pids))
+        self.window_diagnostics.start()
+        self.game_guard = GameGuard(
+            config,
+            on_launcher=self._on_game_launcher,
+            on_game_start=self._on_game_start,
+            on_game_end=self._on_game_end,
+        )
+        self._game_hid_orb = False
+        self._gameprompt_launcher = ""
         # 空闲回收：悬浮球/托盘模式下长时间无操作时，把工作集交还给系统
         self._last_active = time.time()
         self._trimmed_at = 0.0
@@ -415,6 +497,15 @@ class NexusApp:
         self._voice_target = "main"
         self.onboarding: webview.Window | None = None
         self.whatsnew: webview.Window | None = None
+        self.gameprompt: webview.Window | None = None
+        self._loaded_gameprompt = False
+        self._gameprompt_shown = False
+        self._pending_gameprompt = ""
+        # 引导/新功能窗口是运行时创建的；WebView2 的 loaded 回调可能在
+        # create_window 返回前触发，重入会再建一个隐藏窗口并卡住 UI 线程。
+        self._setup_lock = threading.RLock()
+        self._whatsnew_shown = False
+        self._onboard_shown = False
         self._loaded_onboard = False
         self._loaded_whatsnew = False
         self._pending_onboard = False
@@ -444,6 +535,15 @@ class NexusApp:
                 ctypes.windll.shcore.SetProcessDpiAwareness(2)
             except (OSError, AttributeError):
                 pass
+
+        runtime = locate_webview2_runtime()
+        if runtime:
+            webview.settings["WEBVIEW2_RUNTIME_PATH"] = runtime
+            log.info("使用 WebView2 运行时：%s", runtime)
+        pv_log = logging.getLogger("pywebview")
+        if not any(isinstance(handler, _PywebviewLogHandler) for handler in pv_log.handlers):
+            pv_log.addHandler(_PywebviewLogHandler())
+            pv_log.setLevel(logging.INFO)
 
         self.main = webview.create_window(
             MAIN_TITLE,
@@ -494,10 +594,13 @@ class NexusApp:
         self._place_main()
         self.glow.start()
         self.orb_win.start()
+        threading.Thread(target=self._webview_watchdog, daemon=True,
+                         name="nexus-webview-watch").start()
         # 先让悬浮球/引导页出现；热键、托盘、定时任务放到后台稍后启动，
         # 避免 pystray 导入与注册表查询拖慢首屏。
         threading.Thread(target=self._start_late, daemon=True,
                          name="nexus-late-start").start()
+        self.game_guard.start()
         threading.Thread(target=self._idle_trim_loop, daemon=True,
                          name="nexus-idle-trim").start()
         threading.Thread(target=self._round_watch_loop, daemon=True,
@@ -510,7 +613,7 @@ class NexusApp:
         log.info("启动完成：onboarded=%s last_seen=%s", onboarded, last_seen)
         if not onboarded and not self.config.has_key():
             # 全新用户：先走独立引导，引导结束再打开主界面。
-            threading.Timer(0.35, self.show_onboarding).start()
+            threading.Timer(0.8, self.show_onboarding).start()
         else:
             show_notes = False
             if not onboarded:
@@ -528,7 +631,9 @@ class NexusApp:
                     self.config.set("ui.last_seen_version", version)
                     self.config.save()
             if show_notes:
-                threading.Timer(0.6, self.show_whatsnew).start()
+                # 等主窗口的 WebView2 初始化完再创建第二个渲染窗口，
+                # 避免启动阶段并发初始化导致偶发无响应。
+                threading.Timer(1.4, self.show_whatsnew).start()
             else:
                 self.show_orb()
         if self.config.get("update.auto_check", True) and self.updater.enabled():
@@ -548,6 +653,30 @@ class NexusApp:
             preconnect(self.config)
         except Exception:
             log.debug("模型连接预热失败", exc_info=True)
+
+    def _webview_watchdog(self) -> None:
+        """WebView2 初始化失败时给出可见提示，避免只剩托盘/悬浮球却无界面。"""
+        deadline = time.time() + 25
+        while time.time() < deadline and not self._quitting:
+            if self._loaded_main or self._loaded_quick or self._loaded_onboard:
+                return
+            time.sleep(0.5)
+        if self._quitting or self._loaded_main or self._loaded_quick or self._loaded_onboard:
+            return
+        log.error("界面组件 WebView2 在 25 秒内未完成初始化")
+        text = (
+            "Nexus 界面组件（WebView2）初始化失败，主界面无法显示。\n\n"
+            "通常是 Microsoft Edge WebView2 Runtime 未安装或已损坏。\n"
+            "点击“是”打开下载页面，安装后重新启动 Nexus。\n\n"
+            f"日志：{self.config.log_dir / 'nexus.log'}"
+        )
+        try:
+            answer = ctypes.windll.user32.MessageBoxW(
+                None, text, "Nexus 无法显示界面", 0x4 | 0x10 | 0x10000 | 0x40000)
+        except OSError:
+            answer = 0
+        if answer == 6:
+            webbrowser.open("https://developer.microsoft.com/microsoft-edge/webview2/")
 
     @staticmethod
     def _version() -> str:
@@ -782,13 +911,14 @@ class NexusApp:
         log.info("引导窗口已加载，pending=%s", self._pending_onboard)
         threading.Timer(0.3, self._apply_icon).start()
         if self._pending_onboard:
-            self.show_onboarding()
+            # 不能在这一回调里直接重入创建流程，交给独立线程。
+            threading.Timer(0.05, self.show_onboarding).start()
 
     def _on_whatsnew_loaded(self) -> None:
         self._loaded_whatsnew = True
         threading.Timer(0.3, self._apply_icon).start()
         if self._pending_whatsnew:
-            self.show_whatsnew()
+            threading.Timer(0.05, self.show_whatsnew).start()
 
     def _on_onboard_closing(self) -> bool:
         log.info("引导窗口 closing 事件，quitting=%s", self._quitting)
@@ -802,6 +932,7 @@ class NexusApp:
         self.onboarding = None
         self._loaded_onboard = False
         self._pending_onboard = False
+        self._onboard_shown = False
         # 直接关闭引导视为跳过，进入主界面。
         self.config.set("ui.onboarded", True)
         self.config.set("ui.last_seen_version", self._version())
@@ -819,6 +950,7 @@ class NexusApp:
         self.whatsnew = None
         self._loaded_whatsnew = False
         self._pending_whatsnew = False
+        self._whatsnew_shown = False
         self.config.set("ui.last_seen_version", self._version())
         self.config.save()
         self.show_main()
@@ -831,7 +963,7 @@ class NexusApp:
             win.show()
         except Exception:
             pass
-        hwnd = _hwnd(title)
+        hwnd = _win_hwnd(win, title)
         visible = bool(hwnd) and bool(ctypes.windll.user32.IsWindowVisible(hwnd))
         if not visible:
             log.info("设置窗口暂不可见：%s attempt=%s", title, attempt)
@@ -845,7 +977,7 @@ class NexusApp:
             return
 
         def place() -> None:
-            hwnd2 = _hwnd(title)
+            hwnd2 = _win_hwnd(win, title)
             if not hwnd2:
                 return
             _, _, w, h = _window_rect(hwnd2)
@@ -925,51 +1057,62 @@ class NexusApp:
 
     def _ensure_setup_window(self, kind: str):
         """按需创建设置类窗口：引导 / 新功能页平时不占 WebView2 渲染进程。"""
-        win = self.onboarding if kind == "onboarding" else self.whatsnew
-        if win is not None:
-            return win
-        if self.main is None or getattr(self.main, "gui", None) is None:
-            return None
-        onboarding = kind == "onboarding"
-        title = ONBOARD_TITLE if onboarding else WHATSNEW_TITLE
-        page = "onboarding.html" if onboarding else "whatsnew.html"
-        width, height = (760, 640) if onboarding else (680, 580)
-        win = webview.create_window(
-            title,
-            url=str(WEB / page),
-            js_api=self.api,
-            width=width,
-            height=height,
-            frameless=True,
-            easy_drag=False,
-            resizable=False,
-            on_top=False,
-            hidden=True,
-            background_color="#FFFFFF",
-            shadow=True,
-            text_select=True,
-        )
-        if onboarding:
-            win.events.loaded += self._on_onboard_loaded
-            win.events.closing += self._on_onboard_closing
-            self.onboarding = win
-        else:
-            win.events.loaded += self._on_whatsnew_loaded
-            win.events.closing += self._on_whatsnew_closing
-            self.whatsnew = win
-        try:
-            win._initialize(self.main.gui)
-            self.main.gui.create_window(win)
-        except Exception:
-            log.exception("创建设置窗口失败：%s", kind)
+        with self._setup_lock:
+            win = self.onboarding if kind == "onboarding" else self.whatsnew
+            if win is not None:
+                return win
+            if self.main is None or getattr(self.main, "gui", None) is None:
+                return None
+            onboarding = kind == "onboarding"
+            title = ONBOARD_TITLE if onboarding else WHATSNEW_TITLE
+            page = "onboarding.html" if onboarding else "whatsnew.html"
+            width, height = (760, 640) if onboarding else (720, 700)
+            log.info("创建设置窗口：%s", kind)
+            win = webview.create_window(
+                title,
+                url=str(WEB / page),
+                js_api=self.api,
+                width=width,
+                height=height,
+                frameless=True,
+                easy_drag=False,
+                resizable=False,
+                on_top=False,
+                hidden=True,
+                background_color="#FFFFFF",
+                shadow=True,
+                text_select=True,
+            )
             if onboarding:
-                self.onboarding = None
+                win.events.loaded += self._on_onboard_loaded
+                win.events.closing += self._on_onboard_closing
+                self.onboarding = win
+                self._loaded_onboard = False
+                self._onboard_shown = False
             else:
-                self.whatsnew = None
-            return None
-        return win
+                win.events.loaded += self._on_whatsnew_loaded
+                win.events.closing += self._on_whatsnew_closing
+                self.whatsnew = win
+                self._loaded_whatsnew = False
+                self._whatsnew_shown = False
+            try:
+                win._initialize(self.main.gui)
+                self.main.gui.create_window(win)
+            except Exception:
+                log.exception("创建设置窗口失败：%s", kind)
+                if onboarding:
+                    self.onboarding = None
+                else:
+                    self.whatsnew = None
+                return None
+            return win
 
     def show_onboarding(self) -> None:
+        # 主窗口与引导页同时调用 get_state 时，pywebview 可能把回调投递到
+        # 另一个窗口，导致引导页拿不到厂商目录。等主窗口完成加载后再创建。
+        if not self._loaded_main:
+            threading.Timer(0.4, self.show_onboarding).start()
+            return
         win = self._ensure_setup_window("onboarding")
         if win is None:
             return
@@ -977,23 +1120,212 @@ class NexusApp:
             self._pending_onboard = True
             log.info("引导窗口尚未加载，等待 loaded 事件")
             return
-        self._pending_onboard = False
+        with self._setup_lock:
+            # 多个入口（启动定时器、loaded 回调、设置按钮）可能同时触发，
+            # 重复 show/置顶会让 Win32 跨线程 SendMessage 互相等待而卡死。
+            if self._onboard_shown:
+                return
+            self._pending_onboard = False
+            self._onboard_shown = True
         log.info("显示引导窗口")
         self.hide_quick()
         self._center_and_show(win, ONBOARD_TITLE)
         threading.Timer(0.45, self._hide_setup_windows).start()
 
     def show_whatsnew(self) -> None:
+        if not self._loaded_main:
+            threading.Timer(0.4, self.show_whatsnew).start()
+            return
         win = self._ensure_setup_window("whatsnew")
         if win is None:
             return
         if not self._loaded_whatsnew:
             self._pending_whatsnew = True
             return
-        self._pending_whatsnew = False
+        with self._setup_lock:
+            if self._whatsnew_shown:
+                return
+            self._pending_whatsnew = False
+            self._whatsnew_shown = True
+        log.info("显示新功能页")
         self.hide_quick()
         self._center_and_show(win, WHATSNEW_TITLE)
         threading.Timer(0.45, self._hide_setup_windows).start()
+
+    # ---------------- 游戏守护 ----------------
+    def _on_game_launcher(self, name: str) -> None:
+        log.info("检测到游戏平台：%s", name)
+        self.push({"type": "game_state", "state": "launcher", "launcher": name})
+        self.show_game_prompt(name)
+
+    def _on_game_start(self, name: str) -> None:
+        log.info("检测到游戏运行：%s", name)
+        self._hide_orb_for_game()
+        self.push({
+            "type": "game_state", "state": "playing", "game": name,
+            "optimized": bool(self.game_guard.status().get("optimized")),
+        })
+
+    def _on_game_end(self, name: str) -> None:
+        log.info("游戏结束：%s", name)
+        self._restore_orb_after_game()
+        self.push({"type": "game_state", "state": "idle"})
+
+    def _hide_orb_for_game(self) -> None:
+        if not self._orb_visible:
+            return
+        self._game_hid_orb = True
+        try:
+            self.orb_win.hide()
+        except Exception:
+            log.debug("游戏时隐藏悬浮球失败", exc_info=True)
+        self._orb_visible = False
+
+    def _restore_orb_after_game(self) -> None:
+        if not self._game_hid_orb or self._quitting:
+            return
+        self._game_hid_orb = False
+        try:
+            if _window_visible(MAIN_TITLE) or _window_visible(QUICK_TITLE):
+                return
+            x, y = self._orb_pos()
+            self.orb_win.show_at(x, y)
+            self._orb_visible = True
+        except Exception:
+            log.debug("恢复悬浮球失败", exc_info=True)
+
+    def _ensure_game_prompt_window(self):
+        with self._setup_lock:
+            if self.gameprompt is not None:
+                return self.gameprompt
+            if self.main is None or getattr(self.main, "gui", None) is None:
+                return None
+            win = webview.create_window(
+                GAMEPROMPT_TITLE,
+                url=str(WEB / "gameprompt.html"),
+                js_api=self.api,
+                width=420,
+                height=260,
+                frameless=True,
+                easy_drag=False,
+                resizable=False,
+                on_top=True,
+                hidden=True,
+                background_color="#FFFFFF",
+                shadow=True,
+                text_select=True,
+            )
+            win.events.loaded += self._on_gameprompt_loaded
+            win.events.closing += self._on_gameprompt_closing
+            self.gameprompt = win
+            self._loaded_gameprompt = False
+            self._gameprompt_shown = False
+            try:
+                win._initialize(self.main.gui)
+                self.main.gui.create_window(win)
+            except Exception:
+                log.exception("创建游戏提醒窗口失败")
+                self.gameprompt = None
+                return None
+            return win
+
+    def _on_gameprompt_loaded(self) -> None:
+        self._loaded_gameprompt = True
+        threading.Timer(0.05, self._show_pending_gameprompt).start()
+
+    def _on_gameprompt_closing(self) -> bool:
+        if self._quitting:
+            return True
+        self._destroy_gameprompt()
+        return False
+
+    def _destroy_gameprompt(self) -> None:
+        win = self.gameprompt
+        self.gameprompt = None
+        self._loaded_gameprompt = False
+        self._gameprompt_shown = False
+        self._pending_gameprompt = ""
+        self._gameprompt_launcher = ""
+        try:
+            if win:
+                win.hide()
+                win.destroy()
+        except Exception:
+            log.debug("销毁游戏提醒窗口失败", exc_info=True)
+
+    def show_game_prompt(self, launcher: str) -> None:
+        if not self.config.get("game.prompt", True):
+            return
+        if self.game_guard.auto_optimize() or self.game_guard.status().get("optimized"):
+            return
+        with self._setup_lock:
+            if self._gameprompt_shown:
+                return
+            self._pending_gameprompt = launcher
+        if self._ensure_game_prompt_window() is None:
+            return
+        if self._loaded_gameprompt:
+            self._show_pending_gameprompt()
+
+    def _show_pending_gameprompt(self) -> None:
+        launcher = self._pending_gameprompt
+        if not launcher:
+            return
+        with self._setup_lock:
+            if self._gameprompt_shown or self.gameprompt is None:
+                return
+            self._gameprompt_shown = True
+            self._gameprompt_launcher = launcher
+        threading.Thread(target=self._place_game_prompt, daemon=True,
+                         name="nexus-game-prompt").start()
+
+    def _place_game_prompt(self) -> None:
+        win = self.gameprompt
+        if not win:
+            return
+        try:
+            win.show()
+        except Exception:
+            pass
+        hwnd = _win_hwnd(win, GAMEPROMPT_TITLE)
+        for _ in range(20):
+            if hwnd and ctypes.windll.user32.IsWindowVisible(hwnd):
+                break
+            time.sleep(0.1)
+            hwnd = _win_hwnd(win, GAMEPROMPT_TITLE)
+        if hwnd:
+            _, _, w, h = _window_rect(hwnd)
+            wx, wy, ww, wh = _work_area()
+            _move_window(hwnd, wx + ww - w - 24, wy + wh - h - 24)
+            _raise_window(hwnd)
+        try:
+            win.evaluate_js("window.NexusGamePrompt && window.NexusGamePrompt.boot()")
+        except Exception:
+            log.debug("游戏提醒页面初始化失败", exc_info=True)
+
+    def hide_game_prompt(self) -> None:
+        if self.gameprompt:
+            try:
+                self.gameprompt.hide()
+            except Exception:
+                pass
+        self._gameprompt_shown = False
+        self._pending_gameprompt = ""
+
+    def resize_game_prompt(self, height: int) -> None:
+        win = self.gameprompt
+        if not win:
+            return
+        h = max(240, min(560, int(height)))
+        try:
+            win.resize(420, h)
+        except Exception:
+            log.debug("调整游戏提醒窗口高度失败", exc_info=True)
+        hwnd = _win_hwnd(win, GAMEPROMPT_TITLE)
+        if hwnd:
+            _, _, w, hh = _window_rect(hwnd)
+            wx, wy, ww, wh = _work_area()
+            _move_window(hwnd, wx + ww - w - 24, wy + wh - hh - 24)
 
     def _orb_clicked(self) -> None:
         if self._quick_visible:
@@ -1126,22 +1458,6 @@ class NexusApp:
         elif cmd == 10:
             self.quit()
         return {"ok": True, "cmd": cmd}
-
-    def _capture_for_main(self, region: bool) -> None:
-        """从悬浮球截图，并把结果送到主界面附件栏。"""
-        try:
-            res = self.api.capture_screen({"mode": "region"} if region else None)
-        except Exception:
-            log.exception("悬浮球截图失败")
-            return
-        if not res or not res.get("ok"):
-            return
-        self.show_main()
-        self.push({
-            "type": "attach_image",
-            "base64": res.get("base64") or "",
-            "data_url": res.get("data_url") or "",
-        })
 
     def _capture_for_quick(self) -> None:
         """快捷浮窗截图：先隐藏浮窗避免拍到它，完成后把缩略图回填到浮窗。"""
@@ -1777,8 +2093,23 @@ class NexusApp:
         if self._quitting:
             return
         self._quitting = True
+        runtime_audit.event("lifecycle", "quit_begin", running=self._running,
+                            run_id=self._run_id, session_id=self._run_session_id,
+                            sandbox_state=getattr(self.sandbox, "_state", ""),
+                            pending_asks=len(self._pending_asks),
+                            pending_confirms=len(self._pending))
+        # 兜底：先挂上强制退出，避免某个关闭步骤抛异常导致进程残留。
+        # （更新流程依赖主进程彻底退出后才会替换文件并重启。）
+        threading.Timer(4.0, lambda: os._exit(0)).start()
         self.cancel_voice()
+        self.game_guard.stop()
+        runtime_audit.event("lifecycle", "sandbox_shutdown_begin")
+        self.sandbox.shutdown()
+        runtime_audit.event("lifecycle", "sandbox_shutdown_end")
+        set_sandbox_manager(None)
         self.terminals.close_all()
+        self.sandbox_view.close()
+        self.window_diagnostics.stop()
         self.embedded.close_all()
         self.scheduler.stop()
         if self.plugins is not None:
@@ -1791,14 +2122,12 @@ class NexusApp:
         self.glow.close()
         self.orb_win.close()
         # 快捷输入窗也必须销毁，否则 pywebview 主循环不会退出，任务管理器会残留进程。
-        for win in (self.quick, self.main, self.onboarding, self.whatsnew):
+        for win in (self.quick, self.main, self.onboarding, self.whatsnew, self.gameprompt):
             try:
                 if win:
                     win.destroy()
             except Exception:
                 pass
-        # 兜底：若 WebView2 或托盘线程未及时释放，2.5 秒后强制退出。
-        threading.Timer(2.5, lambda: os._exit(0)).start()
         if self._tray:
             threading.Thread(target=self._stop_tray, daemon=True,
                              name="nexus-tray-stop").start()
@@ -2016,8 +2345,14 @@ class NexusApp:
             self._run_id = run_id
             log.info("对话开始：会话 %s，run=%s，%s 字",
                      session_id, run_id, len(text))
+            with runtime_audit.bind(run_id=run_id, session_id=session_id):
+                runtime_audit.event("agent_ui", "start", text_chars=len(text),
+                                     attachments=len(attachments),
+                                     workspace=bool(payload.get("workspace")))
 
         def worker():
+          with runtime_audit.bind(run_id=run_id, session_id=session_id):
+            runtime_audit.event("agent_ui", "worker_start")
             try:
                 self.perf.begin_run()
             except Exception:
@@ -2029,6 +2364,8 @@ class NexusApp:
                                on_control=self.on_control_active, skill_id=skill_id)
             except Exception as e:
                 log.exception("对话执行失败")
+                runtime_audit.event("agent_ui", "worker_error", error=str(e),
+                                     error_type=type(e).__name__)
                 self.push({"type": "error",
                            "message": t(f"执行出错：{e}", f"Execution error: {e}"),
                            "hint": t("可查看日志或重试", "Check the logs or try again"),
@@ -2041,6 +2378,7 @@ class NexusApp:
                 with self._lock:
                     self._running = False
                 log.info("对话结束：会话 %s，run=%s", session_id, run_id)
+                runtime_audit.event("agent_ui", "worker_end")
                 self.push({"type": "run_end", "session_id": session_id,
                            "run_id": run_id})
                 self._notify_done(session_id)
@@ -2130,6 +2468,7 @@ class NexusApp:
         for slot in confirms:
             slot["allow"] = False
             slot["event"].set()
+        runtime_audit.event("control", "escape", running=self._running)
         if self._running:
             # 用系统工具调用的方式通知模型，而不是伪造一条用户消息。
             try:
@@ -2147,6 +2486,10 @@ class NexusApp:
 
     def stop_run(self) -> dict:
         self._set_control(False)
+        runtime_audit.event("agent_ui", "stop_requested", running=self._running,
+                             cancel_present=bool(self._cancel),
+                             pending_asks=len(self._pending_asks),
+                             pending_confirms=len(self._pending))
         if self._cancel and self._running:
             self._cancel.set()
             with self._lock:
@@ -2279,6 +2622,9 @@ class NexusApi:
                 "update_info": dict(self._app._update_info or {}),
                 "last_seen_version": cfg.get("ui.last_seen_version") or "",
                 "onboarded": bool(cfg.get("ui.onboarded")),
+                "game_guard": bool(cfg.get("game.guard", True)),
+                "game_prompt": bool(cfg.get("game.prompt", True)),
+                "game_auto_optimize": bool(cfg.get("game.auto_optimize", False)),
             },
         }
 
@@ -2324,14 +2670,58 @@ class NexusApi:
             raise
         return {"ok": True}
 
-    def log_js(self, text: str) -> dict:
-        """接收前端未捕获异常与诊断信息，写入日志便于定位。"""
-        text = str(text or "")[:600]
+    def log_js(self, text: str, payload: dict | None = None) -> dict:
+        """接收前端未捕获异常、堆栈与诊断上下文，写入独立 JSONL。"""
+        data = payload if isinstance(payload, dict) else {}
+        text = str(text or "")[:4000]
         if text.startswith("UI-DIAG:"):
             log.info("前端诊断：%s", text)
         else:
             log.warning("前端错误：%s", text)
+        try:
+            record = {
+                "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "message": text,
+                "kind": str(data.get("kind") or ("diagnostic" if text.startswith("UI-DIAG:") else "js_error"))[:60],
+                "stack": str(data.get("stack") or "")[:8000],
+                "source": str(data.get("source") or "")[:500],
+                "line": data.get("line") or 0,
+                "column": data.get("column") or 0,
+                "session_id": str(data.get("session_id") or "")[:100],
+                "run_id": str(data.get("run_id") or "")[:100],
+                "right_tab": str(data.get("right_tab") or "")[:100],
+                "viewport": data.get("viewport") if isinstance(data.get("viewport"), dict) else {},
+                "right_open": bool(data.get("right_open")),
+                "recent_events": (data.get("recent_events") or [])[-30:]
+                    if isinstance(data.get("recent_events"), list) else [],
+                "video": data.get("video") if isinstance(data.get("video"), dict) else {},
+                "user_agent": str(data.get("user_agent") or "")[:300],
+            }
+            path = self._app.config.log_dir / "frontend-errors.jsonl"
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+            self._rotate_jsonl(path)
+        except OSError:
+            log.debug("前端错误 JSONL 写入失败", exc_info=True)
         return {"ok": True}
+
+    @staticmethod
+    def _rotate_jsonl(path: Path, max_bytes: int = 2_000_000) -> None:
+        try:
+            if path.stat().st_size <= max_bytes:
+                return
+            backup = path.with_suffix(path.suffix + ".old")
+            os.replace(str(path), str(backup))
+        except OSError:
+            pass
+
+    def diagnostics_recent(self, payload: dict | None = None) -> dict:
+        data = payload or {}
+        limit = max(1, min(200, int(data.get("limit") or 50)))
+        result = self._app.window_diagnostics.recent(limit)
+        result["frontend_log"] = str(self._app.config.log_dir / "frontend-errors.jsonl")
+        result["nexus_log"] = str(self._app.config.log_dir / "nexus.log")
+        return result
 
     def quick(self, action: str, payload: dict | None = None) -> dict:
         """悬浮球快捷输入浮窗。"""
@@ -2626,6 +3016,15 @@ class NexusApi:
             cfg.set("update.repo", repo)
         if "update_auto_check" in patch:
             cfg.set("update.auto_check", bool(patch.get("update_auto_check")))
+        if "game_guard" in patch:
+            enabled = bool(patch.get("game_guard"))
+            cfg.set("game.guard", enabled)
+            if not enabled:
+                self._app.game_guard.restore(force=True)
+        if "game_prompt" in patch:
+            cfg.set("game.prompt", bool(patch.get("game_prompt")))
+        if "game_auto_optimize" in patch:
+            cfg.set("game.auto_optimize", bool(patch.get("game_auto_optimize")))
         if "hotkey" in patch and patch["hotkey"]:
             cfg.set("ui.hotkey", str(patch["hotkey"]).strip())
             app._start_hotkey()
@@ -2894,6 +3293,174 @@ class NexusApi:
             log.warning("读取资源占用失败：%s", e)
             return {"ok": False, "error": str(e)}
 
+    # ---------- 一次性沙箱 / 虚拟桌面 ----------
+    def sandbox_status(self, payload: dict | None = None) -> dict:
+        data = payload or {}
+        return self._app.sandbox.status(lightweight=bool(data.get("lightweight")))
+
+    def sandbox_preflight(self, payload: dict | None = None) -> dict:
+        data = payload or {}
+        files = data.get("files") or ([] if not data.get("path") else [data["path"]])
+        return self._app.sandbox.preflight(files, data.get("directories") or [])
+
+    def computer_prepare_runtime(self, payload: dict | None = None) -> dict:
+        data = payload or {}
+        return self._app.sandbox.runtime.prepare(data.get("tools") or ["node", "python"])
+
+    def pick_directories(self, payload: dict | None = None) -> dict:
+        """选择一个或多个项目文件夹，复制到模型电脑的一次性工作区。"""
+        try:
+            result = self._app.main.create_file_dialog(
+                webview.FOLDER_DIALOG, allow_multiple=True
+            )
+            if result:
+                return {"ok": True, "paths": [str(p) for p in result]}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": False, "cancelled": True}
+
+    def sandbox_enable(self, payload: dict | None = None) -> dict:
+        return self._app.sandbox.enable()
+
+    def sandbox_recover(self, payload: dict | None = None) -> dict:
+        return self._app.sandbox.recover_running() or {
+            "ok": False, "code": "no_recoverable_run",
+            "error": "没有找到心跳仍正常的旧沙箱；请手动关闭残留窗口后重新启动。",
+        }
+
+    def sandbox_cleanup_untracked(self, payload: dict | None = None) -> dict:
+        return self._app.sandbox.cleanup_untracked()
+
+    def sandbox_start(self, payload: dict | None = None) -> dict:
+        data = payload or {}
+        return self._app.sandbox.start(
+            files=data.get("files") or [],
+            directories=data.get("directories") or [],
+            task=str(data.get("task") or ""),
+            network=bool(data.get("network")),
+            explicit=True,
+        )
+
+    def sandbox_stop(self, payload: dict | None = None) -> dict:
+        return self._app.sandbox.stop()
+
+    def sandbox_screenshot(self, payload: dict | None = None) -> dict:
+        # 仅供模型主动分析界面；右侧实时显示使用原生连续视频画面，不再轮询截图。
+        data = dict(payload or {})
+        data["inline"] = True
+        return self._app.sandbox.screenshot(data)
+
+    def sandbox_view_attach(self, payload: dict | None = None) -> dict:
+        status = self._app.sandbox.status(lightweight=True)
+        if not status.get("active"):
+            return {"ok": False, "code": "not_running", "error": "模型电脑尚未运行。"}
+        hidden = self._app.sandbox_view.hide(
+            status.get("session_pids") or [], discover=True)
+        stream = self._app.sandbox.video_info()
+        return {**hidden, **stream}
+
+    def sandbox_view_rect(self, payload: dict | None = None) -> dict:
+        # 兼容旧前端；外部窗口不再需要定位。
+        return {"ok": True}
+
+    def sandbox_view_detach(self, payload: dict | None = None) -> dict:
+        self._app.sandbox_view.hide()
+        return {"ok": True}
+
+    def sandbox_video_start(self, payload: dict | None = None) -> dict:
+        data = payload or {}
+        return self._app.sandbox.start_video({
+            "fps": data.get("fps") or 20,
+            "bit_rate": data.get("bit_rate") or 8_000_000,
+        })
+
+    def sandbox_video_stop(self, payload: dict | None = None) -> dict:
+        return self._app.sandbox.stop_video()
+
+    def sandbox_video_status(self, payload: dict | None = None) -> dict:
+        return self._app.sandbox.video_info()
+
+    def sandbox_export(self) -> dict:
+        picked = self.pick_folder()
+        if not picked.get("ok") or not picked.get("path"):
+            return {"ok": False, "cancelled": True}
+        return self._app.sandbox.export_all(picked["path"])
+
+    def sandbox_open_temp(self) -> dict:
+        status = self._app.sandbox.status()
+        path = str(status.get("out_dir") or "")
+        if not path:
+            return {"ok": False, "error": "当前没有运行中的测试目录"}
+        try:
+            Path(path).mkdir(parents=True, exist_ok=True)
+            os.startfile(path)  # noqa: S606 - 用户明确点击打开临时目录
+            return {"ok": True, "path": path}
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    # ---------- 游戏守护 ----------
+    def game_mode_status(self) -> dict:
+        return self._app.game_guard.status()
+
+    def game_mode_optimize(self, payload: dict | None = None) -> dict:
+        return self._app.game_guard.optimize()
+
+    def game_mode_restore(self, payload: dict | None = None) -> dict:
+        return self._app.game_guard.restore()
+
+    def game_prompt_info(self) -> dict:
+        return {
+            "ok": True,
+            "launcher": getattr(self._app, "_gameprompt_launcher", ""),
+            "language": get_language(),
+            "recommendations": game_boost.scan(4),
+        }
+
+    def game_prompt_layout(self, payload: dict | None = None) -> dict:
+        try:
+            height = int((payload or {}).get("height") or 0)
+        except (TypeError, ValueError):
+            height = 0
+        if height:
+            self._app.resize_game_prompt(height)
+        return {"ok": True}
+
+    def game_boost_scan(self, payload: dict | None = None) -> dict:
+        try:
+            limit = int((payload or {}).get("limit") or 6)
+        except (TypeError, ValueError):
+            limit = 6
+        return {"ok": True, "items": game_boost.scan(max(1, min(10, limit)))}
+
+    def game_boost_close(self, payload: dict | None = None) -> dict:
+        data = payload or {}
+        items = [item for item in (data.get("items") or []) if isinstance(item, dict)]
+        return game_boost.close_items(items, force=bool(data.get("force", True)))
+
+    def game_mode_decide(self, payload: dict | None = None) -> dict:
+        data = payload or {}
+        optimize = bool(data.get("optimize"))
+        remember = bool(data.get("remember"))
+        app = self._app
+        close_result = {"closed": [], "failed": [], "skipped": []}
+        picks = [item for item in (data.get("pids") or []) if isinstance(item, dict)]
+        if picks:
+            close_result = game_boost.close_items(picks, force=bool(data.get("force", True)))
+            if close_result.get("closed"):
+                app.push({"type": "game_state", "state": "boost_closed",
+                          "closed": close_result["closed"]})
+        if remember:
+            app.config.set("game.auto_optimize", True)
+            app.config.save()
+        if optimize:
+            result = app.game_guard.optimize()
+            app.push({"type": "game_state", "state": "optimized", **result})
+        else:
+            app.game_guard.decline(getattr(app, "_gameprompt_launcher", ""))
+        app.hide_game_prompt()
+        threading.Timer(0.6, app._destroy_gameprompt).start()
+        return {"ok": True, "optimized": optimize, "closed": close_result}
+
     def context_stats(self, payload: dict | None = None) -> dict:
         """当前会话的上下文占用（摘要 + 未摘要消息）。"""
         app = self._app
@@ -3008,6 +3575,156 @@ class NexusApi:
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
+    def open_diagnostics_dir(self) -> dict:
+        path = self._app.config.log_dir
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(path))  # noqa: S606 - 用户明确点击打开诊断日志
+            return {"ok": True, "path": str(path)}
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def data_stats(self) -> dict:
+        """数据页统计。"""
+        usage = self._app.store.usage_summary()
+        totals = {"input": 0, "output": 0, "cache_read": 0,
+                  "cache_write": 0, "total": 0}
+        models: dict[str, dict] = {}
+        days: dict[str, dict] = {}
+        for group in usage.get("groups") or []:
+            for key in totals:
+                totals[key] += int(group.get(key) or 0)
+            model = str(group.get("model") or "unknown")
+            item = models.setdefault(model, {"model": model, "total": 0, "messages": 0})
+            item["total"] += int(group.get("total") or 0)
+            item["messages"] += int(group.get("messages") or 0)
+            day = str(group.get("day") or "")
+            daily = days.setdefault(day, {"day": day, "total": 0})
+            daily["total"] += int(group.get("total") or 0)
+        stats = self._app.store.data_stats()
+        memory_path = self._app.config.dir / "memory.dat"
+        memory_bytes = memory_path.stat().st_size if memory_path.is_file() else 0
+        user_bytes = 0
+        for base, dirs, files in os.walk(self._app.config.dir):
+            current = Path(base)
+            if current == self._app.config.dir:
+                dirs[:] = [name for name in dirs if name.lower() not in {
+                    "logs", "webview", "models", "computer-tools", "cache",
+                    "plugin_panels", "__pycache__", "crashpad",
+                } and not name.startswith((".", "backup-", "pre-import-", "failed-import-"))]
+            for name in files:
+                if name.endswith(("-wal", "-shm")):
+                    continue
+                try:
+                    user_bytes += (current / name).stat().st_size
+                except OSError:
+                    pass
+        stats.update({
+            "usage": totals,
+            "models": sorted(models.values(), key=lambda x: x["total"], reverse=True),
+            "days": sorted(days.values(), key=lambda x: x["day"]),
+            "first_at": usage.get("first_at") or stats.get("first_at") or "",
+            "last_at": usage.get("last_at") or stats.get("last_at") or "",
+            "memory_bytes": memory_bytes,
+            "user_bytes": user_bytes,
+            "data_dir": str(self._app.config.dir),
+        })
+        return stats
+
+    def data_export(self, payload: dict | None = None) -> dict:
+        from .core.backup import BackupError, check_password, create_backup
+
+        data = payload or {}
+        password = str(data.get("password") or "")
+        confirm = str(data.get("confirm") or "")
+        try:
+            password = check_password(password, confirm)
+        except BackupError as exc:
+            return {"ok": False, "error": str(exc)}
+        if self._app._running:
+            return {"ok": False, "error": "请先停止当前回答，再导出数据，以保证备份一致性"}
+        destination = str(data.get("path") or "").strip()
+        if not destination:
+            try:
+                result = self._app.main.create_file_dialog(
+                    webview.SAVE_DIALOG, directory=str(Path.home() / "Downloads"),
+                    save_filename="Nexus-Data-" + time.strftime("%Y%m%d-%H%M%S") + ".nxbackup")
+                if not result:
+                    return {"ok": False, "cancelled": True}
+                destination = str(result if isinstance(result, str) else result[0])
+            except Exception as exc:
+                return {"ok": False, "error": f"无法打开保存对话框：{exc}"}
+        path = Path(destination).expanduser()
+        if path.suffix.lower() != ".nxbackup":
+            path = path.with_suffix(path.suffix + ".nxbackup")
+        try:
+            result = create_backup(self._app.config.dir, path, password,
+                                   config=self._app.config)
+            self._app.safety.audit("data_export", {"path": str(path), "files": result["files"]})
+            return result
+        except BackupError as exc:
+            return {"ok": False, "error": str(exc)}
+        except Exception as exc:
+            log.exception("数据导出失败")
+            return {"ok": False, "error": f"导出失败：{exc}"}
+
+    def data_pick_backup(self) -> dict:
+        try:
+            result = self._app.main.create_file_dialog(
+                webview.OPEN_DIALOG, allow_multiple=False,
+                file_types=("Nexus encrypted backup (*.nxbackup)", "All files (*.*)"))
+            if result:
+                return {"ok": True, "path": str(result[0])}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": False, "cancelled": True}
+
+    def data_import(self, payload: dict | None = None) -> dict:
+        from .core.backup import BackupError, PasswordError, prepare_import
+
+        data = payload or {}
+        password = str(data.get("password") or "")
+        path = str(data.get("path") or "").strip()
+        if not path:
+            return {"ok": False, "error": "请先选择 .nxbackup 备份文件"}
+        if not password:
+            return {"ok": False, "error": "请输入备份密码"}
+        if self._app._running:
+            return {"ok": False, "error": "请先停止当前回答，再导入数据"}
+        try:
+            result = prepare_import(self._app.config.dir, Path(path), password)
+            self._app.safety.audit("data_import_prepare", {"path": path})
+            return result
+        except PasswordError as exc:
+            return {"ok": False, "error": str(exc), "code": "bad_password"}
+        except BackupError as exc:
+            return {"ok": False, "error": str(exc)}
+        except Exception as exc:
+            log.exception("数据导入准备失败")
+            return {"ok": False, "error": f"导入失败：{exc}"}
+
+    def data_restart(self) -> dict:
+        """由用户确认后退出；待导入包在下次启动、Store 初始化前应用。"""
+        app = self._app
+        pending = app.config.dir / ".import-pending" / ".import-manifest.json"
+        if not pending.is_file():
+            return {"ok": False, "error": "没有等待完成的导入"}
+        if getattr(sys, "frozen", False):
+            executable = sys.executable
+            args: list[str] = []
+        else:
+            executable = sys.executable
+            # ui.py 位于 app/，源码入口是仓库根目录下的 app/main.py。
+            args = [str(Path(__file__).resolve().parents[1] / "app" / "main.py")]
+        args += ["--wait-pid", str(os.getpid())]
+        try:
+            subprocess.Popen([executable, *args], cwd=str(Path(executable).parent),
+                             close_fds=True)
+        except OSError as exc:
+            return {"ok": False, "error": f"无法重新启动 Nexus，请手动退出后打开：{exc}"}
+        threading.Timer(0.25, app.quit).start()
+        return {"ok": True}
+
     def clear_history(self) -> dict:
         count = self._app.store.clear_all_sessions()
         self._app.push({"type": "history_cleared"})
@@ -3072,8 +3789,12 @@ class NexusApi:
                     })
                     return
                 app.push({"type": "update_progress", "phase": "install"})
-                app.updater.install(path)
-                time.sleep(0.5)
+                log.info("开始安装更新：%s（%s）", name, info.get("latest") or "")
+                app.updater.install(path, str(info.get("latest") or ""))
+                # 更新脚本会等主进程退出后再替换文件；这里只是兜底，
+                # 保证 quit 失败时进程也能退出，避免更新卡在半路。
+                threading.Timer(8.0, lambda: os._exit(0)).start()
+                time.sleep(0.3)
                 app.quit()
             except Exception as e:
                 log.exception("更新失败")
@@ -3175,7 +3896,7 @@ class NexusApi:
         items: list[dict] = []
         seen: set[str] = set()
         try:
-            for row in app.store.list_files(40):
+            for row in app.store.list_files():
                 path = str(row.get("path") or "")
                 if not path or path in seen or not os.path.exists(path):
                     continue
@@ -3192,7 +3913,7 @@ class NexusApi:
             root = app.config.output_dir
             files = [p for p in root.rglob("*") if p.is_file() and not p.name.startswith(".")]
             files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-            for p in files[:60]:
+            for p in files:
                 path = str(p)
                 if path in seen:
                     continue
@@ -3205,7 +3926,7 @@ class NexusApi:
                 })
         except OSError:
             pass
-        return {"ok": True, "items": items[:80], "output_dir": str(app.config.output_dir)}
+        return {"ok": True, "items": items, "output_dir": str(app.config.output_dir)}
 
     IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico"}
     TEXT_EXTS = {
@@ -3282,6 +4003,13 @@ class NexusApi:
             return None, "路径无效"
         if not target.is_file():
             return None, "文件不存在"
+        sandbox = getattr(self._app, "sandbox", None)
+        if sandbox is not None:
+            try:
+                if sandbox.is_result(target):
+                    return target, ""
+            except OSError:
+                pass
         roots = {self._panel_root(payload).resolve(),
                  self._app.config.output_dir.resolve()}
         for root in roots:
@@ -3291,7 +4019,7 @@ class NexusApi:
             except ValueError:
                 continue
         recent = set()
-        for row in self._app.store.list_files(200):
+        for row in self._app.store.list_files():
             try:
                 recent.add(str(Path(row.get("path") or "").resolve()))
             except OSError:
@@ -3668,7 +4396,8 @@ class NexusApi:
     def history_list(self, payload: dict | None = None) -> dict:
         payload = payload or {}
         kind = payload.get("kind") or "sessions"
-        limit = int(payload.get("limit") or 40)
+        raw_limit = payload.get("limit")
+        limit = int(raw_limit) if raw_limit not in (None, "", 0) else None
         if kind == "files":
             items = self._app.store.list_files(limit)
         elif kind == "tools":
@@ -3773,7 +4502,8 @@ class NexusApi:
                     from .core.naming import suggest_name
 
                     payload["name"] = suggest_name(
-                        self._app.config, str(payload.get("body") or ""), "skill", 40)
+                        self._app.config, str(payload.get("body") or ""), "skill", 40,
+                        store=self._app.store)
                 return book.save(payload)
             if action == "delete":
                 return book.delete(str(payload.get("id") or ""))
@@ -3804,7 +4534,8 @@ class NexusApi:
                     from .core.naming import suggest_name
 
                     payload["name"] = suggest_name(
-                        self._app.config, str(payload.get("body") or ""), "prompt", 60)
+                        self._app.config, str(payload.get("body") or ""), "prompt", 60,
+                        store=self._app.store)
                 return book.save(payload)
             if action == "delete":
                 return book.delete(str(payload.get("id") or ""))
@@ -3921,33 +4652,32 @@ class NexusApi:
         return {"ok": False, "cancelled": True}
 
     def memory(self, action: str = "list", payload: dict | None = None) -> dict:
+        from .core.memory import DEFAULT_MEMORY, MemoryBook
+
         payload = payload or {}
-        store = self._app.store
+        book = MemoryBook(self._app.config.dir, self._app.config.box)
         try:
-            if action == "list":
-                return {"ok": True, "items": store.memories(200)}
+            if action in ("list", "get", "read"):
+                content = book.read()
+                return {"ok": True, "content": content, "items": []}
+            if action in ("save", "update"):
+                content = book.save(str(payload.get("content") or payload.get("text") or ""))
+                return {"ok": True, "content": content, "items": []}
             if action == "add":
-                mid = store.add_memory(
-                    str(payload.get("text") or ""),
+                content = book.append(
+                    str(payload.get("text") or payload.get("content") or ""),
                     str(payload.get("category") or "preference"),
-                    getattr(self._app, "_run_session_id", None),
                 )
-                return {"ok": True, "id": mid, "items": store.memories(200)}
-            if action == "update":
-                ok = store.update_memory(int(payload.get("id") or 0),
-                                         str(payload.get("text") or ""),
-                                         payload.get("category"))
-                if not ok:
-                    return {"ok": False, "error": "记忆不存在"}
-                return {"ok": True, "items": store.memories(200)}
-            if action == "delete":
-                ok = store.delete_memory(int(payload.get("id") or 0))
-                if not ok:
-                    return {"ok": False, "error": "记忆不存在"}
-                return {"ok": True, "items": store.memories(200)}
+                return {"ok": True, "content": content, "items": []}
+            if action in ("delete", "forget"):
+                content, removed = book.forget(str(payload.get("text") or ""))
+                return {"ok": True, "content": content, "removed": removed, "items": []}
             if action == "clear":
-                return {"ok": True, "removed": store.clear_memories(), "items": []}
-        except (TypeError, ValueError) as exc:
+                book.clear()
+                return {"ok": True, "content": "", "removed": 1, "items": []}
+            if action == "reset_template":
+                return {"ok": True, "content": DEFAULT_MEMORY, "items": []}
+        except (OSError, ValueError) as exc:
             return {"ok": False, "error": str(exc)}
         return {"ok": False, "error": "未知操作"}
 
@@ -4021,6 +4751,8 @@ class NexusApi:
         raw = buf.getvalue()
         if len(raw) > 4 * 1024 * 1024:
             return {"ok": False, "error": "截图太大，请缩小窗口后重试"}
+        runtime_audit.event("screenshot", "ui_capture", width=img.width, height=img.height,
+                             bytes=len(raw), region=bool(region))
         audit = {"size": img.size, "bytes": len(raw)}
         if region:
             audit["region"] = region

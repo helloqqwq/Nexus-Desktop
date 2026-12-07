@@ -23,6 +23,13 @@ if "--plugin-host" in sys.argv:
 
     raise SystemExit(_plugin_host_main(sys.argv[_idx + 1:]))
 
+# 沙箱客户机代理必须在 Config / Store / 单实例锁之前进入，绝不读取宿主数据目录。
+if "--sandbox-agent" in sys.argv:
+    _idx = sys.argv.index("--sandbox-agent")
+    from app.core.sandbox_agent import main as _sandbox_agent_main
+
+    raise SystemExit(_sandbox_agent_main(sys.argv[_idx + 1:]))
+
 from app import __version__
 from app.core import diag
 from app.core.agent import Agent, offline_answer
@@ -213,7 +220,13 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         finally:
             import shutil as _shutil
             _shutil.rmtree(tmp, ignore_errors=True)
-        return "清单解析、版本比较与更新源优先级正常"
+        # 更新脚本必须区分 zip / 安装包，绿色版用安装包原地升级，
+        # 并按 version.txt 轮询安装完成后再重启（NSIS -Wait 会提前返回）。
+        script = Updater._script()
+        assert "$Kind -eq 'zip'" in script, "更新脚本未区分 zip 包"
+        assert "/D=$AppDir" in script, "更新脚本缺少绿色版原地升级参数"
+        assert "version.txt" in script, "更新脚本未轮询安装完成"
+        return "清单解析、版本比较、更新源优先级与安装脚本正常"
 
     def crypto():
         box = config.box
@@ -551,7 +564,7 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
                 pass
 
     def agent_loop_stop():
-        """桩模型连续发起同一个只读调用，验证提醒、去重与强制收尾。"""
+        """桩模型连续发起同一个只读调用，验证提醒、去重且不被提前终止。"""
         from app.core import llm as llm_mod
         from app.core.agent import Agent
 
@@ -595,6 +608,10 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             if any(m.get("role") == "tool" and "deduplicated" in str(m.get("content") or "")
                    for m in messages):
                 seen["dedup"] = True
+            if seen["tool_rounds"] >= 5:
+                return {"text": "已完成五次读取，测试结束。", "tool_calls": [],
+                        "usage": {"input": 80, "output": 3, "cache_read": 4,
+                                  "cache_write": 0, "total": 87}}
             return {"text": "", "tool_calls": [{
                 "id": f"call_loop_{seen['tool_rounds']}",
                 "function": {"name": "fs_read",
@@ -609,12 +626,11 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             Agent(config, store, safety, registry).run(
                 sid, "测试循环守卫", on_event=events.append)
             assert seen["tool_rounds"] == 5, f"工具轮次异常：{seen['tool_rounds']}"
-            assert seen["final_tools"] == [], "收尾时未关闭工具"
             assert seen["dedup"], "重复读取未去重"
             assert hooks and hooks[0].get("usage", {}).get("input") == 100, hooks[:1]
             assert any(e.get("type") == "assistant_done"
                        and "测试结束" in (e.get("text") or "") for e in events), events[-3:]
-            return "重复调用触发提醒后强制收尾，重复工具结果已省略，钩子收到真实用量"
+            return "重复调用只提醒且未提前终止，重复结果去重，钩子收到真实用量"
         finally:
             registry.plugins = old_plugins
             llm_mod.LLMClient.chat = original
@@ -922,7 +938,7 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             config.set_api_key(old_key or "")
 
     def agent_subagent_flow():
-        """父循环调用通用子代理：文件改动、文件卡片与用量合并。"""
+        """父循环调用通用子代理：文件改动、文件卡片与独立用量事件。"""
         from app.core import llm as llm_mod
         from app.core.agent import Agent
 
@@ -978,12 +994,21 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             done = [e for e in events if e.get("type") == "assistant_done"]
             assert done, events[-3:]
             usage = done[-1].get("usage") or {}
-            assert usage.get("input") == 136, usage
-            assert usage.get("output") == 13, usage
-            assert usage.get("cache_read") == 61, usage
+            # 主消息只记录主模型自身用量；子代理的 16 输入 / 5 输出 / 1 缓存
+            # 已单独写入 usage_events，避免同一批 token 在历史中重复累计。
+            assert usage.get("input") == 120, usage
+            assert usage.get("output") == 8, usage
+            assert usage.get("cache_read") == 60, usage
+            summary = store.usage_summary()
+            usage_group = [g for g in summary["groups"] if g.get("session_id") == sid]
+            assert len(usage_group) == 1, usage_group
+            total = usage_group[0]
+            # 主请求 220/18/110 + 子代理 16/5/1；分桶合并但不能重复累计。
+            assert (total["input"], total["output"], total["cache_read"]) == (236, 23, 111), total
+            assert total["messages"] == 2 and total["requests"] == 3, total
             assert any(e.get("type") == "changes" for e in events), "缺少改动汇总"
             assert any(e.get("type") == "files" for e in events), "缺少文件卡片"
-            return "子代理链路：改动/文件/用量合并正常"
+            return "子代理链路：改动/文件正常，主请求与子代理用量分别记账"
         finally:
             llm_mod.LLMClient.chat = original
             config.set_api_key(old_key or "")
@@ -1065,7 +1090,7 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         big = base / "big.txt"
         big.write_text("\n".join(f"Q{i:03d} " + "x" * 60 for i in range(500)) + "\n", encoding="utf-8")
         longline = base / "longline.txt"
-        longline.write_text("y" * 5000, encoding="utf-8")
+        longline.write_text("y" * 15000, encoding="utf-8")
         one_line = base / "nonewline.txt"
         one_line.write_text("没有换行的内容", encoding="utf-8")
         try:
@@ -1076,22 +1101,22 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             assert line_res.get("line_truncated") and line_res.get("truncated"), line_res
             assert "超过" in (line_res.get("warning") or ""), line_res
             assert line_res.get("next_offset") is None, line_res
-            assert len(line_res.get("content", "")) <= 3000, len(line_res.get("content", ""))
+            assert len(line_res.get("content", "")) <= 12000, len(line_res.get("content", ""))
             mid = registry.dispatch("fs_read", {
                 "path": str(longline), "offset": 0, "char_offset": 1000,
             })
-            assert mid.get("next_offset") is None and mid.get("next_char_offset") == 4000, mid
+            assert mid.get("next_offset") is None and mid.get("next_char_offset") == 13000, mid
             tail = registry.dispatch("fs_read", {
                 "path": str(longline), "offset": 0,
                 "char_offset": line_res.get("next_char_offset") or 0,
             })
-            assert len(tail.get("content", "")) == 2000, len(tail.get("content", ""))
+            assert len(tail.get("content", "")) == 3000, len(tail.get("content", ""))
             assert not tail.get("truncated"), tail
             no_eol = registry.dispatch("fs_read", {"path": str(one_line)})
             assert no_eol.get("line_ending") == "NONE", no_eol
             large = registry.dispatch("fs_read", {"path": str(big), "limit": 400})
             lines_out = large.get("content", "").splitlines()
-            assert len(lines_out) <= 60, f"单次返回过多行：{len(lines_out)}"
+            assert len(lines_out) <= 190, f"单次返回过多行：{len(lines_out)}"
             assert large.get("returned_lines") == len(lines_out), large
             assert large.get("next_offset") in (None, len(lines_out)), (
                 f"next_offset 与实际返回不一致：{large.get('next_offset')} vs {len(lines_out)}")
@@ -1183,6 +1208,79 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         assert "允许删除的位置" in del_res.get("error", ""), del_res
         assert outside.exists(), "测试文件不应被删除"
         return "读取/删除的沙箱提示已区分"
+
+    def guest_exec_and_files():
+        import shutil as _shutil
+        import tempfile as _tempfile
+        from app.core.sandbox_agent import GuestAgent, _decode_output
+
+        raw = "中文输出-😀\n".encode("utf-8")
+        text, encoding = _decode_output(raw)
+        assert text.startswith("中文输出") and encoding == "utf-8", (text, encoding)
+        gbk = "中文系统输出".encode("gbk")
+        text, _ = _decode_output(gbk)
+        assert "中文系统输出" in text, text
+
+        base = Path(_tempfile.mkdtemp(prefix="nexus-guest-exec-selftest-"))
+        try:
+            agent = object.__new__(GuestAgent)
+            agent.work = base
+            cmd = ('powershell -NoProfile -Command "1..3 | ForEach-Object { '
+                   "$_.ToString() + ' 中文ok' }\"")
+            result = agent.exec({"program": "cmd", "args": ["/d", "/s", "/c", cmd],
+                                 "cwd": str(base), "timeout": 30})
+            assert result.get("ok"), result
+            assert "1 中文ok" in result["output"] and "$_" not in result["output"], result
+            assert "2 中文ok" in result["output"] and "3 中文ok" in result["output"], result
+
+            long_result = agent.exec({
+                "program": "powershell",
+                "args": ["-NoProfile", "-Command",
+                         "Write-Output ('x' * 13000); Write-Output 'TAIL_MARKER'"],
+                "cwd": str(base), "timeout": 30,
+            })
+            assert long_result.get("truncated") is True, long_result
+            assert long_result.get("output_chars", 0) > 13000, long_result
+            assert long_result.get("log") and "computer_files" in long_result.get("hint", ""), long_result
+
+            sample = base / "page.txt"
+            sample.write_text("0123456789" * 3000, encoding="utf-8")
+            first = agent.files({"action": "read", "path": str(sample),
+                                 "offset": 0, "limit": 10000})
+            assert first["ok"] and first["has_more"] and first["next_offset"] == 10000, first
+            second = agent.files({"action": "read", "path": str(sample),
+                                  "offset": first["next_offset"], "limit": 10000})
+            assert second["ok"] and second["next_offset"] == 20000, second
+            third = agent.files({"action": "read", "path": str(sample),
+                                 "offset": second["next_offset"], "limit": 10000})
+            assert third["ok"] and not third["has_more"], third
+            assert (first["content"] + second["content"] + third["content"]
+                    == sample.read_text(encoding="utf-8"))
+            for index in range(7):
+                (base / f"item-{index}.txt").write_text(str(index), encoding="utf-8")
+            listed = agent.files({"action": "list", "path": str(base),
+                                  "offset": 0, "limit": 5})
+            assert listed["total"] >= 8 and listed["next_offset"] == 5, listed
+            rest = agent.files({"action": "list", "path": str(base),
+                                 "offset": listed["next_offset"], "limit": 500})
+            assert rest["ok"] and not rest["has_more"], rest
+            return "CMD 引号/UTF-8 解码、长日志提示与客户机文件分页正常"
+        finally:
+            _shutil.rmtree(base, ignore_errors=True)
+
+    def display_mode_struct():
+        from app.core.sandbox_input import DEVMODEW, max_display_mode
+        from app.core.sandbox import _feature_state_from_cbs, _services_running
+
+        mode = DEVMODEW()
+        mode.dmSize = ctypes.sizeof(DEVMODEW)
+        assert mode.dmSize > 100
+        assert callable(max_display_mode)
+        # CBS 回退必须返回二元组，状态只允许 1/2/None；服务探测不能抛异常。
+        state, note = _feature_state_from_cbs()
+        assert state in (1, 2, None), (state, note)
+        assert isinstance(_services_running(("vmcompute", "hns")), bool)
+        return "显示模式结构、CBS 功能状态回退与服务探测正常"
 
     def browser_urls():
         from app.ui import browser_target
@@ -1364,16 +1462,18 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
                 pass
 
     def context_handoff():
-        """压缩时保留最近窗口原文，并把更早历史写成交接笔记。"""
-        from app.core.compress import split_for_summary
+        """交接提示词包含全部工作上下文，并要求生成可执行操作文档。"""
+        from app.core.compress import summary_prompt
 
         rows = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"m{i}"}
                 for i in range(12)]
-        old, keep = split_for_summary(rows, keep_last=4)
-        assert len(keep) == 4, [r["content"] for r in keep]
-        assert old and old[-1]["content"] == "m7", old[-1]
-        assert keep[0]["role"] == "user", keep[0]
-        return f"保留最近 {len(keep)} 条原文，较早 {len(old)} 条进入交接笔记"
+        messages = summary_prompt("旧工作上下文", rows)
+        raw = json.dumps(messages, ensure_ascii=False)
+        for i in range(12):
+            assert f"m{i}" in raw
+        assert "当前任务" in raw and "未完成与下一步" in raw
+        assert "不设字数上限" in raw
+        return "全部 12 条消息进入同一次交接请求，输出结构为可执行工作上下文"
 
     def service_catalog():
         res = registry.dispatch("service_list", {"filter": "Dnscache", "limit": 10})
@@ -1516,17 +1616,45 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             assert hub.count() == 0
 
     def tool_payload():
-        from app.core.agent import _tool_content
+        from app.core.tool_results import page_payload
 
-        text = _tool_content({"ok": True, "output": "x" * 20000, "items": list(range(100))})
-        assert len(text) <= 6000, len(text)
+        result = {"ok": True, "output": "x" * 20000, "items": list(range(100))}
+        text = page_payload(result, 123, limit=4000)
         obj = json.loads(text)
-        assert obj.get("truncated") is True
-        text2 = _tool_content(
-            {"ok": True, "summary": "s" * 7000, "output": "ok"}, keep=("summary",))
-        assert len(text2) <= 6000, len(text2)
-        assert len(json.loads(text2).get("summary") or "") > 3000, "调研结论被压没"
-        return "超长工具结果仍为合法 JSON，调研结论保留更长"
+        assert obj.get("paged") is True and obj.get("result_ref") == "123"
+        assert obj.get("has_more") is True and obj.get("next_offset") == 4000
+        small = json.loads(page_payload({"ok": True, "output": "ok"}, 124))
+        assert small.get("result_ref") == "124"
+
+        # 必须走真实注册与 dispatch：工具由插件适配器注册，不能假定 reg 有
+        # current_context；同时验证会话隔离与参数错误提示。
+        sid = store.create_session("结果回读")
+        other_sid = store.create_session("其他会话")
+        message_id = store.add_message(sid, "tool", "R" * 30000)
+        token = registry.use_context({"session_id": sid})
+        try:
+            first = registry.dispatch("tool_output_read", {
+                "result_ref": str(message_id), "offset": 0, "limit": 12000})
+            second = registry.dispatch("tool_output_read", {
+                "result_ref": str(message_id), "offset": first.get("next_offset"),
+                "limit": 12000})
+            bad = registry.dispatch("tool_output_read", {
+                "result_ref": str(message_id), "offset": "bad"})
+        finally:
+            registry.reset_context(token)
+        assert first.get("ok") and first.get("has_more"), first
+        assert second.get("ok") and second.get("end") == 24000, second
+        assert not bad.get("ok") and "整数" in bad.get("error", ""), bad
+        token = registry.use_context({"session_id": other_sid})
+        try:
+            cross = registry.dispatch("tool_output_read", {
+                "result_ref": str(message_id), "session_id": sid})
+        finally:
+            registry.reset_context(token)
+        assert not cross.get("ok"), cross
+        store.delete_session(sid)
+        store.delete_session(other_sid)
+        return "长结果分页、真实上下文回读、非法参数提示和跨会话隔离正常"
 
     def long_task():
         """不设固定轮次上限：连续 10 轮工具调用后仍能正常收尾。"""
@@ -1667,23 +1795,228 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         try:
             cfg2 = _Config(base)
             store2 = _Store(cfg2.db_path, cfg2.box)
-            mid = store2.add_memory("用户偏好简洁回答", "preference")
-            mid2 = store2.add_memory("用户偏好简洁回答", "preference")
-            assert mid == mid2, "相同内容未去重"
-            assert store2.update_memory(mid, "用户喜欢先给结论")
-            items = store2.memories(10)
-            assert items and items[0]["text"] == "用户喜欢先给结论", items
-            prompt = _bsp(cfg2, [], items, None)
+            from app.core.memory import MemoryBook
+
+            book = MemoryBook(cfg2.dir, cfg2.box)
+            book.append("用户偏好简洁回答", "preference")
+            book.append("用户偏好简洁回答", "preference")
+            assert book.read().count("用户偏好简洁回答") == 1, "相同内容未去重"
+            book.save("# 长期记忆\n\n## 偏好\n- 用户喜欢先给结论\n")
+            prompt = _bsp(cfg2, [], book.read(), None)
             assert "用户喜欢先给结论" in prompt
-            assert "When a task is complete" in prompt
-            assert store2.delete_memory(mid)
-            assert store2.memories(10) == []
+            assert "COMPLETE revised Markdown document" in prompt
+            content, removed = book.forget("用户喜欢先给结论")
+            assert removed == 1 and "用户喜欢先给结论" not in content
+            book.clear()
             cfg2.set("memory.enabled", False)
-            assert "Persistent memory" not in _bsp(cfg2, [], [], None)
-            return "记忆去重/更新/删除与提示词注入正常"
+            assert "Persistent memory" not in _bsp(cfg2, [], "", None)
+            return "单一 Markdown 记忆的去重/整文档保存/删除与注入正常"
         finally:
             if store2:
                 store2.close()
+            _shutil.rmtree(base, ignore_errors=True)
+
+    def encrypted_backup():
+        import shutil as _shutil
+        import tempfile as _tempfile
+        import zipfile
+
+        from app.core.backup import (
+            PasswordError, apply_pending_import, create_backup,
+            inspect_backup, prepare_import,
+        )
+        from app.core.config import Config as _Config
+        from app.core.memory import MemoryBook
+        from app.core.store import Store as _Store
+
+        base = Path(_tempfile.mkdtemp(prefix="nexus-backup-selftest-"))
+        source = base / "source"
+        target = base / "target"
+        package = base / "backup.nxbackup"
+        store2 = None
+        target_store = None
+        try:
+            cfg2 = _Config(source)
+            cfg2.set_provider_key("deepseek", "sk-selftest-secret", save=True)
+            store2 = _Store(cfg2.db_path, cfg2.box)
+            sid = store2.create_session("backup-title")
+            store2.add_message(sid, "user", "完整原文-不应截断-" * 200)
+            store2.add_usage_event({
+                "input": 100, "output": 20, "cache_read": 30,
+                "cache_write": 10, "total": 160,
+            }, session_id=sid, kind="compaction", model="test-model")
+            MemoryBook(cfg2.dir, cfg2.box).save("# 长期记忆\n\n- 备份恢复测试\n")
+            (source / "skills" / "demo").mkdir(parents=True)
+            (source / "skills" / "demo" / "SKILL.md").write_text(
+                "# demo\nbackup", encoding="utf-8")
+            store2.close()
+            store2 = None
+            result = create_backup(source, package, "correct horse battery staple", config=cfg2)
+            assert result["ok"] and package.stat().st_size > 200, result
+            with zipfile.ZipFile(package) as archive:
+                assert len(archive.namelist()) == 1, archive.namelist()
+                assert b"backup-title" not in archive.read(archive.namelist()[0])
+                assert b"sk-selftest-secret" not in archive.read(archive.namelist()[0])
+            try:
+                inspect_backup(package, "wrong password battery staple")
+                raise AssertionError("错误密码竟然通过")
+            except PasswordError:
+                pass
+            manifest = inspect_backup(package, "correct horse battery staple")
+            assert "nexus.db" in manifest["files"] and manifest["provider_keys"], manifest.keys()
+            prepared = prepare_import(target, package, "correct horse battery staple")
+            assert prepared["restart_required"], prepared
+            # 模拟新进程在 Config/Store 初始化前应用待导入数据。
+            applied = apply_pending_import(target)
+            assert applied and applied["ok"], applied
+            cfg3 = _Config(target)
+            assert cfg3.provider_key("deepseek") == "sk-selftest-secret"
+            target_store = _Store(cfg3.db_path, cfg3.box)
+            sessions = target_store.list_sessions()
+            assert len(sessions) == 1 and sessions[0]["title"] == "backup-title", sessions
+            rows = target_store.messages(sid)
+            assert "完整原文-不应截断-" * 200 in rows[0]["content"]
+            summary = target_store.usage_summary()
+            assert summary["groups"][0]["total"] == 160, summary
+            target_store.clear_all_sessions()
+            assert target_store.usage_summary()["groups"][0]["total"] == 160
+            assert "备份恢复测试" in MemoryBook(cfg3.dir, cfg3.box).read()
+            assert (target / "skills" / "demo" / "SKILL.md").is_file()
+            assert not (target / ".import-pending").exists()
+            return "Argon2id/AES-GCM、错误密码拒绝、全文与 API Key 跨账户恢复正常"
+        finally:
+            if store2:
+                store2.close()
+            if target_store:
+                target_store.close()
+            _shutil.rmtree(base, ignore_errors=True)
+
+    def backup_rollback_guard():
+        import shutil as _shutil
+        import sqlite3 as _sqlite3
+        import tempfile as _tempfile
+
+        import app.core.backup as backup_mod
+        from app.core.config import Config as _Config
+        from app.core.memory import MemoryBook
+        from app.core.store import Store as _Store
+
+        base = Path(_tempfile.mkdtemp(prefix="nexus-import-guard-"))
+        source = base / "source"
+        target = base / "target"
+        package = base / "good.nxbackup"
+        source_store = None
+        target_store = None
+        try:
+            cfg1 = _Config(source)
+            source_store = _Store(cfg1.db_path, cfg1.box)
+            sid = source_store.create_session("from-backup")
+            source_store.add_message(sid, "user", "backup", None)
+            source_store.close()
+            source_store = None
+            backup_mod.create_backup(source, package, "correct horse battery staple")
+
+            # 结构合法但缺少必要表的数据库必须在准备阶段被拒绝。
+            bad = base / "bad"
+            bad_cfg = _Config(bad)
+            conn = _sqlite3.connect(str(bad / "nexus.db"))
+            conn.execute("CREATE TABLE unrelated(id INTEGER)")
+            conn.commit()
+            conn.close()
+            bad_package = base / "bad.nxbackup"
+            backup_mod.create_backup(bad, bad_package, "correct horse battery staple",
+                                     config=bad_cfg)
+            try:
+                backup_mod.prepare_import(base / "bad-target", bad_package,
+                                           "correct horse battery staple")
+                raise AssertionError("缺少必要表的备份竟然通过验证")
+            except backup_mod.BackupError:
+                pass
+
+            cfg2 = _Config(target)
+            target_store = _Store(cfg2.db_path, cfg2.box)
+            old_sid = target_store.create_session("before-import")
+            target_store.close()
+            target_store = None
+            backup_mod.prepare_import(target, package, "correct horse battery staple")
+
+            real_replace = backup_mod.os.replace
+            from app.core.config import Config as RealConfig
+
+            real_save = RealConfig.save
+
+            def flaky_replace(src, dst):
+                if (Path(src).name.startswith(".nexus-restore-")
+                        and Path(dst) == target / "nexus.db"):
+                    raise OSError("injected locked database")
+                return real_replace(src, dst)
+
+            def failing_save(self):
+                raise OSError("injected config save failure")
+
+            backup_mod.os.replace = flaky_replace
+            RealConfig.save = failing_save
+            try:
+                result = backup_mod.apply_pending_import(target)
+            finally:
+                backup_mod.os.replace = real_replace
+                RealConfig.save = real_save
+            assert result and result.get("rollback_incomplete"), result
+            backup_dir = Path(result["backup"])
+            assert (backup_dir / "nexus.db").is_file(), "旧库唯一副本被删除"
+            assert (target / ".import-transaction.json").is_file()
+
+            recovered = backup_mod.apply_pending_import(target)
+            assert recovered and recovered.get("rolled_back"), recovered
+            cfg3 = _Config(target)
+            target_store = _Store(cfg3.db_path, cfg3.box)
+            titles = [row["title"] for row in target_store.list_sessions()]
+            assert titles == ["before-import"], titles
+            assert not (target / ".import-transaction.json").exists()
+
+            # 成功导入后，旧回滚记录只能用于紧接着的首次启动。主动提交后，
+            # 即使人为留下记录，也不能在未来的无关故障中覆盖新数据。
+            backup_mod.commit_import(target)
+            assert not (target / ".import-last.json").exists()
+            (target / ".import-last.json").write_text(json.dumps({
+                "pending_once": False, "rollback": str(backup_dir),
+            }), encoding="utf-8")
+            stale = backup_mod.rollback_last_import(target)
+            assert stale.get("ignored"), stale
+
+            # 失败回滚必须删除“导入新写入、旧数据中不存在”的记忆等文件，
+            # 不能只还原旧文件而让新密文残留。
+            target2 = base / "target2"
+            cfg4 = _Config(target2)
+            target2_store = _Store(cfg4.db_path, cfg4.box)
+            target2_store.create_session("old-only")
+            target2_store.close()
+            backup_mod.prepare_import(target2, package, "correct horse battery staple")
+            real_save2 = RealConfig.save
+
+            def failing_save2(self):
+                MemoryBook(self.dir, self.box).save("# 不应残留的新记忆\n")
+                raise OSError("injected save failure after new memory")
+
+            RealConfig.save = failing_save2
+            try:
+                failed_result = backup_mod.apply_pending_import(target2)
+            finally:
+                RealConfig.save = real_save2
+            assert failed_result and failed_result.get("rolled_back"), failed_result
+            assert not (target2 / "memory.dat").exists(), "回滚后残留导入的新记忆"
+            cfg5 = _Config(target2)
+            assert MemoryBook(cfg5.dir, cfg5.box).read() == ""
+            target2_store = _Store(cfg5.db_path, cfg5.box)
+            assert [s["title"] for s in target2_store.list_sessions()] == ["old-only"]
+            target2_store.close()
+            return "坏库拒绝；回滚占用保护、新增文件清理与一次性回滚窗口正常"
+        finally:
+            backup_mod.os.replace = getattr(backup_mod.os, "replace")
+            if source_store:
+                source_store.close()
+            if target_store:
+                target_store.close()
             _shutil.rmtree(base, ignore_errors=True)
 
     def workspace_flow():
@@ -1744,22 +2077,108 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             assert empty["used"] > 4000, empty
             assert empty["breakdown"]["system"] > 0, empty
             assert empty["breakdown"]["tools"] > 0, empty
-            tools = registry.schemas()
+            # 与 Agent._fixed_cost 保持一致：当前权限模式会过滤工具。
+            # 工具数量增长后本地固定开销已超过 10K，测试用量必须高于该值，
+            # 否则实现会按既有规则认定供应商少报并回退到 estimate。
+            from app.core.tools import exclude_for
+            tools = registry.schemas(exclude=exclude_for(
+                str(cfg2.get("mode") or "supervised"), registry))
             envelope = LLMClient(cfg2).envelope(tools)
             store2.add_message(sid, "user", "你好")
             store2.add_message(sid, "assistant", "好的", {
-                "usage": {"input": 8000, "output": 50, "cache_read": 2000,
-                          "cache_write": 0, "total": 10050},
+                "usage": {"input": 20000, "output": 50, "cache_read": 2000,
+                          "cache_write": 0, "total": 22050},
                 "envelope": envelope, "surface": empty["breakdown"]["system"],
                 "estimate": empty["used"],
             })
             used = agent2.context_usage(sid)
             assert used["source"] == "usage", used
-            assert used["used"] >= 8000, used
+            assert used["used"] >= 20000, used
             cfg2.set("llm.model", "selftest-other-model")
             fallback = agent2.context_usage(sid)
             assert fallback["source"] == "estimate", fallback
             return "系统提示词/工具 schema 与真实 usage 锚点均计入"
+        finally:
+            if store2:
+                store2.close()
+            _shutil.rmtree(base, ignore_errors=True)
+
+    def current_instruction_once():
+        import shutil as _shutil
+        import tempfile as _tempfile
+
+        from app.core.config import Config as _Config
+        from app.core.llm import LLMError, Cancelled
+        from app.core.store import Store as _Store
+
+        base = Path(_tempfile.mkdtemp(prefix="nexus-current-once-"))
+        store2 = None
+        try:
+            cfg2 = _Config(base)
+            store2 = _Store(cfg2.db_path, cfg2.box)
+            agent2 = Agent(cfg2, store2, Safety(cfg2, store2), registry)
+            sid = store2.create_session("当前指令唯一性")
+            store2.add_message(sid, "user", "历史问题")
+            store2.add_message(sid, "assistant", "历史回答")
+            current_id = store2.add_message(sid, "user", "本轮唯一指令")
+            history = agent2._history(sid)
+            users = [item for item in history if item.get("role") == "user"
+                     and item.get("content") == "本轮唯一指令"]
+            assert len(users) == 1, history
+            assert sum(1 for item in history if item.get("role") == "user"
+                       and item.get("content") == "历史问题") == 1, history
+
+            cfg2.set("ui.context_limit", 1024)
+            summarized = []
+
+            def fake_summarize(previous, rows, session_id=0):
+                summarized.extend(rows)
+                return "交接摘要：保留历史，不包含本轮指令"
+
+            agent2._summarize = fake_summarize
+            compressed = agent2._history(sid, base_tokens=600)
+            current = [item for item in compressed if item.get("role") == "user"
+                       and item.get("content") == "本轮唯一指令"]
+            assert len(current) == 1, compressed
+            assert all("本轮唯一指令" not in str(row.get("content") or "")
+                        for row in summarized), "当前指令不得进入本次摘要输入"
+            summary, upto = store2.get_session_summary(sid)
+            assert upto < current_id, (upto, current_id)
+            assert "交接摘要" in summary
+
+            # 空白交接不得推进游标；取消必须按 Cancelled 传播且保留原文。
+            def empty_complete(client, messages, **kwargs):
+                return ("   ", None)
+            from app.core.llm import LLMClient as _LLMClient
+            original_complete = _LLMClient.complete
+            _LLMClient.complete = empty_complete
+            try:
+                try:
+                    Agent._summarize(agent2, "", [{"role": "user", "content": "x"}], sid)
+                    raise AssertionError("空白交接必须拒绝")
+                except LLMError:
+                    pass
+            finally:
+                _LLMClient.complete = original_complete
+
+            cfg2.set("ui.context_limit", 1024)
+            sid2 = store2.create_session("压缩取消")
+            store2.add_message(sid2, "user", "历史" * 100)
+            store2.add_message(sid2, "assistant", "回答" * 100)
+            store2.add_message(sid2, "user", "当前指令")
+
+            def cancelled_summary(previous, rows, session_id=0):
+                raise Cancelled(partial="partial")
+
+            agent2._summarize = cancelled_summary
+            try:
+                agent2._history(sid2, base_tokens=600)
+                raise AssertionError("压缩取消应传播 Cancelled")
+            except Cancelled:
+                pass
+            empty_summary, empty_upto = store2.get_session_summary(sid2)
+            assert empty_upto == 0 and not empty_summary
+            return "普通/压缩历史只保留一份当前指令；空白交接与取消不推进游标"
         finally:
             if store2:
                 store2.close()
@@ -2247,29 +2666,69 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
 
     print(f"\nNexus {__version__} 自检  |  数据目录：{config.dir}\n")
     check("配置加载", lambda: str(config.dir))
+
+    def imported_output_dir():
+        import tempfile
+
+        from app.core.config import Config
+
+        foreign = Path("C:/Users/Nexus-QA-Other/AppData/Roaming/Nexus/files")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cfg = Config(root)
+            cfg.set("paths.output_dir", str(foreign))
+            cfg.save()
+            loaded = Config(root)
+            current = str(loaded.get("paths.output_dir"))
+            assert current == str(root / "files"), current
+            return f"{foreign} → {current}"
+
+    check("跨机器导入输出目录回退", imported_output_dir)
+
+    def webview2_runtime():
+        from app.ui import locate_webview2_runtime
+
+        path = locate_webview2_runtime()
+        if not path:
+            return "标准目录未发现，回退系统默认发现"
+        assert (Path(path) / "msedgewebview2.exe").is_file(), f"目录缺少可执行文件：{path}"
+        return path
+
+    check("WebView2 运行时定位", webview2_runtime)
+
     def loop_guard_check():
         from app.core.loop_guard import LoopGuard
 
-        guard = LoopGuard(max_steps=10, soft_steps=6)
+        guard = LoopGuard()
         result = None
         for _ in range(3):
             result = guard.record("fs_read", {"path": "a.txt"}, {"ok": True})
         assert result["action"] == "nudge" and result["reason"] == "repeat", result
-        for _ in range(2):
+        for _ in range(5):
             result = guard.record("fs_read", {"path": "a.txt"}, {"ok": True})
-        assert result["action"] == "stop" and result["reason"] == "repeat", result
+        assert result["action"] == "continue", result
 
-        err_guard = LoopGuard(max_steps=20, soft_steps=10)
+        err_guard = LoopGuard()
+        for i in range(2):
+            result = err_guard.record("shell_exec", {"command": "x"},
+                                      {"ok": False, "error": "boom"})
+        assert result["action"] == "nudge" and result["reason"] == "same_error", result
         for _ in range(4):
             result = err_guard.record("shell_exec", {"command": "x"},
                                       {"ok": False, "error": "boom"})
-        assert result["action"] == "stop" and result["reason"] == "same_error", result
+        assert result["action"] == "nudge" and result["reason"] == "failures", result
+        for _ in range(2):
+            result = err_guard.record("shell_exec", {"command": "x"},
+                                      {"ok": False, "error": "boom"})
+        assert result["action"] == "continue", result
 
-        budget = LoopGuard(max_steps=5, soft_steps=4)
-        for i in range(5):
-            result = budget.record("fs_list", {"path": f"p{i}"}, {"ok": True})
-        assert result["action"] == "stop" and result["reason"] == "step_budget", result
-        return "重复调用、连续失败与步数预算都能提醒并收口"
+        streak = LoopGuard(max_tool_streak=5)
+        for i in range(4):
+            result = streak.record("fs_list", {"path": f"p{i}"}, {"ok": True})
+            assert result["action"] == "continue", result
+        result = streak.record("fs_list", {"path": "last"}, {"ok": True})
+        assert result["action"] == "stop" and result["reason"] == "tool_streak", result
+        return "重复调用只提醒；同一工具连续 80 次保护独立生效"
 
     check("DPAPI 密钥", dpapi)
     config.set_api_key(old_key or "")
@@ -2313,6 +2772,8 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
     check("系统版本命名", os_name)
     check("二进制与读取边界", read_binary_and_bounds)
     check("沙箱提示文案", sandbox_message)
+    check("客户机执行与文件分页", guest_exec_and_files)
+    check("模型电脑显示模式", display_mode_struct)
     check("浏览器地址解析", browser_urls)
     check("ping 不可达判定", ping_unreachable)
     check("路由条数限制", route_limit)
@@ -2336,7 +2797,10 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
     check("技能库", skills_library)
     check("系统提示词库", prompt_library)
     check("长期记忆", memory_store)
+    check("加密数据备份与导入", encrypted_backup)
+    check("导入失败回滚保护", backup_rollback_guard)
     check("会话工作区", workspace_flow)
+    check("当前指令只进入上下文一次", current_instruction_once)
     check("上下文计量", token_meter)
     check("插件清单校验", plugin_manifest)
     check("内置工具插件化", plugin_builtin)
@@ -2398,7 +2862,28 @@ def main() -> int:
     parser.add_argument("--pick-region", metavar="OUT", default=None,
                         help=argparse.SUPPRESS)
     parser.add_argument("--glow-preview", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--wait-pid", type=int, default=0, help=argparse.SUPPRESS)
     args = parser.parse_args()
+
+    if args.wait_pid:
+        # 导入重启：旧进程必须先关闭 SQLite，不能并发替换数据库文件。
+        SYNCHRONIZE = 0x00100000
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(SYNCHRONIZE, False, args.wait_pid)
+        waited = 0 if not handle else kernel32.WaitForSingleObject(handle, 30000)
+        if handle:
+            kernel32.CloseHandle(handle)
+        if not handle or waited != 0:
+            try:
+                ctypes.windll.user32.MessageBoxW(
+                    0,
+                    "旧 Nexus 进程尚未完全退出，数据还没有替换。\n"
+                    "请保存工作后完全退出 Nexus，再重新打开；待导入备份会在下次启动时继续。",
+                    "Nexus 数据导入", 0x00000010,
+                )
+            except OSError:
+                print("旧 Nexus 进程尚未完全退出，请稍后重新打开 Nexus 完成导入。")
+            return 5
 
     if args.glow_preview:
         return glow_preview()
@@ -2417,12 +2902,63 @@ def main() -> int:
                 pass
         return 0
 
+    # 单实例检查必须早于待导入恢复，避免第二个进程在旧实例仍打开数据库时替换文件。
+    if not args.selftest and single_instance():
+        print("Nexus 已经在运行了（请查看桌面右下角）。")
+        return 0
+
+    # 导入必须在 Config 读取和 Store 打开之前替换数据库/配置。
+    from app.core.config import resolve_data_dir
+    from app.core.backup import apply_pending_import
+
+    import_result = None
+    import_error = ""
+    try:
+        import_result = None if args.selftest else apply_pending_import(resolve_data_dir())
+    except Exception as exc:
+        import_error = str(exc)
+        log.exception("启动前数据导入失败")
     try:
         config = Config()
     except ConfigError as e:
-        print(f"启动失败：{e}")
-        return 2
+        from app.core.backup import rollback_last_import
+
+        rolled = rollback_last_import(resolve_data_dir())
+        if rolled.get("ok"):
+            try:
+                config = Config()
+                import_error = "导入后的配置无法加载，已自动恢复导入前的数据。\n" + str(e)
+            except ConfigError as restore_exc:
+                print(f"恢复旧配置后仍无法启动：{restore_exc}")
+                return 2
+        else:
+            print(f"启动失败：{e}")
+            return 2
     setup_logging(config)
+    from app.core import audit as runtime_audit
+    runtime_audit.init(config.dir, role="selftest" if args.selftest else "gui")
+    if import_result:
+        if import_result.get("ok"):
+            log.info("数据导入完成，旧数据备份：%s", import_result.get("backup"))
+        else:
+            import_error = str(import_result.get("error") or "未知错误")
+            log.error("数据导入失败：%s", import_error)
+            if import_result.get("rollback_incomplete"):
+                print("旧数据未能完整还原，Nexus 停止启动。请保留并恢复备份目录："
+                      + str(import_result.get("backup") or import_result.get("transaction")))
+                return 6
+    if import_error and not args.selftest:
+        try:
+            user32 = ctypes.windll.user32
+            user32.MessageBoxW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p,
+                                           ctypes.c_wchar_p, ctypes.c_uint]
+            user32.MessageBoxW(
+                0,
+                "数据导入未完成，原有数据已尽量恢复。\n" + import_error,
+                "Nexus", 0x00000010,
+            )
+        except OSError:
+            print(import_error)
     if config.recovery_note and not args.selftest:
         try:
             user32 = ctypes.windll.user32
@@ -2432,7 +2968,28 @@ def main() -> int:
         except OSError:
             print(config.recovery_note)
 
-    store = Store(config.db_path, config.box)
+    try:
+        store = Store(config.db_path, config.box)
+        if import_result and import_result.get("ok") and not args.selftest:
+            from app.core.backup import commit_import
+            commit_import(config.dir)
+    except Exception as exc:
+        log.exception("数据库初始化失败")
+        from app.core.backup import rollback_last_import
+
+        rolled = rollback_last_import(config.dir)
+        if rolled.get("ok"):
+            try:
+                config = Config()
+                store = Store(config.db_path, config.box)
+                import_error = ("导入后的数据库无法打开，已自动恢复导入前的数据。\n"
+                                + str(exc))
+            except Exception as restore_exc:
+                print(f"数据库恢复后仍无法启动：{restore_exc}")
+                return 7
+        else:
+            print("数据库初始化失败，且没有可自动回滚的导入记录：" + str(exc))
+            return 7
     safety = Safety(config, store)
     registry = build_registry(config, safety, store)
 
@@ -2441,11 +2998,6 @@ def main() -> int:
             return selftest(config, store, safety, registry)
         finally:
             store.close()
-
-    if single_instance():
-        print("Nexus 已经在运行了（请查看桌面右下角）。")
-        store.close()
-        return 0
 
     try:
         from app.ui import launch

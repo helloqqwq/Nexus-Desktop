@@ -193,7 +193,8 @@ def _add_usage(total: dict, usage) -> None:
 
 
 def _run_subagent(config: Config, safety: Safety, registry: Registry, args: dict,
-                  cancel=None, workspace: str = "", session_id: int = 0) -> dict:
+                  cancel=None, workspace: str = "", session_id: int = 0,
+                  store=None) -> dict:
     kind = str(args.get("agent") or "explore").strip().lower()
     if kind not in SUBAGENT_KINDS:
         return {"ok": False, "error": f"未知子代理类型：{kind}"}
@@ -239,8 +240,20 @@ def _run_subagent(config: Config, safety: Safety, registry: Registry, args: dict
             result = llm.chat(messages, tools=([] if force else tools),
                               cancel=cancel, temperature=0.2)
         except Cancelled:
+            if store is not None and any(usage_total.values()):
+                store.add_usage_event(
+                    usage_total, session_id=session_id or None,
+                    kind=f"subagent:{kind}", provider=str(config.active_provider()),
+                    model=str(config.active_model()),
+                )
             return {"ok": False, "cancelled": True, "error": "已停止"}
         except LLMError as e:
+            if store is not None and any(usage_total.values()):
+                store.add_usage_event(
+                    usage_total, session_id=session_id or None,
+                    kind=f"subagent:{kind}", provider=str(config.active_provider()),
+                    model=str(config.active_model()),
+                )
             return {"ok": False, "error": e.message, "hint": e.hint}
         _add_usage(usage_total, result.get("usage"))
         text = str(result.get("text") or "").strip()
@@ -260,6 +273,12 @@ def _run_subagent(config: Config, safety: Safety, registry: Registry, args: dict
                 "changes": list(changes.values()),
                 "files": list(files.values()),
             }
+            if store is not None and any(usage_total.values()):
+                store.add_usage_event(
+                    usage_total, session_id=session_id or None,
+                    kind=f"subagent:{kind}", provider=str(config.active_provider()),
+                    model=str(config.active_model()),
+                )
             if any(usage_total.values()):
                 payload["usage"] = usage_total
             return payload
@@ -368,12 +387,18 @@ def _run_subagent(config: Config, safety: Safety, registry: Registry, args: dict
         "changes": list(changes.values()),
         "files": list(files.values()),
     }
+    if store is not None and any(usage_total.values()):
+        store.add_usage_event(
+            usage_total, session_id=session_id or None,
+            kind=f"subagent:{kind}", provider=str(config.active_provider()),
+            model=str(config.active_model()),
+        )
     if any(usage_total.values()):
         payload["usage"] = usage_total
     return payload
 
 
-def register(reg, config: Config, safety: Safety, registry: Registry) -> None:
+def register(reg, config: Config, safety: Safety, registry: Registry, store=None) -> None:
     def subagent(args: dict) -> dict:
         ctx = Registry.current_context() or {}
         return _run_subagent(
@@ -381,6 +406,7 @@ def register(reg, config: Config, safety: Safety, registry: Registry) -> None:
             cancel=ctx.get("cancel"),
             workspace=str(ctx.get("workspace") or ""),
             session_id=int(ctx.get("session_id") or 0),
+            store=store,
         )
 
     reg.add(Tool(

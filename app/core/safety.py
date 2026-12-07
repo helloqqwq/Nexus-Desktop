@@ -141,6 +141,10 @@ class Safety:
         if not for_write and any(part in low for part in DENY_READ_PARTS):
             raise PermissionError("该位置包含敏感凭据，Nexus 不会读取。")
 
+        # 完全访问：文件读写不再限制在固定目录内。读取仍保留凭据目录护栏。
+        if str(self.config.get("mode") or "supervised").lower() == "full":
+            return p
+
         roots = self.write_roots() if for_write else self.read_roots()
         target = p if for_write else p
         if not any(self._inside(target, r) or target == r for r in roots):

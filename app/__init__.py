@@ -1,7 +1,7 @@
 """Nexus —— 本地优先桌面智能助手。"""
 import os as _os
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 # OpenBLAS / OpenMP 默认按逻辑核心数预热线程缓冲区：numpy 2.x 在 24 核机器上
 # 一导入就提交近 800MB 私有内存。Nexus 的数值计算都是小矩阵，单线程足够，

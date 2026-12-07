@@ -28,8 +28,8 @@
     pluginWindows: {},
     pluginWindowZ: 50,
     pluginActiveKey: null,
-    memories: [],
-    editingMemory: null,
+    memoryLoaded: false,
+    dataStatsLoading: false,
     settings: {},
     settingsPage: 'groupAccount',
     settingsProvider: '',
@@ -72,6 +72,9 @@
     meta: {},
     sideSessions: [],
     sideLoaded: false,
+    sessionSort: (function () {
+      try { return localStorage.getItem('nexus.sessionSort') || 'recent'; } catch (e) { return 'recent'; }
+    })(),
     fileCache: null,
     lastUserText: '',
     lastAssistant: null,
@@ -119,6 +122,17 @@
     pptEdits: {},
     pptData: null,
     rpManualClosed: false,
+    vd: {
+      status: null, files: [], directories: [], inputMaps: {}, busy: false, timer: 0,
+      statusBusy: false, attachBusy: false, viewAttached: false, layoutTimer: 0,
+      lastFullStatus: 0, hls: null, videoUrl: '', videoRequested: false, videoStarting: false,
+      diagTimer: 0,
+      logs: [], seenTools: {}, runId: '', lastActionAt: 0, runtimeBusy: false,
+      lastVideoW: 0, lastVideoH: 0,
+      videoStartedAt: 0,
+      displayWidth: 0, displayHeight: 0, is4k: false,
+      fullscreen: false,
+    },
     voiceActive: false,
     voiceBase: '',
     voicePartial: '',
@@ -188,7 +202,14 @@
     try {
       return await a[name].apply(a, args);
     } catch (e) {
-      toast('操作失败：' + (e && e.message ? e.message : e));
+      const message = e && e.message ? e.message : String(e);
+      toast('操作失败：' + message);
+      if (name !== 'log_js' && window.reportFrontendError) {
+        window.reportFrontendError('api_call', 'API ' + name + ': ' + message, {
+          stack: e && e.stack ? e.stack : '',
+          source: 'pywebview:' + name,
+        });
+      }
       return null;
     }
   }
@@ -1037,9 +1058,18 @@
       case 'tool_start':
         setToolActivity(evt);
         addToolStart(evt);
+        vdToolStart(evt);
         break;
       case 'tool_end':
         addToolEnd(evt);
+        vdToolEnd(evt);
+        break;
+      case 'sandbox_action':
+      case 'computer_action':
+        vdShowPointer(evt);
+        break;
+      case 'sandbox_state':
+        renderVdStatus(evt);
         break;
       case 'confirm_request':
         openConfirm(evt);
@@ -1049,6 +1079,18 @@
         break;
       case 'notify':
         toast((evt.title ? evt.title + '：' : '') + (evt.message || ''));
+        break;
+      case 'game_state':
+        refreshGameStatus();
+        if (evt.state === 'playing') {
+          toast(TF('检测到游戏：{name}', { name: evt.game || '' }));
+        } else if (evt.state === 'idle') {
+          toast(T('游戏结束，已恢复系统设置'));
+        } else if (evt.state === 'optimized') {
+          toast(T('已开启游戏优化'));
+        } else if (evt.state === 'boost_closed') {
+          toast(TF('已关闭：{names}', { names: (evt.closed || []).join('、') }));
+        }
         break;
       case 'activity':
         if (evt.text) setActivity(String(evt.text), 'plugin');
@@ -1198,11 +1240,55 @@
     }
   }
 
+  const auditRing = [];
+  const auditDeltaCounts = {};
+  const auditOriginalEvent = onEvent;
+  function auditSummary(event) {
+    const item = { ts: Date.now(), type: event.type || '' };
+    const keys = ['run_id','session_id','status','action','name','id','ok','ms',
+      'before','after','used','limit','percent','threshold','scope','code','manual'];
+    keys.forEach(function (key) {
+      if (event[key] !== undefined) item[key] = event[key];
+    });
+    return item;
+  }
   window.Nexus = {
-    onEvent: onEvent,
+    onEvent: function (event) {
+      try {
+        if (event.type === 'assistant_delta' || event.type === 'reasoning_delta') {
+          const rid = event.run_id || '-';
+          auditDeltaCounts[rid] = (auditDeltaCounts[rid] || 0) + 1;
+        } else {
+          auditRing.push(auditSummary(event));
+          if (auditRing.length > 240) auditRing.shift();
+        }
+      } catch (_) { /* 证据采集不得影响对话 */ }
+      return auditOriginalEvent.apply(this, arguments);
+    },
     focusInput: function () {
       switchView('chat');
       setTimeout(function () { $('#input').focus(); }, 30);
+    },
+  };
+  window.NexusAudit = {
+    snapshot: function () {
+      const video = $('#vdVideo');
+      const rect = video ? video.getBoundingClientRect() : null;
+      return {
+        ring: auditRing.slice(-80), delta_counts: Object.assign({}, auditDeltaCounts),
+        session_id: S.sessionId, run_id: S.runId, streaming: S.streaming,
+        compressing: S.compressing, view: S.view, right_tab: S.rpActive,
+        viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio },
+        right_open: S.rightOpen,
+        video: video ? {
+          rect: rect ? { w: Math.round(rect.width), h: Math.round(rect.height) } : null,
+          videoWidth: video.videoWidth, videoHeight: video.videoHeight,
+          readyState: video.readyState, networkState: video.networkState,
+          paused: video.paused, currentTime: video.currentTime,
+          error: video.error ? { code: video.error.code, message: video.error.message } : null,
+          display: { w: S.vd.displayWidth, h: S.vd.displayHeight },
+        } : null,
+      };
     },
   };
 
@@ -1244,7 +1330,13 @@
     if (S.streaming) return;
     text = (text || '').trim();
     if (!text && !S.attachments.length) return;
-    const attachments = S.attachments.slice();
+    let imageCount = 0;
+    const attachments = S.attachments.slice().filter(function (a) {
+      if (!a || a.type !== 'image') return true;
+      imageCount += 1;
+      return imageCount <= 4;
+    });
+    if (imageCount > 4) toast(T('图片最多发送 4 张，已忽略其余图片'));
     const activeSkill = S.activeSkill ? { id: S.activeSkill.id, name: S.activeSkill.name } : null;
     if (!opts.skipUser) addUser(text, attachments, activeSkill);
     $('#input').value = '';
@@ -1387,11 +1479,10 @@
   async function handleFiles(fileList) {
     const files = Array.prototype.slice.call(fileList || []);
     if (!files.length) return;
-    for (let i = 0; i < files.length && i < 6; i++) {
+    for (let i = 0; i < files.length; i++) {
       const file = files[i];
       const name = file.name || '文件';
       if ((file.type || '').indexOf('image/') === 0) {
-        if (file.size > 8 * 1024 * 1024) { toast(name + ' 超过 8MB，已跳过'); continue; }
         const dataUrl = await readAsDataUrl(file);
         const comma = dataUrl.indexOf(',');
         S.attachments.push({
@@ -1399,9 +1490,9 @@
           base64: comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl,
           data_url: dataUrl,
         });
-      } else if (isTextFile(name) && file.size <= 512 * 1024) {
+      } else if (isTextFile(name)) {
         const text = await readAsText(file);
-        S.attachments.push({ type: 'file', name: name, text: text.slice(0, 32000) });
+        S.attachments.push({ type: 'file', name: name, text: text });
       } else {
         toast(name + '：暂不支持该类型，可用 /file 引用路径');
         continue;
@@ -1921,6 +2012,7 @@
     panel.classList.add('open');
     S.rightOpen = true;
     $('#rpToggle').classList.add('active');
+    updateVdStreaming();
     startTreePoller();
     // 打开右侧栏时按当前会话重新取根：有工作区显示工作区，否则显示输出目录。
     await loadTree();
@@ -1946,6 +2038,7 @@
       }, 300);
     }
     S.rightOpen = false;
+    updateVdStreaming();
     syncEmbeds();
     const toggle = $('#rpToggle');
     if (toggle) toggle.classList.remove('active');
@@ -1971,6 +2064,7 @@
     rpSyncTimer = setTimeout(function () {
       const inner = activeInner(rpTabById(S.rpActive));
       if (inner && inner.kind === 'browser' && inner.viewId && S.rightOpen) syncBrowserRect(inner);
+      if (vdVisible()) scheduleVdLayout();
     }, 90);
   }
 
@@ -2050,6 +2144,10 @@
       name: '终端',
       ico: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="3.2" width="11.6" height="9.6" rx="2"/><path d="m5.2 6.6 1.8 1.5-1.8 1.5M8.8 9.8h2.4"/></svg>',
     },
+    sandbox: {
+      name: '模型电脑',
+      ico: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.8" width="12" height="9.2" rx="1.6"/><path d="M5.4 14h5.2M8 12v2"/><path d="m6.2 6 2.1 1.6L6.2 9.2"/></svg>',
+    },
   };
 
   function rpTabById(id) {
@@ -2111,6 +2209,7 @@
     if (inner && inner.kind === 'terminal') {
       requestAnimationFrame(function () { fitTerminal(inner); });
     }
+    updateVdStreaming();
     syncEmbeds();
   }
 
@@ -2129,6 +2228,11 @@
     if (!tab.closable) return;
     if (tab.inner) tab.inner.slice().forEach(releaseInner);
     if (tab.view) tab.view.remove();
+    if (tab.kind === 'sandbox') {
+      stopVdStreaming();
+      // 保留标签对象与时间线，下次从 + 菜单重新打开。
+      S.vd.detachedTab = tab;
+    }
     S.rpTabs.splice(idx, 1);
     if (S.rpActive === id) {
       const next = S.rpTabs[Math.min(idx, S.rpTabs.length - 1)];
@@ -2205,6 +2309,8 @@
         owner.id === ws.id && inner.id === ws.innerActive;
       showEmbed(inner, visible);
     });
+    if (vdVisible() && !vdOverlayOpen()) syncVdViewRect();
+    else vdSetViewVisible(false);
   }
 
   function anyMenuOpen() {
@@ -2556,6 +2662,7 @@
     if (ws) { activateRpTab(ws.id); return ws; }
     if (kind === 'browser') return mountBrowserWorkspace();
     if (kind === 'terminal') return mountTerminalWorkspace();
+    if (kind === 'sandbox') return mountSandboxWorkspace();
     return rpTabById('editor');
   }
 
@@ -3967,6 +4074,28 @@
     const text = S.view === 'chat' ? (S.sessionTitle === '新对话' ? T('新对话') : S.sessionTitle)
       : (S.view === 'history' ? T('历史') : T('设置'));
     $('#viewTitle').textContent = text || T('新对话');
+    layoutTopbar();
+  }
+
+  /* 顶栏按可用宽度从右往左逐级收起，避免窄窗时与右侧窗口按钮重叠 */
+  let topbarRaf = 0;
+  function layoutTopbar() {
+    const bar = $('#topbar');
+    if (!bar) return;
+    cancelAnimationFrame(topbarRaf);
+    topbarRaf = requestAnimationFrame(function () {
+      const left = bar.querySelector('.topbar-left');
+      if (!left) return;
+      bar.removeAttribute('data-compact');
+      // 测量时禁止弹性压缩，否则标题与标签会先被挤瘦，收纳顺序就乱了
+      bar.setAttribute('data-measuring', '1');
+      let level = 0;
+      while (level < 5 && left.scrollWidth > left.clientWidth + 1) {
+        level += 1;
+        bar.setAttribute('data-compact', String(level));
+      }
+      bar.removeAttribute('data-measuring');
+    });
   }
 
   function playWinAnim() {
@@ -4081,42 +4210,164 @@
   }
 
   async function loadSideSessions() {
-    const res = await call('history_list', { kind: 'sessions', limit: 14 });
+    const res = await call('history_list', { kind: 'sessions' });
     if (!res || !res.ok) return;
     S.sideSessions = res.items || [];
     S.sideLoaded = true;
     renderSideSessions();
   }
 
+  const SESSION_SORTS = ['recent', 'created', 'az', 'za', 'workspace'];
+
+  function sessionSortMode() {
+    const mode = String(S.sessionSort || 'recent');
+    return SESSION_SORTS.indexOf(mode) >= 0 ? mode : 'recent';
+  }
+
+  function sessionTitle(it) {
+    return String((it && it.title) || T('新对话'));
+  }
+
+  function sessionStamp(it, key) {
+    const fallback = key === 'created_at' ? 'updated_at' : 'created_at';
+    return String((it && (it[key] || it[fallback])) || '');
+  }
+
+  function compareSessionTitle(a, b) {
+    const left = sessionTitle(a);
+    const right = sessionTitle(b);
+    try {
+      return left.localeCompare(right, 'zh-Hans-CN', { numeric: true, sensitivity: 'base' });
+    } catch (e) {
+      return left < right ? -1 : (left > right ? 1 : 0);
+    }
+  }
+
+  function sortSideSessions(items) {
+    const list = (items || []).slice();
+    const mode = sessionSortMode();
+    if (mode === 'created') {
+      list.sort(function (a, b) {
+        return sessionStamp(b, 'created_at').localeCompare(sessionStamp(a, 'created_at'));
+      });
+    } else if (mode === 'az' || mode === 'za') {
+      list.sort(function (a, b) {
+        return mode === 'az' ? compareSessionTitle(a, b) : -compareSessionTitle(a, b);
+      });
+    } else {
+      list.sort(function (a, b) {
+        return sessionStamp(b, 'updated_at').localeCompare(sessionStamp(a, 'updated_at'));
+      });
+    }
+    return list;
+  }
+
+  function workspaceName(path) {
+    const text = String(path || '').replace(/[\\/]+$/, '');
+    if (!text) return T('未选择工作区');
+    const parts = text.split(/[\\/]/);
+    return parts[parts.length - 1] || text;
+  }
+
+  function sideSessionRow(it) {
+    const row = document.createElement('div');
+    row.className = 'side-item' + (String(it.id) === String(S.sessionId) ? ' active' : '');
+    const stamp = sessionSortMode() === 'created' ? it.created_at : it.updated_at;
+    row.innerHTML =
+      '<span class="side-item-title">' + esc(it.title || T('新对话')) + '</span>' +
+      '<span class="side-item-time">' + esc(relativeTime(stamp)) + '</span>' +
+      '<button class="side-item-del" title="' + esc(T('删除')) + '">×</button>';
+    row.addEventListener('click', function (e) {
+      if (e.target.closest('.side-item-del')) return;
+      if (String(it.id) === String(S.sessionId) && S.view === 'chat') return;
+      openSession(it.id);
+      if (window.innerWidth < 900) setSidebar(true);
+    });
+    row.querySelector('.side-item-del').addEventListener('click', async function (e) {
+      e.stopPropagation();
+      await call('history_delete', { id: it.id });
+      if (String(it.id) === String(S.sessionId)) newChat();
+      loadSideSessions();
+    });
+    return row;
+  }
+
   function renderSideSessions() {
     const box = $('#sideSessions');
     if (!box) return;
-    if (!S.sideSessions.length) {
+    const items = S.sideSessions || [];
+    if (!items.length) {
       box.innerHTML = '<div class="side-empty">' + T('还没有对话') + '</div>';
       return;
     }
     box.innerHTML = '';
-    S.sideSessions.forEach(function (it) {
-      const row = document.createElement('div');
-      row.className = 'side-item' + (String(it.id) === String(S.sessionId) ? ' active' : '');
-      row.innerHTML =
-        '<span class="side-item-title">' + esc(it.title || T('新对话')) + '</span>' +
-        '<span class="side-item-time">' + esc(relativeTime(it.updated_at)) + '</span>' +
-        '<button class="side-item-del" title="' + esc(T('删除')) + '">×</button>';
-      row.addEventListener('click', function (e) {
-        if (e.target.closest('.side-item-del')) return;
-        if (String(it.id) === String(S.sessionId) && S.view === 'chat') return;
-        openSession(it.id);
-        if (window.innerWidth < 900) setSidebar(true);
+    const mode = sessionSortMode();
+    if (mode !== 'workspace') {
+      sortSideSessions(items).forEach(function (it) {
+        box.appendChild(sideSessionRow(it));
       });
-      row.querySelector('.side-item-del').addEventListener('click', async function (e) {
-        e.stopPropagation();
-        await call('history_delete', { id: it.id });
-        if (String(it.id) === String(S.sessionId)) newChat();
-        loadSideSessions();
-      });
-      box.appendChild(row);
+      return;
+    }
+    // 工作区分类：按工作区聚合，组内按最近活跃排序，组之间用分隔线隔开。
+    const groups = new Map();
+    items.forEach(function (it) {
+      const key = String(it.workspace || '');
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(it);
     });
+    const ordered = Array.from(groups.entries());
+    ordered.sort(function (a, b) {
+      if (!a[0]) return 1;
+      if (!b[0]) return -1;
+      const left = workspaceName(a[0]);
+      const right = workspaceName(b[0]);
+      try {
+        return left.localeCompare(right, 'zh-Hans-CN', { numeric: true, sensitivity: 'base' });
+      } catch (e) {
+        return left < right ? -1 : 1;
+      }
+    });
+    ordered.forEach(function (entry) {
+      const path = entry[0];
+      const group = document.createElement('div');
+      group.className = 'side-group';
+      const label = document.createElement('div');
+      label.className = 'side-group-label';
+      if (path) label.title = path;
+      label.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>' +
+        '<span class="side-group-name">' + esc(workspaceName(path)) + '</span>' +
+        '<span class="side-group-count">' + entry[1].length + '</span>';
+      group.appendChild(label);
+      entry[1].slice().sort(function (a, b) {
+        return sessionStamp(b, 'updated_at').localeCompare(sessionStamp(a, 'updated_at'));
+      }).forEach(function (it) {
+        group.appendChild(sideSessionRow(it));
+      });
+      box.appendChild(group);
+    });
+  }
+
+  function syncSessionSortMenu() {
+    const menu = $('#sessionSortMenu');
+    if (!menu) return;
+    const mode = sessionSortMode();
+    Array.prototype.slice.call(menu.querySelectorAll('[data-sort]')).forEach(function (row) {
+      row.dataset.selected = row.dataset.sort === mode ? '1' : '0';
+    });
+  }
+
+  function closeSessionSortMenu() {
+    const menu = $('#sessionSortMenu');
+    if (menu) menu.hidden = true;
+  }
+
+  function toggleSessionSortMenu() {
+    const menu = $('#sessionSortMenu');
+    if (!menu) return;
+    menu.hidden = !menu.hidden;
+    if (!menu.hidden) syncSessionSortMenu();
   }
 
   function setSidebar(collapsed, transient) {
@@ -4143,7 +4394,7 @@
     list.innerHTML = '<div class="hist-empty">' + T('加载中…') + '</div>';
     const res = kind === 'schedules'
       ? await call('schedule_list')
-      : await call('history_list', { kind: kind, limit: 40 });
+      : await call('history_list', { kind: kind });
     if (!res || !res.ok) { list.innerHTML = '<div class="hist-empty">' + T('加载失败') + '</div>'; return; }
     const items = res.items || [];
     if (!items.length) {
@@ -4297,7 +4548,15 @@
     rows.forEach(function (m) {
       if (m.role === 'user') {
         const skillName = m.meta && m.meta.skill_name;
-        addUser(m.content || '', [], skillName ? { name: skillName } : null);
+        const savedAttachments = (m.meta && m.meta.attachments) || [];
+        const displayAttachments = savedAttachments.map(function (a) {
+          if (a.type === 'image') {
+            const data = a.data || a.base64 || '';
+            return { type: 'image', data_url: a.data_url || (data.indexOf('data:') === 0 ? data : 'data:image/png;base64,' + data) };
+          }
+          return { type: 'file', name: a.name || T('文本附件') };
+        });
+        addUser(m.content || '', displayAttachments, skillName ? { name: skillName } : null);
         S.lastUserText = m.content || S.lastUserText;
       } else if (m.role === 'assistant') {
         const calls = m.meta && m.meta.tool_calls;
@@ -4498,6 +4757,34 @@
     ui_find: ['查找控件', 'screen'],
     ui_act: ['操作界面', 'screen'],
     release_control: ['交还控制权', 'screen'],
+    computer_status: ['查看模型电脑', 'screen'],
+    computer_preflight: ['检查模型电脑', 'screen'],
+    computer_prepare_runtime: ['准备运行环境', 'cmd'],
+    computer_enable: ['启用模型电脑', 'app'],
+    computer_start: ['启动模型电脑', 'screen'],
+    computer_exec: ['电脑内执行', 'cmd'],
+    computer_files: ['管理电脑文件', 'write'],
+    computer_pointer: ['操作电脑指针', 'screen'],
+    computer_keyboard: ['发送电脑快捷键', 'screen'],
+    computer_ui_windows: ['查看电脑窗口', 'screen'],
+    computer_ui_tree: ['读取电脑界面', 'screen'],
+    computer_ui_find: ['查找电脑控件', 'screen'],
+    computer_ui_act: ['操作电脑界面', 'screen'],
+    computer_screenshot: ['截取电脑画面', 'screen'],
+    computer_stop: ['关闭并清除电脑', 'screen'],
+    computer_export: ['导出电脑文件', 'app'],
+    sandbox_status: ['查看模型电脑', 'screen'],
+    sandbox_preflight: ['检查模型电脑', 'screen'],
+    sandbox_enable: ['启用沙箱功能', 'app'],
+    sandbox_start: ['启动模型电脑', 'screen'],
+    sandbox_exec: ['电脑内执行', 'cmd'],
+    sandbox_ui_windows: ['查看电脑窗口', 'screen'],
+    sandbox_ui_tree: ['读取电脑界面', 'screen'],
+    sandbox_ui_find: ['查找电脑控件', 'screen'],
+    sandbox_ui_act: ['操作电脑界面', 'screen'],
+    sandbox_screenshot: ['截取电脑画面', 'screen'],
+    sandbox_stop: ['关闭并清除电脑', 'screen'],
+    sandbox_export: ['导出电脑文件', 'app'],
     app_open: ['打开文件', 'app'],
     app_launch: ['打开程序', 'app'],
     skill_use: ['读取技能', 'skill'],
@@ -4585,6 +4872,9 @@
     if ($('#setPluginsAutoload')) $('#setPluginsAutoload').checked = data.plugins_autoload !== false;
     if ($('#setPluginsAllowUi')) $('#setPluginsAllowUi').checked = data.plugins_allow_ui !== false;
     if ($('#setPluginsIdle')) $('#setPluginsIdle').value = data.plugins_idle_seconds || 180;
+    if ($('#setGameGuard')) $('#setGameGuard').checked = data.game_guard !== false;
+    if ($('#setGamePrompt')) $('#setGamePrompt').checked = data.game_prompt !== false;
+    if ($('#setGameAuto')) $('#setGameAuto').checked = !!data.game_auto_optimize;
     if ($('#setLanguage')) $('#setLanguage').value = data.language || 'zh';
     if (data.profile) applyProfile(data.profile);
     const limit = Number(data.context_limit || 131072) >= 600000 ? 1048576 : 131072;
@@ -5213,6 +5503,7 @@
         closePluginWindow(btn.dataset.close);
       });
     });
+    layoutTopbar();
   }
 
   function updatePluginTabsActive() {
@@ -5850,104 +6141,155 @@
     }
   });
 
-  /* ---------------- 记忆 ---------------- */
-  function memoryCategoryLabel(cat) {
-    if (cat === 'habit') return T('习惯');
-    if (cat === 'fact') return T('事实');
-    return T('偏好');
+  /* ---------------- 记忆：单一 Markdown 文档 ---------------- */
+  async function loadMemory(force) {
+    const editor = $('#memoryEditor');
+    if (!editor) return;
+    if (S.memoryLoaded && !force) return;
+    const res = await call('memory', 'read');
+    if (res && res.ok) {
+      editor.value = res.content || '';
+      S.memoryLoaded = true;
+    } else toast((res && res.error) || T('记忆读取失败'));
   }
 
-  async function loadMemory() {
-    const res = await call('memory', 'list');
-    if (res && res.ok) S.memories = res.items || [];
-    renderMemory();
-  }
-
-  function renderMemory() {
-    const box = $('#memoryList');
-    if (!box) return;
-    if (!S.memories.length) {
-      box.innerHTML = '<div class="memory-empty">' + T('还没有记忆。模型会在你表达偏好时自动记下，也可以在这里手动添加。') + '</div>';
-      return;
-    }
-    box.innerHTML = S.memories.map(function (m) {
-      return '<div class="memory-item" data-id="' + esc(m.id) + '">' +
-        '<span class="memory-cat">' + esc(memoryCategoryLabel(m.category)) + '</span>' +
-        '<span class="memory-text">' + esc(m.text) + '</span>' +
-        '<span class="memory-actions">' +
-          '<button class="icon-btn" data-act="edit" title="' + T('编辑') + '" aria-label="' + T('编辑') + '">✎</button>' +
-          '<button class="icon-btn" data-act="delete" title="' + T('删除') + '" aria-label="' + T('删除') + '">×</button>' +
-        '</span>' +
-      '</div>';
-    }).join('');
-    Array.prototype.slice.call(box.querySelectorAll('[data-act]')).forEach(function (el) {
-      el.addEventListener('click', function () {
-        const row = el.closest('.memory-item');
-        if (!row) return;
-        const item = S.memories.filter(function (m) { return String(m.id) === row.dataset.id; })[0];
-        if (!item) return;
-        if (el.dataset.act === 'edit') openMemoryEditor(item);
-        else deleteMemoryItem(item.id);
-      });
-    });
-  }
-
-  function openMemoryEditor(item) {
-    S.editingMemory = item || null;
-    $('#memoryEditText').value = item ? item.text : '';
-    $('#memoryEditCategory').value = item ? (item.category || 'preference') : 'preference';
-    $('#memoryEditDelete').hidden = !item;
-    $('#memoryMask').hidden = false;
-    setTimeout(function () { $('#memoryEditText').focus(); }, 30);
-  }
-
-  function closeMemoryEditor() {
-    $('#memoryMask').hidden = true;
-    S.editingMemory = null;
-  }
-
-  async function saveMemoryEditor() {
-    const text = ($('#memoryEditText').value || '').trim();
-    if (!text) { toast(T('记忆内容不能为空')); return; }
-    const category = $('#memoryEditCategory').value;
-    const res = S.editingMemory
-      ? await call('memory', 'update', { id: S.editingMemory.id, text: text, category: category })
-      : await call('memory', 'add', { text: text, category: category });
+  async function saveMemoryDocument() {
+    const editor = $('#memoryEditor');
+    if (!editor) return;
+    const content = editor.value.trim();
+    if (!content) { toast(T('记忆内容不能为空；如需清空请点击清空记忆')); return; }
+    const res = await call('memory', 'save', { content: content });
     if (!res || !res.ok) { toast((res && res.error) || T('保存失败')); return; }
-    S.memories = res.items || S.memories;
-    closeMemoryEditor();
-    renderMemory();
+    editor.value = res.content || content;
     toast(T('记忆已保存'));
   }
 
-  async function addMemory() {
-    const input = $('#memoryInput');
-    const text = (input.value || '').trim();
-    if (!text) { toast(T('先写一句要记住的内容')); return; }
-    const res = await call('memory', 'add', { text: text, category: $('#memoryCategory').value });
-    if (!res || !res.ok) { toast((res && res.error) || T('添加失败')); return; }
-    input.value = '';
-    S.memories = res.items || [];
-    renderMemory();
-    toast(T('已添加'));
-  }
-
-  async function deleteMemoryItem(id) {
-    if (!window.confirm(T('删除这条记忆？'))) return;
-    const res = await call('memory', 'delete', { id: id });
-    if (!res || !res.ok) { toast((res && res.error) || T('删除失败')); return; }
-    S.memories = res.items || [];
-    renderMemory();
-  }
-
   async function clearMemory() {
-    if (!S.memories.length) { toast(T('还没有记忆')); return; }
+    const editor = $('#memoryEditor');
+    if (!editor || !editor.value.trim()) { toast(T('还没有记忆')); return; }
     if (!window.confirm(T('清空全部长期记忆？此操作不可撤销。'))) return;
     const res = await call('memory', 'clear');
     if (!res || !res.ok) { toast((res && res.error) || T('清空失败')); return; }
-    S.memories = [];
-    renderMemory();
+    editor.value = '';
     toast(T('记忆已清空'));
+  }
+
+  /* ---------------- 数据页与加密备份 ---------------- */
+  function setDataStatus(id, text, kind) {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = 'field-status' + (kind ? ' ' + kind : '');
+  }
+
+  async function loadDataStats(force) {
+    if (!force && S.dataStatsLoading) return;
+    S.dataStatsLoading = true;
+    const res = await call('data_stats');
+    S.dataStatsLoading = false;
+    if (!res || !res.ok) return;
+    const usage = res.usage || {};
+    $('#dataTokenTotal').textContent = fmtTokens(usage.total || 0);
+    $('#dataTokenExact').textContent = fmtNum(usage.total || 0) + ' tokens';
+    $('#dataInput').textContent = fmtNum(usage.input || 0);
+    $('#dataOutput').textContent = fmtNum(usage.output || 0);
+    $('#dataCacheRead').textContent = fmtNum(usage.cache_read || 0);
+    $('#dataCacheWrite').textContent = fmtNum(usage.cache_write || 0);
+    const counts = res.counts || {};
+    $('#dataSessions').textContent = fmtNum(counts.sessions || 0);
+    $('#dataMessages').textContent = fmtNum(counts.messages || 0);
+    $('#dataTools').textContent = fmtNum(counts.tool_runs || 0);
+    $('#dataFiles').textContent = fmtNum(counts.files || 0);
+    $('#dataSchedules').textContent = fmtNum(counts.schedules || 0);
+    $('#dataAudit').textContent = fmtNum(counts.audit || 0);
+    $('#dataDbSize').textContent = fmtSize(res.database_bytes || 0);
+    $('#dataUserSize').textContent = fmtSize(res.user_bytes || 0);
+    const range = $('#dataUsageRange');
+    if (range) {
+      const first = res.first_at || '';
+      const last = res.last_at || '';
+      range.textContent = first
+        ? T('统计范围：{first} 至 {last}。真实用量包含主对话、子代理、上下文交接与自动命名；未回传用量的历史不会估算补记。')
+          .replace('{first}', first).replace('{last}', last || '—')
+        : T('统计供应商返回的真实用量，包含主对话、子代理、上下文交接与自动命名；历史缺失用量不会虚构。');
+    }
+    const first = $('#dataFirstAt');
+    if (first) {
+      first.textContent = res.first_at
+        ? T('最早消息时间：{time}；数据目录：{dir}')
+          .replace('{time}', res.first_at).replace('{dir}', res.data_dir || '')
+        : (res.data_dir || '');
+      first.title = res.data_dir || '';
+    }
+    const models = res.models || [];
+    $('#dataModelList').innerHTML = models.slice(0, 12).map(function (item) {
+      return '<div class="data-model-row"><span title="' + esc(item.model) + '">' +
+        esc(item.model || T('未知模型')) + '</span><b>' +
+        fmtNum(item.total || 0) + ' tokens</b></div>';
+    }).join('');
+  }
+
+  async function exportUserData() {
+    const password = $('#dataExportPassword').value;
+    const confirm = $('#dataExportConfirm').value;
+    if (password.length < 12) {
+      setDataStatus('#dataExportStatus', T('密码至少需要 12 个字符'), 'fail');
+      return;
+    }
+    if (password !== confirm) {
+      setDataStatus('#dataExportStatus', T('两次输入的密码不一致'), 'fail');
+      return;
+    }
+    const btn = $('#dataExportBtn');
+    $('#dataExportPassword').value = '';
+    $('#dataExportConfirm').value = '';
+    btn.disabled = true;
+    setDataStatus('#dataExportStatus', T('正在生成加密备份…'));
+    try {
+      const res = await call('data_export', { password: password, confirm: confirm });
+      if (!res) { setDataStatus('#dataExportStatus', ''); return; }
+      if (res.cancelled) { setDataStatus('#dataExportStatus', ''); return; }
+      if (!res.ok) {
+        setDataStatus('#dataExportStatus', res.error || T('导出失败'), 'fail');
+        return;
+      }
+      setDataStatus('#dataExportStatus',
+        T('已导出 {size}，共 {count} 个文件').replace('{size}', fmtSize(res.size)).replace('{count}', res.files), 'ok');
+      if (window.confirm(T('加密备份已生成。是否在文件夹中显示？'))) {
+        call('reveal_path', res.path);
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function importUserData() {
+    const path = $('#dataImportPath').value.trim();
+    const password = $('#dataImportPassword').value;
+    if (!path) { setDataStatus('#dataImportStatus', T('请先选择备份文件'), 'fail'); return; }
+    if (!password) { setDataStatus('#dataImportStatus', T('请输入备份密码'), 'fail'); return; }
+    if (!window.confirm(T('导入将替换当前全部用户数据。当前数据会先保留可回滚副本，确定继续吗？'))) return;
+    const btn = $('#dataImportBtn');
+    $('#dataImportPassword').value = '';
+    btn.disabled = true;
+    setDataStatus('#dataImportStatus', T('正在校验密码、完整性和文件清单…'));
+    try {
+      const res = await call('data_import', { path: path, password: password });
+      if (!res || !res.ok) {
+        setDataStatus('#dataImportStatus', (res && res.error) || T('导入失败'), 'fail');
+        return;
+      }
+      setDataStatus('#dataImportStatus', T('验证成功，需要重启 Nexus 完成恢复'), 'ok');
+      if (window.confirm(T('备份验证成功。现在退出并自动重启 Nexus 完成导入吗？'))) {
+        const restarted = await call('data_restart');
+        if (!restarted || !restarted.ok) {
+          setDataStatus('#dataImportStatus', (restarted && restarted.error) ||
+            T('请手动退出并重新打开 Nexus'), 'fail');
+        }
+      }
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   /* ---------------- 设置分页与厂商 ---------------- */
@@ -5972,14 +6314,106 @@
     });
     const box = $('.settings-pages');
     if (box) box.scrollTop = 0;
-    if (target === 'groupPerf') refreshPerfStats(true);
+    if (target === 'groupPerf') { refreshPerfStats(true); refreshGameStatus(); refreshBoost(); }
     if (target === 'groupModel') renderProviderGrid();
     if (target === 'groupSkills') { loadSkills(); loadPrompts(); }
     if (target === 'groupPlugins') loadPlugins();
     if (target === 'groupAppearance') syncAppearanceControls(S.settings || {});
-    if (target === 'groupMemory') loadMemory();
+    if (target === 'groupMemory') loadMemory(true);
+    if (target === 'groupFiles') loadDataStats();
     const skillsBtn = $('#skillsNavBtn');
     if (skillsBtn && target !== 'groupSkills') skillsBtn.classList.remove('active');
+  }
+
+  /* ---------------- 设置项搜索 ---------------- */
+  let settingsSearchTimer = 0;
+
+  function buildSettingsIndex() {
+    const out = [];
+    const seen = Object.create(null);
+    Array.prototype.slice.call(document.querySelectorAll('.settings-page')).forEach(function (page) {
+      const pageId = page.dataset.page;
+      const nav = document.querySelector('.settings-nav-item[data-target="' + pageId + '"]');
+      const pageLabel = nav ? nav.textContent.trim() : '';
+      Array.prototype.slice.call(page.querySelectorAll(
+        '.group-title, .settings-title, .field > span:first-child, .switch-row > span, .perf-label'
+      )).forEach(function (el) {
+        const label = (el.textContent || '').trim();
+        if (!label) return;
+        const key = pageId + '|' + label;
+        if (seen[key]) return;
+        seen[key] = 1;
+        out.push({ page: pageId, pageLabel: pageLabel, label: label, el: el });
+      });
+    });
+    return out;
+  }
+
+  function runSettingsSearch(query) {
+    const box = $('#settingsSearchResults');
+    if (!box) return;
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    const hits = buildSettingsIndex().filter(function (item) {
+      return item.label.toLowerCase().indexOf(q) >= 0 ||
+        item.pageLabel.toLowerCase().indexOf(q) >= 0;
+    }).slice(0, 12);
+    if (!hits.length) {
+      box.innerHTML = '<div class="settings-search-empty">' + esc(T('没有匹配的设置项')) + '</div>';
+      box.hidden = false;
+      return;
+    }
+    box.innerHTML = hits.map(function (item, i) {
+      return '<button type="button" class="settings-search-item" data-i="' + i + '">' +
+        '<span class="ssi-title">' + esc(item.label) + '</span>' +
+        '<span class="ssi-meta">' + esc(item.pageLabel) + '</span></button>';
+    }).join('');
+    box.hidden = false;
+    Array.prototype.slice.call(box.querySelectorAll('.settings-search-item')).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const item = hits[Number(btn.dataset.i)];
+        if (!item) return;
+        box.hidden = true;
+        showSettingsPage(item.page);
+        requestAnimationFrame(function () {
+          const target = item.el.closest('.group') || item.el;
+          try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+          catch (e) { target.scrollIntoView(); }
+          target.classList.remove('settings-hit');
+          void target.offsetWidth;
+          target.classList.add('settings-hit');
+          setTimeout(function () { target.classList.remove('settings-hit'); }, 1600);
+        });
+      });
+    });
+  }
+
+  function bindSettingsSearch() {
+    const input = $('#settingsSearch');
+    const box = $('#settingsSearchResults');
+    if (!input || !box) return;
+    input.addEventListener('input', function () {
+      clearTimeout(settingsSearchTimer);
+      settingsSearchTimer = setTimeout(function () { runSettingsSearch(input.value); }, 120);
+    });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        input.value = '';
+        box.hidden = true;
+        input.blur();
+      }
+      if (e.key === 'Enter') {
+        const first = box.querySelector('.settings-search-item');
+        if (first) { e.preventDefault(); first.click(); }
+      }
+    });
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest('.settings-search')) box.hidden = true;
+    });
   }
 
   function renderProviderGrid() {
@@ -6379,6 +6813,1120 @@
     }
   }
 
+  async function refreshGameStatus() {
+    const res = await call('game_mode_status');
+    if (!res) return;
+    const el = $('#gameStatus');
+    if (el) {
+      let text = T('未检测到游戏');
+      if (res.enabled === false) text = T('游戏守护已关闭');
+      else if (res.game) text = TF('正在游戏：{name}', { name: res.game });
+      else if (res.launcher) text = TF('检测到平台：{name}', { name: res.launcher });
+      if (res.optimized) text += ' · ' + T('优化已开启');
+      el.textContent = text;
+      el.classList.toggle('on', !!res.optimized);
+    }
+    const status = $('#gameOptimizeStatus');
+    if (status) {
+      const warnings = (res.warnings || []).join('，');
+      const actions = (res.actions || []).join('，');
+      status.textContent = warnings || actions || '';
+      status.classList.toggle('warn', !!warnings.length);
+    }
+  }
+
+  async function runGameOptimize() {
+    const res = await call('game_mode_optimize');
+    if (res && res.ok) {
+      const warnings = (res.warnings || []).join('，');
+      toast(warnings || T('已开启游戏优化'));
+    }
+    refreshGameStatus();
+  }
+
+  async function runGameRestore() {
+    const res = await call('game_mode_restore');
+    if (res && res.ok) toast(T('已恢复默认设置'));
+    refreshGameStatus();
+  }
+
+  let boostItems = [];
+
+  async function refreshBoost() {
+    const box = $('#boostList');
+    const status = $('#boostStatus');
+    if (!box) return;
+    if (status) status.textContent = T('扫描中…');
+    const res = await call('game_boost_scan', { limit: 6 });
+    if (status) status.textContent = '';
+    boostItems = (res && res.items) ? res.items : [];
+    if (!boostItems.length) {
+      box.innerHTML = '<div class="field-note">' + esc(T('没有发现需要关闭的高开销程序。')) + '</div>';
+      return;
+    }
+    box.innerHTML = boostItems.map(function (item, i) {
+      return '<label class="boost-row" data-i="' + i + '">' +
+        '<input type="checkbox" checked>' +
+        '<span class="boost-name">' + esc(item.title || item.name || '') + '</span>' +
+        '<span class="boost-meta">' + Number(item.cpu || 0).toFixed(1) + '% · ' +
+          fmtMem(item.mem_mb) + '</span></label>';
+    }).join('');
+  }
+
+  async function closeBoost() {
+    const picks = [];
+    Array.prototype.slice.call(document.querySelectorAll('#boostList .boost-row')).forEach(function (row) {
+      const input = row.querySelector('input');
+      if (!input || !input.checked) return;
+      const item = boostItems[Number(row.dataset.i)];
+      if (item) picks.push({ pid: item.pid, name: item.name });
+    });
+    const status = $('#boostStatus');
+    if (!picks.length) {
+      if (status) status.textContent = T('请先勾选要关闭的程序');
+      return;
+    }
+    const res = await call('game_boost_close', {
+      items: picks,
+      force: $('#boostForce') ? $('#boostForce').checked : true,
+    });
+    if (!res) return;
+    const closed = res.closed || [];
+    const failed = res.failed || [];
+    if (closed.length) toast(TF('已关闭：{names}', { names: closed.join('、') }));
+    if (failed.length) toast(TF('关闭失败：{names}', { names: failed.join('、') }));
+    refreshBoost();
+  }
+
+  /* ---------------- 右侧模型电脑 ---------------- */
+  function mountSandboxWorkspace() {
+    const existing = rpTabByKind('sandbox');
+    if (existing) { activateRpTab(existing.id); return existing; }
+    const view = $('#rpViewSandbox');
+    const old = S.vd.detachedTab;
+    const tab = old || {
+      id: 'sandbox-' + (++S.rpSeq), kind: 'sandbox', title: T('模型电脑'),
+      closable: true, view: view,
+    };
+    S.vd.detachedTab = null;
+    if (!tab.view.parentNode) $('#rpViews').appendChild(tab.view);
+    mountRpTab(tab, tab.view);
+    refreshVdStatus();
+    return tab;
+  }
+
+  function vdVisible() {
+    return S.rightOpen && S.rpActive && S.rpActive.indexOf('sandbox-') === 0 &&
+      !document.hidden && rpTabByKind('sandbox');
+  }
+
+  function vdOverlayOpen() {
+    // 只按实际存在的浮层判断。embedSuppress 是全局标志，菜单或灯箱关闭后
+    // 可能残留为 true，会让模型电脑画面被永久隐藏。
+    return !!document.querySelector(
+      '.modal-mask:not([hidden]), .lightbox:not([hidden]), ' +
+      '.plugin-window:not([hidden]), .plugin-grid-pop:not([hidden])'
+    );
+  }
+
+  function stopVdStreaming() {
+    if (S.vd.timer) { clearTimeout(S.vd.timer); S.vd.timer = 0; }
+    if (S.vd.layoutTimer) { clearTimeout(S.vd.layoutTimer); S.vd.layoutTimer = 0; }
+    vdSetViewVisible(false);
+  }
+
+  function updateVdStreaming() {
+    if (vdVisible()) {
+      refreshVdStatus();
+      if (!S.vd.timer) S.vd.timer = setTimeout(vdStatusTick, 250);
+      requestAnimationFrame(function () { syncVdViewRect(); });
+    } else {
+      stopVdStreaming();
+    }
+  }
+
+  function vdSetViewVisible(visible) {
+    const video = $('#vdVideo');
+    if (!video) return;
+    const shouldShow = !!visible && vdVisible() && !vdOverlayOpen();
+    video.style.visibility = shouldShow ? 'visible' : 'hidden';
+    if (shouldShow) {
+      // 不再回调 syncVdViewRect，避免与布局同步互相递归。
+      if (S.vd.hls && video.paused) video.play().catch(function () {});
+    } else {
+      video.pause();
+    }
+  }
+
+  function vdViewportSize() {
+    const stage = $('#vdStage');
+    if (!stage) return { width: 0, height: 0 };
+    const available = stage.getBoundingClientRect();
+    const display = (S.vd.status && S.vd.status.display) || {};
+    let sw = Number(display.width || S.vd.displayWidth || 0);
+    let sh = Number(display.height || S.vd.displayHeight || 0);
+    if (!sw || !sh) {
+      const video = $('#vdVideo');
+      sw = Number(video && video.videoWidth || 0) || 16;
+      sh = Number(video && video.videoHeight || 0) || 9;
+    }
+    const width = Math.max(120, available.width);
+    const height = Math.max(80, available.height);
+    const scale = Math.min(width / sw, height / sh);
+    return {
+      width: Math.max(120, Math.round(sw * scale)),
+      height: Math.max(80, Math.round(sh * scale)),
+      screenW: sw, screenH: sh, scale: scale,
+    };
+  }
+
+  function syncVdViewRect() {
+    const wrap = $('#vdScreenWrap');
+    const stage = $('#vdStage');
+    if (!wrap || !stage) return;
+    if (!vdVisible() || vdOverlayOpen() || !(S.vd.status && S.vd.status.active)) {
+      vdSetViewVisible(false);
+      return;
+    }
+    const size = vdViewportSize();
+    wrap.style.width = size.width + 'px';
+    wrap.style.height = size.height + 'px';
+    wrap.style.aspectRatio = size.screenW + ' / ' + size.screenH;
+    // 关键：面板可见时必须把视频元素恢复为可见。此前只有隐藏分支，
+    // 面板打开后视频一直在后台播放却不可见，表现为黑屏且没有任何错误日志。
+    const video = $('#vdVideo');
+    if (video) {
+      video.style.visibility = 'visible';
+      if (S.vd.hls && video.paused) video.play().catch(function () {});
+    }
+    vdAttachView();
+    if (S.vd.hls) {
+      const connecting = $('#vdConnecting');
+      if (connecting && !$('#vdVideo').paused) connecting.hidden = true;
+    }
+  }
+
+  function vdDestroyPlayer() {
+    const vd = S.vd;
+    vdStopDiag();
+    if (vd.hls) {
+      try { vd.hls.destroy(); } catch (e) { /* ignore */ }
+      vd.hls = null;
+    }
+    const video = $('#vdVideo');
+    if (video) {
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      video.hidden = true;
+    }
+    if (vd.videoRequested) call('sandbox_video_stop', {});
+    vd.videoRequested = false;
+    vd.videoUrl = '';
+    vd.viewAttached = false;
+  }
+
+  function vdShowVideoError(message) {
+    const connecting = $('#vdConnecting');
+    const text = $('#vdConnectingText');
+    if (!connecting) return;
+    connecting.hidden = false;
+    connecting.classList.add('error');
+    if (text) text.textContent = message || T('视频画面连接失败，正在重试…');
+  }
+
+  function vdStartPlayer(info) {
+    const video = $('#vdVideo');
+    if (!video || !info || !info.base_url) return;
+    const url = info.base_url + info.playlist;
+    if (S.vd.videoUrl === url && S.vd.hls) return;
+    if (S.vd.hls) { try { S.vd.hls.destroy(); } catch (e) { /* ignore */ } }
+    S.vd.videoUrl = url;
+    S.vd.viewAttached = true;
+    video.hidden = false;
+    video.style.visibility = 'visible';
+    const connecting = $('#vdConnecting');
+    if (connecting) {
+      connecting.hidden = false;
+      connecting.classList.remove('error');
+    }
+    if (window.Hls && Hls.isSupported()) {
+      let retries = 0;
+      const attach = function () {
+        const hls = new Hls({
+          lowLatencyMode: false,
+          // 0.5 秒分片下 TARGETDURATION 仍为 1，同步窗口取 1 个目标时长即可；
+          // 之前取 2 时播放器稳定落后 2.7–3.5 秒。
+          liveSyncDurationCount: 1,
+          liveMaxLatencyDurationCount: 4,
+          maxBufferLength: 2,
+          backBufferLength: 2,
+          enableWorker: true,
+          manifestLoadingTimeOut: 15000,
+          manifestLoadingMaxRetry: 8,
+          levelLoadingMaxRetry: 8,
+          fragLoadingMaxRetry: 8,
+        });
+        S.vd.hls = hls;
+        hls.loadSource(url);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, function () {
+          video.play().catch(function () {});
+        });
+        hls.on(Hls.Events.FRAG_BUFFERED, function () {
+          if (connecting) connecting.hidden = true;
+          video.hidden = false;
+          S.vd.watchdog = 0;
+          vdStopDiag();
+        });
+        hls.on(Hls.Events.ERROR, function (_event, data) {
+          if (!data || !data.fatal) return;
+          const noLevels = !hls.levels || !hls.levels.length;
+          // 等待首个播放列表期间的重复 404 只记录前两次，避免刷爆诊断日志。
+          if (window.reportFrontendError && (!noLevels || retries < 2)) {
+            window.reportFrontendError('video_hls_' + String(data.type || 'unknown'),
+              'HLS fatal: ' + String(data.details || '') + ' ' +
+              (data.error && data.error.message ? data.error.message : ''), {
+                stack: data.error && data.error.stack,
+                source: data.url || url,
+              });
+          }
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            if (noLevels) {
+              // 播放列表还没生成时首次拉取会 404。hls.js 对 404 不做内部重试，
+              // startLoad() 也不会重新请求播放列表，只能重建实例后重试。
+              retries += 1;
+              if (retries > 12) {
+                try { hls.destroy(); } catch (e) { /* ignore */ }
+                if (S.vd.hls === hls) S.vd.hls = null;
+                S.vd.videoUrl = '';
+                S.vd.viewAttached = false;
+                S.vd.videoRequested = false;
+                S.vd.videoFailedAt = 0;
+                vdStopDiag();
+                return;
+              }
+              vdShowVideoError(T('视频流尚未就绪，正在等待编码器…'));
+              setTimeout(function () {
+                if (S.vd.hls !== hls) return;
+                try { hls.destroy(); } catch (e) { /* ignore */ }
+                S.vd.hls = null;
+                attach();
+              }, 1000);
+              return;
+            }
+            vdShowVideoError(T('视频流尚未就绪，正在等待编码器…'));
+            setTimeout(function () {
+              if (S.vd.hls === hls) hls.startLoad();
+            }, 1200);
+          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            try { hls.recoverMediaError(); } catch (e) { /* ignore */ }
+          } else {
+            vdShowVideoError(T('视频画面连接失败，正在重试…'));
+            hls.destroy();
+            if (S.vd.hls === hls) S.vd.hls = null;
+            S.vd.videoUrl = '';
+            // 允许下一轮状态轮询重新挂载并重启编码器，否则会永久停在失败状态。
+            S.vd.viewAttached = false;
+            S.vd.videoRequested = false;
+            S.vd.videoFailedAt = 0;
+            vdStopDiag();
+          }
+        });
+      };
+      attach();
+      vdStartDiag(url);
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = url;
+      video.play().catch(function () {});
+    } else {
+      vdShowVideoError(T('当前 WebView2 不支持 HLS 视频播放。'));
+    }
+    if (!video._vdBound) {
+      video._vdBound = true;
+      const hideOverlay = function () {
+        const box = $('#vdConnecting');
+        if (box) box.hidden = true;
+        video.hidden = false;
+        S.vd.watchdog = 0;
+        vdStopDiag();
+      };
+      video.addEventListener('playing', hideOverlay);
+      video.addEventListener('timeupdate', hideOverlay);
+    }
+  }
+
+  function vdHiddenHint() {
+    if (document.hidden) {
+      return T('窗口当前不可见（最小化或被遮挡），恢复可见后会自动重新连接画面。');
+    }
+    if (vdOverlayOpen()) return T('有弹层遮挡画面，关闭后会自动恢复。');
+    return T('视频画面连接失败，请查看诊断日志。');
+  }
+
+  function vdStopDiag() {
+    if (S.vd.diagTimer) {
+      clearInterval(S.vd.diagTimer);
+      S.vd.diagTimer = 0;
+    }
+  }
+
+  function vdStartDiag(url) {
+    vdStopDiag();
+    let ticks = 0;
+    S.vd.diagTimer = setInterval(function () {
+      ticks += 1;
+      const video = $('#vdVideo');
+      const wrap = $('#vdScreenWrap');
+      const box = $('#vdConnecting');
+      if (!video) { vdStopDiag(); return; }
+      const playing = !video.paused && video.currentTime > 0;
+      if (playing || ticks > 12) { vdStopDiag(); return; }
+      const hls = S.vd.hls;
+      const rect = wrap ? wrap.getBoundingClientRect() : null;
+      if (window.reportFrontendError) {
+        window.reportFrontendError('video_diag', 'video not playing yet (' + ticks + ')', {
+          source: url,
+          video: {
+            readyState: video.readyState,
+            networkState: video.networkState,
+            paused: video.paused,
+            currentTime: video.currentTime,
+            videoWidth: video.videoWidth,
+            videoHeight: video.videoHeight,
+            hidden: video.hidden,
+            visibility: video.style.visibility,
+            overlayHidden: box ? box.hidden : null,
+            wrapWidth: rect ? Math.round(rect.width) : 0,
+            wrapHeight: rect ? Math.round(rect.height) : 0,
+            levels: (hls && hls.levels) ? hls.levels.length : 0,
+            mediaAttached: !!(hls && hls.media),
+            mediaSourceState: (hls && hls.mediaSource) ? hls.mediaSource.readyState : '',
+            pageVisibility: document.visibilityState,
+            overlayOpen: vdOverlayOpen(),
+            visible: vdVisible(),
+          },
+        });
+      }
+      // 页面可见、面板已打开，但 9 秒后仍没有任何分片被缓冲：重建播放器并
+      // 重新请求编码器，避免 MediaSource 一直不打开时永久停在“连接中”。
+      if (ticks >= 3 && ticks % 3 === 0 && vdVisible() && !vdOverlayOpen()) {
+        S.vd.watchdog = (S.vd.watchdog || 0) + 1;
+        if (S.vd.watchdog > 3) {
+          vdShowVideoError(vdHiddenHint());
+          vdStopDiag();
+          return;
+        }
+        if (hls) { try { hls.destroy(); } catch (e) { /* ignore */ } }
+        S.vd.hls = null;
+        S.vd.videoUrl = '';
+        S.vd.viewAttached = false;
+        S.vd.videoRequested = false;
+        S.vd.videoFailedAt = 0;
+        vdStopDiag();
+        setTimeout(vdAttachView, 200);
+      }
+    }, 3000);
+  }
+
+  async function vdAttachView() {
+    if (S.vd.attachBusy || !vdVisible()) return;
+    // 关闭后的自动清理阶段不再挂载画面或重启编码器。
+    if (S.vd.status && (S.vd.status.cleaning || S.vd.status.state === 'cleaning')) return;
+    S.vd.attachBusy = true;
+    // 先隐藏外部窗口，再请求客户机开始编码；不等待视频首帧才隐藏。
+    const res = await call('sandbox_view_attach', {});
+    S.vd.attachBusy = false;
+    if (!res) {
+      // API 异常时 call() 返回 null；不能继续启动编码器，否则会在后端
+      // 签名/IPC 故障期间形成每轮一次的无效 video_start 请求。
+      vdShowVideoError(T('画面挂载接口调用失败，请查看诊断日志。'));
+      S.vd.videoFailedAt = Date.now();
+      return;
+    }
+    if (res.ok === false) {
+      vdShowVideoError(res.error || T('正在等待沙箱远程会话窗口。'));
+      return;
+    }
+    if (S.vd.videoStarting || S.vd.videoRequested) return;
+    if (S.vd.videoFailedAt && Date.now() - S.vd.videoFailedAt < 8000) return;
+    S.vd.videoStarting = true;
+    const runtime = S.vd.status && (S.vd.status.video ||
+      (S.vd.status.runtime && S.vd.status.runtime.video));
+    vdShowVideoError((runtime && runtime.progress) ||
+      T('正在准备连续视频组件，首次需要从 Nexus 官网下载，请稍候…'));
+    const started = await call('sandbox_video_start', {
+      fps: S.vd.is4k ? 20 : 18,
+      bit_rate: S.vd.is4k ? 12000000 : 8000000,
+    });
+    S.vd.videoStarting = false;
+    if (started && started.ok && started.base_url) {
+      S.vd.videoRequested = true;
+      S.vd.videoFailedAt = 0;
+      vdStartPlayer(started);
+    } else if (started && (started.code === 'video_preparing' || started.preparing)) {
+      // 后台下载/解压期间保持重试，不按失败冷却，也不重复启动下载。
+      S.vd.videoFailedAt = 0;
+      vdShowVideoError(started.progress || T('正在下载并校验视频组件…'));
+      setTimeout(vdAttachView, 900);
+    } else {
+      S.vd.videoRequested = false;
+      S.vd.videoUrl = '';
+      S.vd.videoFailedAt = Date.now();
+      const detail = started && started.detail;
+      const message = (started && (started.error || started.last_error)) ||
+        T('视频编码器启动失败，正在重试…');
+      vdShowVideoError(message);
+      if (window.reportFrontendError && started && started.code === 'video_runtime_prepare_failed') {
+        window.reportFrontendError('video_runtime_prepare_failed', message, {
+          source: detail && detail.official_url,
+          video: detail || {},
+        });
+      }
+    }
+  }
+
+  function vdSetFullscreenFallback(enabled) {
+    const root = document.querySelector('#rpViewSandbox .vdesktop');
+    if (!root) return;
+    root.classList.toggle('vd-fixed-fullscreen', !!enabled);
+    S.vd.fullscreen = !!enabled || !!document.fullscreenElement;
+    const exit = $('#vdExitFullscreen');
+    if (exit) exit.hidden = !S.vd.fullscreen;
+    requestAnimationFrame(syncVdViewRect);
+    setTimeout(syncVdViewRect, 180);
+  }
+
+  function vdToggleFullscreen() {
+    const root = document.querySelector('#rpViewSandbox .vdesktop');
+    if (!root) return;
+    if (document.fullscreenElement) {
+      if (document.exitFullscreen) document.exitFullscreen().catch(function () {});
+      return;
+    }
+    if (root.classList.contains('vd-fixed-fullscreen')) {
+      vdSetFullscreenFallback(false);
+      return;
+    }
+    const request = root.requestFullscreen && root.requestFullscreen();
+    if (request && request.catch) {
+      request.catch(function () { vdSetFullscreenFallback(true); });
+    } else {
+      vdSetFullscreenFallback(true);
+    }
+  }
+
+  function scheduleVdLayout() {
+    if (S.vd.layoutTimer) clearTimeout(S.vd.layoutTimer);
+    S.vd.layoutTimer = setTimeout(function () {
+      S.vd.layoutTimer = 0;
+      syncVdViewRect();
+    }, 60);
+  }
+
+  function vdSetText(id, text) {
+    const el = $('#' + id);
+    if (el) el.textContent = text || '';
+  }
+
+  function vdRenderStartProgress(res) {
+    const box = $('#vdStartProgress');
+    if (!box) return;
+    const state = String(res.state || '');
+    const starting = !!res.active && (state === 'starting' || state === 'preparing');
+    box.hidden = !starting;
+    if (!starting) return;
+    const phases = {
+      copy_files: { percent: 22, label: T('第 1/4 步 · 复制选择的文件与项目') },
+      runtime: { percent: 45, label: T('第 2/4 步 · 准备客户机运行时') },
+      windows: { percent: 62, label: T('第 3/4 步 · 启动 Windows 沙盒') },
+      agent: { percent: 82, label: T('第 4/4 步 · 等待客户机代理连接') },
+    };
+    const phase = phases[res.start_phase] || phases.windows;
+    const bar = $('#vdStartBar');
+    if (bar) bar.style.width = phase.percent + '%';
+    vdSetText('vdStartStep', res.start_detail || phase.label);
+    vdSetText('vdStartElapsed', TF('已等待 {sec} 秒', {
+      sec: Math.round(Number(res.start_elapsed) || 0),
+    }));
+    vdSetText('vdActionStatus', res.state_message || phase.label);
+  }
+
+  function renderVdStatus(res) {
+    if (!res) return;
+    const vd = S.vd;
+    const previousRun = vd.runId;
+    vd.status = res;
+    if (res.run_id && previousRun && res.run_id !== previousRun) {
+      vd.logs = [];
+      vd.seenTools = {};
+    }
+    vd.runId = res.run_id || '';
+    const active = !!res.active || !!res.cleanup_pending ||
+      (!!res.run_id && res.state === 'error');
+    const enabled = !!res.enabled;
+    const state = res.state || '';
+    const cleaning = !!res.cleaning || state === 'cleaning';
+    vdSetText('vdStateText', res.state_message || res.message || '');
+    const dot = $('#vdDot');
+    if (dot) dot.dataset.state = active ? (state === 'running' ? 'running' : 'starting') : 'idle';
+    const stop = $('#vdStopBtn');
+    const exp = $('#vdExportBtn');
+    const fullBtn = $('#vdFullscreenBtn');
+    if (fullBtn) fullBtn.hidden = !active;
+    {
+      const display = res.display || {};
+      const w = Number(display.width || vd.displayWidth || 0);
+      const h = Number(display.height || vd.displayHeight || 0);
+      if (w && h && vd.displayWidth && vd.displayHeight &&
+          (w !== vd.displayWidth || h !== vd.displayHeight)) {
+        // RDP 动态分辨率已改变：让状态轮询重新请求编码。
+        // 旧版客户机不会自动重启编码器，这里也能恢复，不要求用户手动重开。
+        if (vd.hls) { try { vd.hls.destroy(); } catch (e) { /* ignore */ } }
+        vd.hls = null;
+        vd.videoUrl = '';
+        vd.viewAttached = false;
+        vd.videoRequested = false;
+        vd.videoFailedAt = 0;
+        vd.lastVideoW = w;
+        vd.lastVideoH = h;
+      }
+      vd.displayWidth = w;
+      vd.displayHeight = h;
+      vd.is4k = w >= 3840 && h >= 2160;
+      const resolution = $('#vdResolutionBadge');
+      if (resolution) {
+        resolution.hidden = !active || !w || !h;
+        resolution.textContent = w && h ? (w + '×' + h + (vd.is4k ? ' · 4K' : '')) : '';
+        resolution.classList.toggle('is4k', vd.is4k);
+      }
+    }
+    // 客户机重启编码器后播放列表序号归零，旧播放器必须立刻重建。
+    // 否则只能等 9 秒看门狗触发，画面表现为长时间卡住。
+    const videoStatus = res.video_status || {};
+    const encoderStartedAt = Number(videoStatus.started_at || 0);
+    if (encoderStartedAt && vd.videoStartedAt &&
+        encoderStartedAt !== vd.videoStartedAt) {
+      if (vd.hls) { try { vd.hls.destroy(); } catch (e) { /* ignore */ } }
+      vd.hls = null;
+      vd.videoUrl = '';
+      vd.viewAttached = false;
+      vd.videoRequested = false;
+      vd.videoFailedAt = 0;
+      vd.watchdog = 0;
+      vdStopDiag();
+      setTimeout(vdAttachView, 60);
+    }
+    if (encoderStartedAt) vd.videoStartedAt = encoderStartedAt;
+    if (stop) {
+      stop.hidden = !active;
+      stop.disabled = cleaning;
+      stop.textContent = cleaning ? T('正在清理…') : T('结束并清除');
+    }
+    if (exp) exp.hidden = !active || !(res.files || []).length || cleaning;
+    const setup = $('#vdSetup');
+    if (setup) setup.hidden = active;
+    const root = document.querySelector('#rpViewSandbox .vdesktop');
+    if (root) root.classList.toggle('running', active);
+    const empty = $('#vdEmpty');
+    const badge = $('#vdScreenBadge');
+    const connecting = $('#vdConnecting');
+    if (empty) empty.hidden = active;
+    if (badge) badge.hidden = !active;
+    if (connecting) connecting.hidden = !active || S.vd.viewAttached;
+    if (cleaning) {
+      // 关闭后系统可能还要几分钟释放映射目录；这里持续显示自动清理提示，
+      // 不引导用户去手动结束窗口。
+      if (connecting) {
+        connecting.hidden = false;
+        connecting.classList.remove('error');
+      }
+      vdSetText('vdConnectingText', res.state_message || T('正在自动清理临时文件…'));
+    }
+    vdRenderStartProgress(res);
+    const recover = $('#vdRecoverBtn');
+    if (recover) {
+      const candidates = Array.isArray(res.recoverable) ? res.recoverable : [];
+      recover.hidden = active || !candidates.length;
+      if (candidates.length) {
+        recover.textContent = TF('重新连接现有电脑（{sec} 秒前有响应）', {
+          sec: Math.max(1, Math.round(Number(candidates[0].heartbeat_age) || 0)),
+        });
+      }
+    }
+    const cleanup = $('#vdCleanupBtn');
+    if (cleanup) {
+      const untracked = Array.isArray(res.untracked_pids) ? res.untracked_pids : [];
+      cleanup.hidden = active || !untracked.length;
+      if (untracked.length) {
+        cleanup.textContent = TF('关闭未托管的沙箱窗口（{n}）', { n: untracked.length });
+        vdSetText('vdActionStatus', T('检测到没有控制通道的沙箱窗口，它会占用唯一的沙箱名额，请先关闭。'));
+      }
+    }
+    if (!active) {
+      vdDestroyPlayer();
+      call('sandbox_view_detach', {});
+      const pointer = $('#vdPointer');
+      if (pointer) pointer.hidden = true;
+      const wrap = $('#vdScreenWrap');
+      if (wrap) {
+        wrap.style.width = '';
+        wrap.style.height = '';
+        wrap.style.aspectRatio = '';
+      }
+    } else {
+      requestAnimationFrame(syncVdViewRect);
+    }
+    const enable = $('#vdEnableBtn');
+    if (enable) {
+      enable.hidden = enabled || !res.supported;
+      enable.textContent = res.code === 'reboot_required' ? T('功能已启用，等待重启') : T('启用 Windows 沙盒');
+    }
+    const startOnly = $('#vdStartOnly');
+    if (startOnly) startOnly.disabled = !enabled || vd.busy;
+    vdRenderSelected();
+    const runtimeText = $('#vdRuntimeText');
+    if (runtimeText) {
+      const node = res.node || {};
+      const python = res.python || {};
+      runtimeText.textContent = 'Node ' + (node.ready ? '✓' : '○') +
+        ' · Python ' + (python.ready ? '✓' : '○') +
+        (S.vd.runtimeBusy ? ' · ' + T('准备中…') : '');
+      runtimeText.classList.toggle('ready', !!node.ready && !!python.ready);
+    }
+    const prepare = $('#vdPrepareRuntime');
+    if (prepare) prepare.disabled = S.vd.runtimeBusy;
+    const disk = $('#vdDiskText');
+    if (disk) {
+      const budget = Number(res.disk_budget_gb || 5);
+      if (res.disk_used_gb == null) {
+        disk.textContent = TF('本次改动估算暂不可用 · 预算 {gb}GB', { gb: budget });
+      } else {
+        disk.textContent = TF('本次系统盘变化约 {used} GB / {gb} GB 预算（估算）', {
+          used: Number(res.disk_used_gb).toFixed(2), gb: budget,
+        });
+      }
+      disk.classList.toggle('warn', !!res.disk_budget_exceeded);
+    }
+    const check = $('#vdCheckSummary');
+    if (check) {
+      const host = res;
+      let text = res.message || '';
+      if (enabled && host.memory_mb) {
+        text = TF('环境就绪 · 自动分配约 {mem} MB 内存 · 关闭后全部清除', { mem: host.memory_mb });
+      }
+      check.textContent = text;
+      check.classList.toggle('warn', !enabled);
+    }
+    if (!active && !previousRun && !vd.logs.length) {
+      vdAddLog('system', res.message || T('模型电脑已就绪'));
+    }
+  }
+
+  async function refreshVdStatus(lightweight) {
+    const res = await call('sandbox_status', { lightweight: !!lightweight });
+    if (res) renderVdStatus(res);
+  }
+
+  async function vdStatusTick() {
+    S.vd.timer = 0;
+    if (!vdVisible()) return;
+    if (!S.vd.statusBusy) {
+      S.vd.statusBusy = true;
+      await refreshVdStatus(true);
+      S.vd.statusBusy = false;
+    }
+    const active = !!(S.vd.status && S.vd.status.active);
+    if (active) {
+      syncVdViewRect();
+      // 客户端可能比代理晚出现；尚未挂载时降低重试频率，避免堆积调用。
+      if (!S.vd.viewAttached) setTimeout(vdAttachView, 1200);
+      if (!S.vd.lastFullStatus || Date.now() - S.vd.lastFullStatus > 30000) {
+        S.vd.lastFullStatus = Date.now();
+        refreshVdStatus(false);
+      }
+    }
+    S.vd.timer = setTimeout(vdStatusTick, active ? 2500 : 5000);
+  }
+
+  function vdAddLog(kind, text, detail, ok) {
+    const vd = S.vd;
+    const time = new Date();
+    vd.logs.push({
+      id: Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      kind: kind, text: String(text || ''), detail: String(detail || ''),
+      ok: ok, time: time.toLocaleTimeString([], { hour12: false }),
+    });
+    if (vd.logs.length > 240) vd.logs.shift();
+    renderVdLogs();
+  }
+
+  function renderVdLogs() {
+    const box = $('#vdTimeline');
+    if (!box) return;
+    if (!S.vd.logs.length) {
+      box.innerHTML = '<div class="vdesktop-log-empty">' +
+        esc(T('AI 的安装、命令、窗口读取、点击和输入会显示在这里。')) + '</div>';
+      return;
+    }
+    const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+    box.innerHTML = S.vd.logs.map(function (item) {
+      return '<div class="vd-log ' + esc(item.kind) + (item.ok === false ? ' failed' : '') + '">' +
+        '<span class="vd-log-time">' + esc(item.time) + '</span>' +
+        '<span class="vd-log-dot"></span>' +
+        '<div class="vd-log-body"><div class="vd-log-text">' + esc(item.text) + '</div>' +
+        (item.detail ? '<div class="vd-log-detail">' + esc(item.detail) + '</div>' : '') +
+        '</div></div>';
+    }).join('');
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  function vdToolText(name, args) {
+    args = args || {};
+    if (name === 'computer_start' || name === 'sandbox_start') return T('启动模型电脑');
+    if (name === 'computer_stop' || name === 'sandbox_stop') return T('关闭并清除模型电脑');
+    if (name === 'computer_prepare_runtime') return T('准备 Node.js / Python 运行环境');
+    if (name === 'computer_exec' || name === 'sandbox_exec') {
+      return T('电脑内执行') + ' · ' + (args.program || args.command || '');
+    }
+    if (name === 'computer_files') {
+      return T('文件操作') + ' · ' + (args.action || 'list') + ' · ' + (args.path || '');
+    }
+    if (name === 'computer_pointer') {
+      return T('坐标鼠标') + ' · ' + (args.action || 'click') +
+        ' · ' + (args.x || 0) + ',' + (args.y || 0);
+    }
+    if (name === 'computer_keyboard') return T('发送快捷键') + ' · ' + (args.keys || '');
+    if (name === 'computer_ui_windows' || name === 'sandbox_ui_windows') return T('读取电脑窗口列表');
+    if (name === 'computer_ui_tree' || name === 'sandbox_ui_tree') return T('读取电脑界面结构') + ' · hwnd ' + (args.hwnd || '');
+    if (name === 'computer_ui_find' || name === 'sandbox_ui_find') return T('查找电脑控件') + ' · ' +
+      [args.name, args.control_type, args.automation_id].filter(Boolean).join(' / ');
+    if (name === 'computer_ui_act' || name === 'sandbox_ui_act') {
+      const action = ({
+        click: T('单击'), double_click: T('双击'), right_click: T('右键单击'),
+        focus: T('聚焦'), invoke: T('触发控件'), set_text: T('输入文字'),
+        send_keys: T('发送按键'),
+      })[args.action] || args.action;
+      const detail = args.text || args.keys || (args.path ? 'path ' + args.path : '');
+      return T('电脑内') + ' · ' + action + (detail ? ' · ' + detail : '');
+    }
+    if (name === 'computer_screenshot' || name === 'sandbox_screenshot') return T('截取电脑画面');
+    if (name === 'computer_write_output' || name === 'sandbox_write_report') return T('写入电脑输出') + ' · ' + (args.name || 'output.md');
+    if (name === 'computer_read_output' || name === 'sandbox_read_output') return T('读取电脑输出') + ' · ' + (args.relative || '');
+    if (name === 'computer_export' || name === 'sandbox_export') return T('导出电脑文件');
+    if (name === 'computer_preflight' || name === 'sandbox_preflight') return T('检查电脑运行环境');
+    if (name === 'computer_enable' || name === 'sandbox_enable') return T('请求启用 Windows 沙盒');
+    return name;
+  }
+
+  function vdToolStart(evt) {
+    if (!evt || !evt.name || (evt.name.indexOf('sandbox_') !== 0 && evt.name.indexOf('computer_') !== 0)) return;
+    S.vd.seenTools[evt.id] = { name: evt.name, args: evt.args || {}, at: Date.now() };
+    vdAddLog('tool', vdToolText(evt.name, evt.args), '', null);
+    if (evt.name === 'computer_ui_act' || evt.name === 'computer_pointer' || evt.name === 'sandbox_ui_act') {
+      const action = (evt.args || {}).action;
+      if (action === 'click' || action === 'double_click' || action === 'right_click') {
+        S.vd.lastActionAt = Date.now();
+      }
+    }
+    if (evt.name === 'computer_start' || evt.name === 'computer_stop' ||
+        evt.name === 'sandbox_start' || evt.name === 'sandbox_stop') {
+      setTimeout(refreshVdStatus, 800);
+    }
+    if (evt.name === 'computer_start' || evt.name === 'sandbox_start') {
+      openRightPanel().then(function () { ensureWorkspace('sandbox'); });
+    }
+  }
+
+  function vdToolEnd(evt) {
+    if (!evt || !evt.name || (evt.name.indexOf('sandbox_') !== 0 && evt.name.indexOf('computer_') !== 0)) return;
+    const start = S.vd.seenTools[evt.id] || {};
+    const detail = (evt.summary || '') + (evt.ms != null ? ' · ' + evt.ms + ' ms' : '');
+    vdAddLog('result', evt.ok ? T('完成') : T('失败'), detail, !!evt.ok);
+    if (evt.name === 'computer_start' || evt.name === 'computer_stop' ||
+        evt.name === 'computer_export' || evt.name === 'computer_prepare_runtime' ||
+        evt.name === 'sandbox_start' || evt.name === 'sandbox_stop' ||
+        evt.name === 'sandbox_export') {
+      setTimeout(refreshVdStatus, 300);
+    }
+  }
+
+  function vdBaseName(path) {
+    return String(path || '').split(/[\\/]/).filter(Boolean).pop() || String(path || '');
+  }
+
+  function vdRenderSelected() {
+    const box = $('#vdSelected');
+    if (!box) return;
+    const items = [];
+    S.vd.files.forEach(function (path, index) {
+      items.push({ kind: 'file', index: index, path: path });
+    });
+    S.vd.directories.forEach(function (path, index) {
+      items.push({ kind: 'dir', index: index, path: path });
+    });
+    box.hidden = !items.length;
+    box.innerHTML = '';
+    items.forEach(function (item) {
+      const row = document.createElement('span');
+      row.className = 'vd-selected-item';
+      const badge = document.createElement('b');
+      badge.textContent = item.kind === 'dir' ? T('项目') : T('文件');
+      const name = document.createElement('span');
+      name.textContent = vdBaseName(item.path);
+      name.title = item.path;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '×';
+      remove.title = T('移除');
+      remove.addEventListener('click', function () {
+        const list = item.kind === 'dir' ? S.vd.directories : S.vd.files;
+        list.splice(item.index, 1);
+        vdRenderSelected();
+      });
+      row.appendChild(badge);
+      row.appendChild(name);
+      row.appendChild(remove);
+      box.appendChild(row);
+    });
+  }
+
+  async function vdPickFiles() {
+    const res = await call('pick_files');
+    if (!res || !res.ok || !res.paths || !res.paths.length) return;
+    S.vd.files = Array.from(new Set(S.vd.files.concat(res.paths)));
+    vdRenderSelected();
+  }
+
+  async function vdPickDirectories() {
+    const res = await call('pick_directories');
+    if (!res || !res.ok || !res.paths || !res.paths.length) return;
+    S.vd.directories = Array.from(new Set(S.vd.directories.concat(res.paths)));
+    vdRenderSelected();
+  }
+
+  async function vdPrepareRuntime() {
+    if (S.vd.runtimeBusy) return;
+    S.vd.runtimeBusy = true;
+    vdSetText('vdActionStatus', T('正在准备 Node.js / Python，首次需要下载，请稍候…'));
+    renderVdStatus(S.vd.status || {});
+    const res = await call('computer_prepare_runtime', { tools: ['node', 'python'] });
+    S.vd.runtimeBusy = false;
+    if (res && res.ok) {
+      vdSetText('vdActionStatus', res.message || T('运行环境已就绪'));
+    } else {
+      vdSetText('vdActionStatus', (res && (res.errors || []).join(' ')) || T('运行环境准备失败'));
+    }
+    await refreshVdStatus();
+  }
+
+  async function vdStart() {
+    if (S.vd.busy) return;
+    S.vd.busy = true;
+    vdSetText('vdActionStatus', T('正在启动模型电脑；项目较大时复制需要一些时间…'));
+    const files = S.vd.files.slice();
+    const directories = S.vd.directories.slice();
+    const network = !!($('#vdNetwork') && $('#vdNetwork').checked);
+    const pre = await call('sandbox_preflight', { files: files, directories: directories });
+    if (pre && pre.blockers && pre.blockers.length) {
+      vdSetText('vdActionStatus', pre.blockers.join(' '));
+      S.vd.busy = false;
+      return;
+    }
+    const res = await call('sandbox_start', {
+      files: files, directories: directories, task: '', network: network,
+    });
+    S.vd.busy = false;
+    if (!res || !res.ok) {
+      vdSetText('vdActionStatus', (res && (res.error || res.message)) || T('启动失败'));
+      if (res && res.code === 'disabled') {
+        const enable = $('#vdEnableBtn');
+        if (enable) enable.hidden = false;
+      }
+      return;
+    }
+    vdSetText('vdActionStatus', T('模型电脑已就绪。关闭后本次修改会全部清除。'));
+    S.vd.runId = res.run_id;
+    S.vd.inputMaps = {};
+    (res.inputs || []).forEach(function (item) {
+      S.vd.inputMaps[String(item.host_path || '').split(/[\\/]/).pop()] = item.sandbox_path;
+    });
+    S.vd.logs = [];
+    S.vd.seenTools = {};
+    vdAddLog('system', T('模型电脑已启动'), T('网络：') + (network ? T('允许') : T('关闭')));
+    await refreshVdStatus();
+    if (!rpTabByKind('sandbox')) ensureWorkspace('sandbox');
+  }
+
+  async function vdRecover() {
+    if (S.vd.busy) return;
+    S.vd.busy = true;
+    vdSetText('vdActionStatus', T('正在重新连接仍在运行的模型电脑…'));
+    const res = await call('sandbox_recover', {});
+    S.vd.busy = false;
+    if (res && res.ok) {
+      S.vd.runId = res.run_id || '';
+      vdAddLog('system', T('已重新连接现有模型电脑'), T('未创建新沙箱，原运行目录保持不变'));
+      await refreshVdStatus(true);
+      vdSetText('vdActionStatus', T('已重新连接现有模型电脑。'));
+    } else {
+      vdSetText('vdActionStatus', (res && res.error) || T('没有可重新连接的运行'));
+    }
+  }
+
+  async function vdCleanupUntracked() {
+    if (!window.confirm(T('关闭没有控制通道的残留沙箱窗口？里面的临时内容会全部丢失。'))) return;
+    vdSetText('vdActionStatus', T('正在关闭残留沙箱窗口…'));
+    const res = await call('sandbox_cleanup_untracked', {});
+    if (res && res.ok) {
+      vdAddLog('system', T('已关闭未托管的沙箱窗口'), TF('关闭 {n} 个进程', { n: res.closed || 0 }));
+      vdSetText('vdActionStatus', T('残留沙箱已关闭，可以重新启动模型电脑。'));
+    } else {
+      vdSetText('vdActionStatus', (res && res.error) || T('关闭失败，请手动结束 Windows Sandbox 窗口'));
+    }
+    await refreshVdStatus();
+  }
+
+  async function vdEnable() {
+    if (!window.confirm(T('启用 Windows 沙盒需要管理员授权，完成后通常必须手动重启电脑。Nexus 不会自动重启。继续吗？'))) return;
+    vdSetText('vdActionStatus', T('等待管理员授权…'));
+    const res = await call('sandbox_enable');
+    if (res && res.ok) {
+      vdSetText('vdActionStatus', res.message || T('功能已启用，请手动重启电脑。'));
+      toast(res.message || T('功能已启用，请手动重启电脑。'));
+    } else if (res && !res.cancelled) {
+      vdSetText('vdActionStatus', res.error || T('启用失败'));
+    } else {
+      vdSetText('vdActionStatus', '');
+    }
+    refreshVdStatus();
+  }
+
+  async function vdStop() {
+    if (S.vd.busy) return;
+    if (!window.confirm(T('结束并关闭沙箱？未导出的安装、文件、截图和报告都会立即删除，且无法恢复。'))) return;
+    S.vd.busy = true;
+    vdSetText('vdActionStatus', T('正在关闭模型电脑并清理临时文件…'));
+    const res = await call('sandbox_stop');
+    S.vd.busy = false;
+    if (res && res.ok) {
+      S.vd.files = [];
+      S.vd.directories = [];
+      vdRenderSelected();
+      // 后端已经停止画面服务；先清掉请求标记，避免销毁播放器时再次调用
+      // 正在关机的客户机。
+      S.vd.videoRequested = false;
+      vdDestroyPlayer();
+      vdAddLog('system', res.cleaning
+        ? T('模型电脑已关闭，正在自动清理临时文件…')
+        : T('模型电脑已关闭，本次改动和临时文件已全部清除'));
+      vdSetText('vdActionStatus', res.message || res.output || '');
+    } else {
+      vdSetText('vdActionStatus', (res && res.error) || T('清理失败'));
+    }
+    await refreshVdStatus();
+  }
+
+  function vdShowPointer(evt) {
+    const pointer = evt && evt.pointer;
+    const layer = $('#vdPointer');
+    const wrap = $('#vdScreenWrap');
+    if (!pointer || !layer || !wrap || !S.vd.viewAttached) return;
+    const display = (S.vd.status && S.vd.status.display) || {};
+    const sw = Number(pointer.screen_w || display.width || 0);
+    const sh = Number(pointer.screen_h || display.height || 0);
+    if (!sw || !sh) return;
+    const host = wrap.getBoundingClientRect();
+    if (!host.width || !host.height) return;
+    const x = (Number(pointer.x) / sw) * host.width;
+    const y = (Number(pointer.y) / sh) * host.height;
+    layer.style.left = Math.max(4, Math.min(host.width - 28, x)) + 'px';
+    layer.style.top = Math.max(4, Math.min(host.height - 28, y)) + 'px';
+    layer.dataset.action = evt.action || 'click';
+    const label = $('#vdPointerLabel');
+    if (label) label.textContent = evt.control || evt.window || '';
+    layer.hidden = false;
+    layer.classList.remove('pulse');
+    void layer.offsetWidth;
+    layer.classList.add('pulse');
+    clearTimeout(layer._hideTimer);
+    layer._hideTimer = setTimeout(function () { layer.hidden = true; }, 2200);
+  }
+
+  async function vdExport() {
+    const res = await call('sandbox_export');
+    if (res && res.ok) {
+      toast(TF('产物已导出：{path}', { path: res.path || '' }));
+      vdAddLog('system', T('已显式导出本次测试产物'), res.path || '');
+    }
+  }
+
+  function bindVdEvents() {
+    const fullscreen = $('#vdFullscreenBtn');
+    if (fullscreen) fullscreen.addEventListener('click', vdToggleFullscreen);
+    const exitFullscreen = $('#vdExitFullscreen');
+    if (exitFullscreen) exitFullscreen.addEventListener('click', vdToggleFullscreen);
+    document.addEventListener('fullscreenchange', function () {
+      S.vd.fullscreen = !!document.fullscreenElement;
+      const exit = $('#vdExitFullscreen');
+      if (exit) exit.hidden = !S.vd.fullscreen;
+      requestAnimationFrame(syncVdViewRect);
+      setTimeout(syncVdViewRect, 220);
+    });
+    // 页面从后台/最小化恢复时重新驱动画面：MediaSource 在页面不可见时不会
+    // 打开，恢复可见后必须重新拉流并恢复播放。
+    const resume = function () {
+      if (document.hidden || !vdVisible()) return;
+      updateVdStreaming();
+      const video = $('#vdVideo');
+      if (S.vd.hls && video && video.paused) video.play().catch(function () {});
+      if (S.vd.hls && video && video.readyState === 0) {
+        try { S.vd.hls.startLoad(); } catch (e) { /* ignore */ }
+      }
+    };
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('focus', resume);
+    const pick = $('#vdPickFiles');
+    if (pick) pick.addEventListener('click', vdPickFiles);
+    const addSandbox = document.querySelector('#rpTabMenu [data-kind="sandbox"]');
+    if (addSandbox) addSandbox.addEventListener('click', function () {
+      ensureWorkspace('sandbox');
+      toggleRpMenu(false);
+    });
+    const startOnly = $('#vdStartOnly');
+    if (startOnly) startOnly.addEventListener('click', function () { vdStart(); });
+    const pickDirs = $('#vdPickDirs');
+    if (pickDirs) pickDirs.addEventListener('click', vdPickDirectories);
+    const prepareRuntime = $('#vdPrepareRuntime');
+    if (prepareRuntime) prepareRuntime.addEventListener('click', vdPrepareRuntime);
+    const recover = $('#vdRecoverBtn');
+    if (recover) recover.addEventListener('click', vdRecover);
+    const cleanup = $('#vdCleanupBtn');
+    if (cleanup) cleanup.addEventListener('click', vdCleanupUntracked);
+    const enable = $('#vdEnableBtn');
+    if (enable) enable.addEventListener('click', vdEnable);
+    const stop = $('#vdStopBtn');
+    if (stop) stop.addEventListener('click', vdStop);
+    const exp = $('#vdExportBtn');
+    if (exp) exp.addEventListener('click', vdExport);
+    const clear = $('#vdClearTimeline');
+    if (clear) clear.addEventListener('click', function () {
+      S.vd.logs = [];
+      renderVdLogs();
+    });
+    document.addEventListener('visibilitychange', updateVdStreaming);
+    window.addEventListener('resize', scheduleVdLayout);
+    if (window.ResizeObserver) {
+      const stage = $('#vdStage');
+      if (stage) new ResizeObserver(scheduleVdLayout).observe(stage);
+      document.querySelectorAll('.modal-mask, .lightbox, .plugin-window').forEach(function (mask) {
+        new MutationObserver(scheduleVdLayout).observe(mask, {
+          attributes: true, attributeFilter: ['hidden', 'style', 'class'],
+        });
+      });
+    }
+  }
+
   async function refreshVoiceStatus() {
     const res = await call('voice_status');
     const el = $('#voiceModelState');
@@ -6440,6 +7988,9 @@
       plugins_autoload: $('#setPluginsAutoload') ? $('#setPluginsAutoload').checked : true,
       plugins_allow_ui: $('#setPluginsAllowUi') ? $('#setPluginsAllowUi').checked : true,
       plugins_idle_seconds: $('#setPluginsIdle') ? Number($('#setPluginsIdle').value || 180) : 180,
+      game_guard: $('#setGameGuard') ? $('#setGameGuard').checked : true,
+      game_prompt: $('#setGamePrompt') ? $('#setGamePrompt').checked : true,
+      game_auto_optimize: $('#setGameAuto') ? $('#setGameAuto').checked : false,
       ui_motion: $('#setMotion') ? $('#setMotion').checked : true,
       ui_custom_css: $('#setCustomCss') ? $('#setCustomCss').value : '',
       ui_background_dim: $('#setBgDim') ? Number($('#setBgDim').value || 35) : 35,
@@ -6523,7 +8074,7 @@
       text.textContent = T('正在下载更新…') + (evt.total ? ' ' + pct + '%' : '');
     } else {
       bar.style.width = '100%';
-      text.textContent = T('正在安装，Nexus 即将退出…');
+      text.textContent = T('正在安装，完成后会自动重启…');
     }
   }
 
@@ -6943,6 +8494,26 @@
     $('#sidebarToggle').addEventListener('click', function () { setSidebar(false); });
     $('#brandBtn').addEventListener('click', newChat);
     $('#allHistoryBtn').addEventListener('click', function () { switchView('history'); });
+    $('#sessionSortBtn').addEventListener('click', function (e) {
+      e.stopPropagation();
+      toggleSessionSortMenu();
+    });
+    $('#sessionSortMenu').addEventListener('click', function (e) {
+      const row = e.target.closest('[data-sort]');
+      if (!row) return;
+      e.stopPropagation();
+      S.sessionSort = row.dataset.sort;
+      try { localStorage.setItem('nexus.sessionSort', S.sessionSort); } catch (err) { /* ignore */ }
+      closeSessionSortMenu();
+      renderSideSessions();
+    });
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('#sessionSortMenu') || e.target.closest('#sessionSortBtn')) return;
+      closeSessionSortMenu();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeSessionSortMenu();
+    });
     $('#sideModeBtn').addEventListener('click', function () {
       switchView('settings');
       setTimeout(function () { showSettingsPage('groupMode'); }, 60);
@@ -7090,6 +8661,17 @@
       });
     }
     $('#openDataBtn').addEventListener('click', function () { call('open_data_dir'); });
+    const openDiagnostics = $('#openDiagnosticsBtn');
+    if (openDiagnostics) openDiagnostics.addEventListener('click', function () {
+      call('open_diagnostics_dir');
+    });
+    $('#dataRefreshBtn').addEventListener('click', function () { loadDataStats(true); });
+    $('#dataExportBtn').addEventListener('click', exportUserData);
+    $('#dataPickBackupBtn').addEventListener('click', async function () {
+      const res = await call('data_pick_backup');
+      if (res && res.ok) $('#dataImportPath').value = res.path || '';
+    });
+    $('#dataImportBtn').addEventListener('click', importUserData);
     $('#clearHistoryBtn').addEventListener('click', async function () {
       if (!window.confirm(T('确定要清空全部对话历史吗？此操作无法恢复。'))) return;
       const res = await call('clear_history');
@@ -7276,23 +8858,8 @@
       toast(T('已恢复默认外观'));
     });
 
-    if ($('#memoryAddBtn')) $('#memoryAddBtn').addEventListener('click', addMemory);
-    if ($('#memoryInput')) $('#memoryInput').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addMemory(); }
-    });
+    if ($('#memorySaveBtn')) $('#memorySaveBtn').addEventListener('click', saveMemoryDocument);
     if ($('#memoryClearBtn')) $('#memoryClearBtn').addEventListener('click', clearMemory);
-    if ($('#memoryMaskClose')) $('#memoryMaskClose').addEventListener('click', closeMemoryEditor);
-    if ($('#memoryEditCancel')) $('#memoryEditCancel').addEventListener('click', closeMemoryEditor);
-    if ($('#memoryEditSave')) $('#memoryEditSave').addEventListener('click', saveMemoryEditor);
-    if ($('#memoryEditDelete')) $('#memoryEditDelete').addEventListener('click', async function () {
-      if (!S.editingMemory) return;
-      const id = S.editingMemory.id;
-      closeMemoryEditor();
-      await deleteMemoryItem(id);
-    });
-    if ($('#memoryMask')) $('#memoryMask').addEventListener('click', function (e) {
-      if (e.target === $('#memoryMask')) closeMemoryEditor();
-    });
 
     if ($('#pdClose')) $('#pdClose').addEventListener('click', function () {
       const detail = $('#providerDetail');
@@ -7349,6 +8916,18 @@
     document.addEventListener('keydown', function (e) {
       const key = e.key.toLowerCase();
       if (e.key === 'Escape') {
+        const vdRoot = $('#rpViewSandbox .vdesktop');
+        if (document.fullscreenElement ||
+            (vdRoot && vdRoot.classList.contains('vd-fixed-fullscreen'))) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().catch(function () {});
+          } else {
+            vdSetFullscreenFallback(false);
+          }
+          return;
+        }
         if (!$('#lightbox').hidden) { closeLightbox(); return; }
         if (!$('#confirmMask').hidden) { closeConfirm(false); return; }
         if (!$('#updateMask').hidden) { closeUpdate(); return; }
@@ -7372,7 +8951,7 @@
 
     $('#maxBtn').addEventListener('click', function () { playWinAnim(); call('win', 'maximize'); });
     $('#topbar').addEventListener('dblclick', function (e) {
-      if (e.target.closest('button')) return;
+      if (topbarStopTarget(e.target)) return;
       playWinAnim();
       call('win', 'maximize');
     });
@@ -7381,6 +8960,12 @@
     bindWindowResize();
     bindDrop();
     $('#perfRefreshBtn').addEventListener('click', function () { refreshPerfStats(true); });
+    if ($('#gameOptimizeBtn')) $('#gameOptimizeBtn').addEventListener('click', runGameOptimize);
+    if ($('#gameRestoreBtn')) $('#gameRestoreBtn').addEventListener('click', runGameRestore);
+    if ($('#boostScanBtn')) $('#boostScanBtn').addEventListener('click', function () { refreshBoost(); });
+    if ($('#boostCloseBtn')) $('#boostCloseBtn').addEventListener('click', closeBoost);
+    bindVdEvents();
+    bindSettingsSearch();
     setInterval(updateStatusBar, 1000);
     setInterval(function () {
       if (S.view === 'settings') refreshPerfStats();
@@ -7454,11 +9039,17 @@
     });
   }
 
+  /* 顶栏内的交互控件不参与窗口拖动，也不触发双击最大化 */
+  function topbarStopTarget(target) {
+    return !!(target && target.closest &&
+      target.closest('button, a, .plugin-tab, .plugin-plus, .ws-chip, .badge, input, textarea, select'));
+  }
+
   function bindDrag(el) {
     let active = false;
     let last = 0;
     el.addEventListener('pointerdown', function (e) {
-      if (e.button !== 0 || e.target.closest('button')) return;
+      if (e.button !== 0 || topbarStopTarget(e.target)) return;
       active = true;
       try { el.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       call('win', 'drag_start');
@@ -7533,14 +9124,83 @@
       return;
     }
     S.booted = true;
-    window.addEventListener('error', function (e) {
+    function reportFrontendError(kind, message, extra) {
       try {
-        call('log_js', 'JS: ' + (e.message || '') + ' @ ' + (e.filename || '') + ':' + (e.lineno || 0));
-      } catch (err) { /* ignore */ }
+        const video = $('#vdVideo');
+        call('log_js', String(message || '').slice(0, 4000), {
+          kind: kind,
+          stack: extra && extra.stack ? String(extra.stack).slice(0, 8000) : '',
+          source: extra && extra.source ? String(extra.source) : '',
+          line: extra && extra.line ? extra.line : 0,
+          column: extra && extra.column ? extra.column : 0,
+          session_id: S.sessionId || '',
+          run_id: S.runId || '',
+          right_tab: S.rpActive || '',
+          viewport: window.NexusAudit ? window.NexusAudit.snapshot().viewport : {},
+          recent_events: window.NexusAudit ?
+            (window.NexusAudit.snapshot().ring || []).slice(-30) : [],
+          video: video ? {
+            readyState: video.readyState, networkState: video.networkState,
+            paused: video.paused, currentTime: video.currentTime,
+            duration: Number.isFinite(video.duration) ? video.duration : 0,
+            videoWidth: video.videoWidth, videoHeight: video.videoHeight,
+            error: video.error ? { code: video.error.code, message: video.error.message } : null,
+            url: S.vd.videoUrl || '',
+          } : {},
+          user_agent: navigator.userAgent || '',
+        });
+      } catch (err) { /* 上报失败不能形成新的全局异常循环 */ }
+    }
+    window.reportFrontendError = reportFrontendError;
+    function reportLayout(kind) {
+      try {
+        const audit = window.NexusAudit ? window.NexusAudit.snapshot() : {};
+        call('log_js', 'UI-DIAG: ' + kind, {
+          kind: kind,
+          session_id: S.sessionId || '', right_tab: S.rpActive || '',
+          run_id: S.runId || '',
+          viewport: audit.viewport, right_open: audit.right_open,
+          video: audit.video || {}, recent_events: (audit.ring || []).slice(-30),
+        });
+      } catch (_) { /* 诊断失败不影响界面 */ }
+    }
+    window.reportNexusLayout = reportLayout;
+    window.addEventListener('pagehide', function () { reportLayout('frontend_pagehide'); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') reportLayout('frontend_hidden');
+    });
+    let layoutReportTimer = 0;
+    window.addEventListener('resize', function () {
+      clearTimeout(layoutReportTimer);
+      layoutReportTimer = setTimeout(function () { reportLayout('frontend_resize'); }, 250);
+    });
+    const auditVideo = $('#vdVideo');
+    if (auditVideo) {
+      let lastVideoSignature = '';
+      const videoDiagnostic = function (kind) {
+        const video = window.NexusAudit ? window.NexusAudit.snapshot().video : null;
+        const signature = JSON.stringify(video || {});
+        if (kind !== 'error' && signature === lastVideoSignature) return;
+        lastVideoSignature = signature;
+        reportLayout('video_' + kind);
+      };
+      ['loadedmetadata','resize','error','stalled','waiting','playing'].forEach(function (name) {
+        auditVideo.addEventListener(name, function () { videoDiagnostic(name); });
+      });
+    }
+    window.addEventListener('error', function (e) {
+      reportFrontendError('js_error',
+        'JS: ' + (e.message || '') + ' @ ' + (e.filename || '') + ':' + (e.lineno || 0), {
+          stack: e.error && e.error.stack, source: e.filename,
+          line: e.lineno, column: e.colno,
+        });
     });
     window.addEventListener('unhandledrejection', function (e) {
       var r = e && e.reason;
-      try { call('log_js', 'PROMISE: ' + (r && r.message ? r.message : r)); } catch (err) { /* ignore */ }
+      reportFrontendError('unhandled_promise',
+        'PROMISE: ' + (r && r.message ? r.message : r), {
+          stack: r && r.stack, source: 'unhandledrejection',
+        });
     });
     try {
       if (localStorage.getItem('nexus.sidebar') === 'collapsed') setSidebar(true);
@@ -7550,6 +9210,7 @@
     let rpResizeTimer = null;
     window.addEventListener('resize', function () {
       clampPluginWindows();
+      layoutTopbar();
       if (window.innerWidth < 760) setSidebar(true);
       if (window.innerWidth < 900 && S.rightOpen) closeRightPanel();
       if (S.rpWidth) applyRpWidth(S.rpWidth, false);
@@ -7569,6 +9230,7 @@
       new ResizeObserver(function () { clampPluginWindows(); }).observe(pluginLayer);
     }
     bind();
+    layoutTopbar();
     document.addEventListener('pointerdown', function (e) {
       if (!e.target.closest('#pluginBar')) closePluginMenu();
     });
@@ -7604,7 +9266,6 @@
       renderPrompts();
       renderPlugins();
       loadPluginBar();
-      renderMemory();
     });
     renderTitle();
     updateStatusBar();

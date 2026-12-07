@@ -4,7 +4,7 @@
   "installer": {
     "name": "Nexus-Setup-0.3.0.exe",
     "url": "https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.3.0/Nexus-Setup-0.3.0.exe",
-    "size": 48540743,
-    "sha256": "54c0e7e53f6672f8056ef40e826d79d734c62a22a9a169936c6469290a3f4b08"
+    "size": 48548145,
+    "sha256": "c88da300de2824db015603a50e255190d55dc71041d84a7ae8131c5f2edca4ef"
   }
 }

@@ -425,7 +425,11 @@ def _window_bounds(hwnd: int) -> tuple[int, int, int, int]:
             return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
     except Exception:
         pass
-    ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    user32 = ctypes.windll.user32
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetWindowRect.restype = wintypes.BOOL
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        raise OSError("GetWindowRect failed")
     return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
 
 

@@ -25,6 +25,7 @@ class Tool:
     interactive: bool = False     # 是否可能向用户提问或发通知
     timeout: float = 0.0          # 单次调用超时，0 表示由调用方决定
     activity: str = ""            # 顶栏「当前操作」显示文案，供插件自定义
+    hidden: bool = False          # 兼容别名：可 dispatch，但不向模型列出
 
     def schema(self) -> dict:
         return {
@@ -85,7 +86,7 @@ class Registry:
         if cached is None:
             cached = [
                 t.schema() for n, t in self._tools.items()
-                if n not in key[0] and (not key[1] or n in key[1])
+                if not t.hidden and n not in key[0] and (not key[1] or n in key[1])
             ]
             self._schema_cache[key] = cached
         return cached

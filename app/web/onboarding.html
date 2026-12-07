@@ -743,7 +743,11 @@
 
       async function boot() {
         if (!api()) { window.addEventListener('pywebviewready', boot, { once: true }); return; }
-        var st = await call('get_state');
+        var st = null;
+        for (var attempt = 0; attempt < 4 && !(st && st.ok); attempt++) {
+          try { st = await call('get_state'); } catch (e) { st = null; }
+          if (!st || !st.ok) await new Promise(function (r) { setTimeout(r, 300); });
+        }
         if (st && st.ok) {
           state.language = (st.settings && st.settings.language) || 'zh';
           if (st.profile) {

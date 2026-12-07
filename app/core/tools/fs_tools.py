@@ -15,8 +15,8 @@ from ..safety import Safety
 from .registry import Registry, Tool
 
 MAX_READ_LINES = 800
-MAX_READ_CHARS = 3000
-MAX_WRITE_BYTES = 2 * 1024 * 1024
+MAX_READ_CHARS = 12000
+MAX_SEARCH_BYTES = 64 * 1024 * 1024
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "appdata",
              "$recycle.bin", "windows", "system32", ".idea", ".vscode"}
 
@@ -77,9 +77,9 @@ def _decode_raw(raw: bytes) -> str:
     return raw.decode("utf-8", "replace")
 
 
-def _text_of(path: Path, limit_bytes: int = 1024 * 1024) -> str:
+def _text_of(path: Path, limit_bytes: int | None = None) -> str:
     with path.open("rb") as f:
-        raw = f.read(limit_bytes)
+        raw = f.read() if limit_bytes is None else f.read(limit_bytes)
     return _decode_raw(raw)
 
 
@@ -89,10 +89,10 @@ def _is_binary(raw: bytes) -> bool:
     return b"\x00" in raw[:4096]
 
 
-def _document_of(path: Path, limit_bytes: int = 1024 * 1024) -> tuple[str, str]:
-    """读出文本并保留原编码；修改后用同一编码写回，避免换行/ BOM 被改写。"""
+def _document_of(path: Path, limit_bytes: int | None = None) -> tuple[str, str]:
+    """读出完整文本并保留原编码；修改后用同一编码写回。"""
     with path.open("rb") as f:
-        raw = f.read(limit_bytes)
+        raw = f.read() if limit_bytes is None else f.read(limit_bytes)
     if raw.startswith(b"\xef\xbb\xbf"):
         return raw[3:].decode("utf-8", "replace"), "utf-8-sig"
     if raw.startswith(b"\xff\xfe"):
@@ -171,7 +171,7 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
         if path.is_dir():
             return {"ok": False, "error": f"这是文件夹，请用 fs_list：{path}"}
         with path.open("rb") as f:
-            raw = f.read(1024 * 1024)
+            raw = f.read()
         if _is_binary(raw):
             return {
                 "ok": False,
@@ -282,8 +282,6 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
         if content is None:
             return {"ok": False, "error": "缺少 content"}
         raw = str(content).encode("utf-8")
-        if len(raw) > MAX_WRITE_BYTES:
-            return {"ok": False, "error": "内容超过 2MB，已拒绝写入"}
         existed = path.exists()
         if existed and not path.is_file():
             return {"ok": False, "error": f"目标不是普通文件：{path}"}
@@ -320,7 +318,7 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
         new = str(args.get("new") or "")
         if not old:
             return {"ok": False, "error": "缺少 old"}
-        text, encoding = _document_of(path, limit_bytes=MAX_WRITE_BYTES)
+        text, encoding = _document_of(path)
         count = text.count(old)
         if count == 0:
             return {"ok": False, "error": "没有找到要替换的内容（请先 fs_read 确认原文）",
@@ -339,8 +337,6 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
         except UnicodeEncodeError:
             encoding = "utf-8"
             raw = updated.encode("utf-8")
-        if len(raw) > MAX_WRITE_BYTES:
-            return {"ok": False, "error": "修改后文件超过 2MB，已拒绝写入"}
         try:
             path.write_bytes(raw)
         except OSError as e:
@@ -410,6 +406,7 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
             except re.error as e:
                 return {"ok": False, "error": f"正则表达式不正确：{e}"}
         matches = []
+        skipped_large = 0
         for root, dirs, files in os.walk(base):
             dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS and not d.startswith("$")]
             for name in files:
@@ -417,9 +414,10 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
                     continue
                 fp = Path(root) / name
                 try:
-                    if fp.stat().st_size > MAX_WRITE_BYTES:
+                    if fp.stat().st_size > MAX_SEARCH_BYTES:
+                        skipped_large += 1
                         continue
-                    text = _text_of(fp, limit_bytes=MAX_WRITE_BYTES)
+                    text = _text_of(fp)
                 except OSError:
                     continue
                 if "\x00" in text[:1000]:
@@ -460,7 +458,13 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
                 "hint": "检索已执行，只是没有命中；确认目录、pattern 与 glob 是否正确，需要正则时设置 regex=true。",
             }
         result = {"ok": True, "found": True, "matches": matches, "count": len(matches),
-                  "output": text[:6000]}
+                  "output": text}
+        if skipped_large:
+            result["skipped_large_files"] = skipped_large
+            result["warning"] = (
+                f"有 {skipped_large} 个超过 64MiB 的文件未参与内容搜索；"
+                "请用 fs_read 的 offset 分段读取这些文件。"
+            )
         if len(matches) >= max_results:
             result["truncated"] = True
             result["warning"] = _cap_note(requested, max_results)
@@ -552,7 +556,7 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
     reg.add(Tool(
         name="fs_read",
         description=(
-            "读取本地文本文件内容。单次最多约 3000 字符（默认 400 行）；"
+            "读取本地文本文件内容。单次最多约 12000 字符（默认 400 行、最多 800 行）；"
             "超出时返回 truncated 与 next_offset，用 offset 继续读；"
             "单行过长时用 offset + char_offset 续读同一行。"
         ),

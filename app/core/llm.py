@@ -251,12 +251,14 @@ class LLMClient:
                                  on_reasoning, on_retry, target)
 
     def complete(self, messages: list[dict], max_tokens: int = 1200,
-                 temperature: float = 0.2) -> str:
+                 temperature: float = 0.2, with_usage: bool = False):
         target = self.target()
         self._require_key(target)
         if target["kind"] == "anthropic":
-            return self._complete_anthropic(messages, max_tokens, temperature, target)
-        return self._complete_openai(messages, max_tokens, temperature, target)
+            return self._complete_anthropic(messages, max_tokens, temperature, target,
+                                            with_usage=with_usage)
+        return self._complete_openai(messages, max_tokens, temperature, target,
+                                     with_usage=with_usage)
 
     # ---------- OpenAI 兼容 ----------
     def _chat_openai(self, messages, tools, on_delta, cancel, temperature,
@@ -372,7 +374,8 @@ class LLMClient:
         return self._result(text_parts, reasoning_parts, calls, finish_reason,
                             self._normalize_openai_usage(usage_raw))
 
-    def _complete_openai(self, messages, max_tokens, temperature, target) -> str:
+    def _complete_openai(self, messages, max_tokens, temperature, target,
+                         with_usage: bool = False):
         _, _, timeout, _ = self._settings()
         payload = {
             "model": target["model"],
@@ -413,7 +416,10 @@ class LLMClient:
             raise LLMError(t("模型没有返回内容", "The model returned no content"), "",
                            detail=str(raw[:500]))
         message = choices[0].get("message") or {}
-        return str(message.get("content") or "").strip()
+        text = str(message.get("content") or "").strip()
+        if with_usage:
+            return text, self._normalize_openai_usage(obj.get("usage"))
+        return text
 
     # ---------- Anthropic 兼容 ----------
     @staticmethod
@@ -626,7 +632,8 @@ class LLMClient:
         return self._result(text_parts, reasoning_parts, calls, finish_reason,
                             dict(usage, total=total) if total > 0 else None)
 
-    def _complete_anthropic(self, messages, max_tokens, temperature, target) -> str:
+    def _complete_anthropic(self, messages, max_tokens, temperature, target,
+                            with_usage: bool = False):
         _, _, timeout, _ = self._settings()
         system, converted = self._anthropic_messages(messages)
         payload = {
@@ -669,7 +676,20 @@ class LLMClient:
         if not parts:
             raise LLMError(t("模型没有返回内容", "The model returned no content"), "",
                            detail=str(raw[:500]))
-        return "".join(parts).strip()
+        text = "".join(parts).strip()
+        if with_usage:
+            raw_usage = obj.get("usage") or {}
+            input_tokens = int(raw_usage.get("input_tokens") or 0)
+            cache_read = int(raw_usage.get("cache_read_input_tokens") or 0)
+            cache_write = int(raw_usage.get("cache_creation_input_tokens") or 0)
+            output_tokens = int(raw_usage.get("output_tokens") or 0)
+            usage = {
+                "input": input_tokens, "output": output_tokens,
+                "cache_read": cache_read, "cache_write": cache_write,
+                "total": input_tokens + output_tokens + cache_read + cache_write,
+            }
+            return text, usage
+        return text
 
     @staticmethod
     def _result(text_parts, reasoning_parts, calls, finish_reason, usage=None) -> dict:

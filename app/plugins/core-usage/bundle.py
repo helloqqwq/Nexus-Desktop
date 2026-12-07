@@ -567,7 +567,7 @@ def setup(ctx) -> None:
         provider = str(config.active_provider() or "")
         model = str(config.active_model() or "")
         custom, custom_currency = _custom_rates(plugin_config)
-        summary = store.usage_summary(limit=8000)
+        summary = store.usage_summary()
         groups = summary.get("groups") or []
         session_id = int((args or {}).get("session_id") or 0)
         if not session_id:
@@ -613,11 +613,11 @@ def setup(ctx) -> None:
             "models": _group_rows(groups, provider, model, custom)[:12],
             "meta": {
                 "scanned": int(summary.get("scanned") or 0),
-                "truncated": bool(summary.get("truncated")),
+                "truncated": False,
                 "first_at": str(summary.get("first_at") or ""),
                 "last_at": str(summary.get("last_at") or ""),
                 "price_version": PRICE_VERSION,
-                "limit": 8000,
+                "limit": None,
             },
         }
 

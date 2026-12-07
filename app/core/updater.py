@@ -210,6 +210,11 @@ class Updater:
 
         kind = "portable" if is_portable() else "installer"
         asset = self._pick_asset(data.get("assets") or [], kind, latest)
+        if not asset and kind == "portable":
+            # 发行版只发布安装包；绿色版用安装包原地升级。
+            asset = self._pick_asset(data.get("assets") or [], "installer", latest)
+            if asset:
+                kind = "installer"
         skipped = str(self.config.get("update.skipped_version") or "")
         return {
             "ok": True,
@@ -282,55 +287,134 @@ class Updater:
             raise ValueError(t("更新包校验失败，请重试", "Update package checksum failed"))
         return target
 
-    def install(self, path: Path) -> None:
-        """启动独立更新脚本；调用方随后应立即退出 Nexus。"""
+    def install(self, path: Path, version: str = "") -> None:
+        """启动独立更新脚本；调用方随后应立即退出 Nexus。
+
+        - .zip：解压覆盖绿色包目录，保留 data 与 portable.flag；
+        - .exe：NSIS 静默安装；绿色包用 /D 原地覆盖安装，数据与 portable.flag 不动。
+        """
         app_dir = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path.cwd()
-        kind = "portable" if is_portable() else "installer"
+        kind = "zip" if Path(path).suffix.lower() == ".zip" else "installer"
+        portable = "1" if is_portable() else "0"
+        log_file = Path(tempfile.gettempdir()) / "nexus-update.log"
+        try:
+            log_file.write_text("", encoding="utf-8")
+        except OSError:
+            pass
         script = Path(tempfile.mkdtemp(prefix="nexus-updater-")) / "apply.ps1"
-        script.write_text(self._script(kind), encoding="utf-8")
+        script.write_text(self._script(), encoding="utf-8")
         flags = 0
         if os.name == "nt":
-            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-        subprocess.Popen(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-File", str(script), "-ProcessId", str(os.getpid()),
-             "-Package", str(path), "-AppDir", str(app_dir), "-Kind", kind],
-            creationflags=flags,
-            close_fds=True,
-        )
+            # 不能用 DETACHED_PROCESS：无控制台的 GUI 进程拉起 PowerShell 时，
+            # 它会在执行脚本前静默退出（实测 rc=0、无日志）。隐藏窗口即可，
+            # 父进程退出不会带走子进程。
+            flags = (getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                     | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        # 保留 PowerShell 自身的报错，便于排查启动失败。
+        console_log = Path(tempfile.gettempdir()) / "nexus-update-ps.log"
+        with console_log.open("ab") as fh:
+            subprocess.Popen(
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-File", str(script), "-ProcessId", str(os.getpid()),
+                 "-Package", str(path), "-AppDir", str(app_dir),
+                 "-Kind", kind, "-Portable", portable,
+                 "-TargetVersion", str(version or ""), "-LogFile", str(log_file)],
+                creationflags=flags,
+                close_fds=True,
+                stdout=fh,
+                stderr=fh,
+            )
 
     @staticmethod
-    def _script(kind: str) -> str:
-        # 绿色包会保留 data 目录和 portable.flag；安装包使用 NSIS 静默安装。
+    def _script() -> str:
+        # 绿色包不发布 zip 时用安装包原地升级：静默安装到原目录，
+        # NSIS 检测到 portable.flag 后跳过快捷方式、卸载器和注册表。
         return r"""
 param(
   [int]$ProcessId,
   [string]$Package,
   [string]$AppDir,
-  [string]$Kind
+  [string]$Kind,
+  [string]$Portable,
+  [string]$TargetVersion,
+  [string]$LogFile
 )
-$ErrorActionPreference = 'SilentlyContinue'
-Wait-Process -Id $ProcessId -Timeout 30
-Start-Sleep -Milliseconds 900
-if ($Kind -eq 'installer') {
-  Start-Process -FilePath $Package -ArgumentList '/S' -Wait
-  Start-Sleep -Milliseconds 800
-  $install = (Get-ItemProperty -Path 'HKCU:\Software\Nexus' -Name InstallDir).InstallDir
-  if ($install) { $AppDir = $install }
-  Start-Process -FilePath (Join-Path $AppDir 'Nexus.exe')
-} else {
-  $temp = Join-Path $env:TEMP ('nexus-portable-' + [guid]::NewGuid().ToString('N'))
-  Expand-Archive -Path $Package -DestinationPath $temp -Force
-  $src = Get-ChildItem -Path $temp -Directory | Select-Object -First 1
-  if ($null -eq $src) { $src = Get-Item $temp }
-  for ($i = 0; $i -lt 5; $i++) {
-    robocopy $src.FullName $AppDir /E /XD (Join-Path $AppDir 'data') /XF (Join-Path $AppDir 'portable.flag') | Out-Null
-    if ($LASTEXITCODE -lt 8) { break }
-    Start-Sleep -Seconds 1
-  }
-  Start-Process -FilePath (Join-Path $AppDir 'Nexus.exe')
-  Remove-Item $temp -Recurse -Force
+$ErrorActionPreference = 'Continue'
+function Write-Log([string]$Message) {
+  try { Add-Content -Path $LogFile -Value ((Get-Date -Format 'HH:mm:ss') + ' ' + $Message) -Encoding UTF8 } catch {}
 }
-Remove-Item $Package -Force
-Remove-Item $PSCommandPath -Force
+Write-Log ("start kind=$Kind portable=$Portable package=$Package appDir=$AppDir target=$TargetVersion")
+
+try {
+  # 1. 等主进程退出，避免替换正在运行的文件
+  $proc = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+  if ($proc) {
+    Write-Log 'waiting for Nexus to exit'
+    if (-not $proc.WaitForExit(60000)) {
+      Write-Log 'process still alive after 60s, killing'
+      Stop-Process -Id $ProcessId -Force -ErrorAction SilentlyContinue
+      Start-Sleep -Milliseconds 800
+    }
+  }
+  Start-Sleep -Milliseconds 600
+  Unblock-File -Path $Package -ErrorAction SilentlyContinue
+
+  if ($Kind -eq 'zip') {
+    $temp = Join-Path $env:TEMP ('nexus-portable-' + [guid]::NewGuid().ToString('N'))
+    Expand-Archive -Path $Package -DestinationPath $temp -Force
+    $src = Get-ChildItem -Path $temp -Directory | Select-Object -First 1
+    if ($null -eq $src) { $src = Get-Item $temp }
+    for ($i = 0; $i -lt 5; $i++) {
+      robocopy $src.FullName $AppDir /E /XD (Join-Path $AppDir 'data') /XF (Join-Path $AppDir 'portable.flag') | Out-Null
+      if ($LASTEXITCODE -lt 8) { break }
+      Start-Sleep -Seconds 1
+    }
+    Write-Log 'zip extracted'
+    Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue
+  } else {
+    # 2. 启动静默安装。NSIS 会先把自身复制到 %TEMP% 再安装，
+    #    所以不能用 -Wait 判断完成，改为轮询安装结果。
+    if ($Portable -eq '1') {
+      Start-Process -FilePath $Package -ArgumentList "/S /D=$AppDir" | Out-Null
+    } else {
+      Start-Process -FilePath $Package -ArgumentList '/S' | Out-Null
+    }
+    $deadline = (Get-Date).AddSeconds(240)
+    $done = $false
+    # 安装包在最后一个 Section 才写 version.txt（完成标记），
+    # 轮询它就能确认所有文件都已落盘，避免过早启动读到旧字节码。
+    while ((Get-Date) -lt $deadline) {
+      Start-Sleep -Milliseconds 700
+      $vf = Join-Path $AppDir 'version.txt'
+      if (Test-Path $vf) {
+        $v = [string](Get-Content $vf -TotalCount 1)
+        if ($v.Trim() -eq $TargetVersion) { $done = $true; break }
+      }
+    }
+    Write-Log "installer finished done=$done"
+    if ($Portable -ne '1') {
+      $install = (Get-ItemProperty -Path 'HKCU:\Software\Nexus' -Name InstallDir -ErrorAction SilentlyContinue).InstallDir
+      if ($install) { $AppDir = $install }
+    }
+  }
+
+  # 3. 启动新版本，确认进程真的起来了再结束脚本
+  $exe = Join-Path $AppDir 'Nexus.exe'
+  Write-Log "launch $exe"
+  for ($i = 0; $i -lt 6; $i++) {
+    Start-Sleep -Milliseconds 1200
+    $child = Start-Process -FilePath $exe -WorkingDirectory $AppDir -PassThru -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+    if ($child -and -not $child.HasExited) {
+      Write-Log "launched pid=$($child.Id)"
+      break
+    }
+    Write-Log "launch retry $i"
+  }
+} catch {
+  Write-Log ("error: " + $_.Exception.Message)
+} finally {
+  Remove-Item $Package -Force -ErrorAction SilentlyContinue
+  Remove-Item $PSCommandPath -Force -ErrorAction SilentlyContinue
+}
 """.strip()

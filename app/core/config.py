@@ -124,6 +124,27 @@ def _merge(base: dict, patch: dict) -> dict:
     return out
 
 
+def _is_foreign_output_dir(path: Path) -> bool:
+    """判断不存在的输出目录是否指向其他用户的 Nexus 默认目录。
+
+    导入其他电脑的备份时，config.dat 会保留原机器的绝对路径；在新机器上
+    直接使用会去写别人的用户目录。仅在目标路径不存在时才回退。
+    """
+    try:
+        if path.exists():
+            return False
+        parts = [str(p).lower() for p in path.parts]
+        if len(parts) < 6 or not parts[0].endswith(":\\"):
+            return False
+        for i in range(len(parts) - 4):
+            if (parts[i] == "users" and parts[i + 2] == "appdata"
+                    and parts[i + 3] == "roaming" and parts[i + 4] == "nexus"):
+                return True
+    except (OSError, ValueError):
+        return False
+    return False
+
+
 def _app_root() -> Path:
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
@@ -224,6 +245,18 @@ class Config:
         if not self._data["paths"].get("output_dir"):
             self._data["paths"]["output_dir"] = str(self.dir / "files")
         changed = False
+        out_raw = str(self._data["paths"].get("output_dir") or "")
+        if out_raw:
+            out_path = Path(out_raw).expanduser()
+            default_out = self.dir / "files"
+            try:
+                same = out_path.resolve() == default_out.resolve()
+            except OSError:
+                same = False
+            if not same and _is_foreign_output_dir(out_path):
+                self._data["paths"]["output_dir"] = str(default_out)
+                changed = True
+                log.info("导入的备份来自其他电脑，输出目录已回退到当前数据目录：%s", default_out)
         llm = self._data.setdefault("llm", {})
         store = llm.setdefault("providers", {})
         if not isinstance(store, dict):

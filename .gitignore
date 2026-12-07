@@ -50,3 +50,8 @@ backup-*/
 .venv/
 venv/
 .env
+
+# 本地代理工作区与临时素材（不属于 Nexus 仓库）
+/.trae/
+/init.mp4
+/site/runtime/

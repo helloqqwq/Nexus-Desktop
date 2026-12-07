@@ -88,6 +88,7 @@ Page custom ReadmePageCreate
 ; ---------------- 说明页 ----------------
 Var ReadmeBox
 Var ReadmeFont
+Var IsPortable
 
 !define RS_CHILD 0x40000000
 !define RS_VISIBLE 0x10000000
@@ -152,36 +153,67 @@ FunctionEnd
 ; ---------------- 安装 ----------------
 Function .onInit
   !insertmacro MUI_LANGDLL_DISPLAY
-  ; 覆盖安装前结束正在运行的实例，避免文件占用
-  nsExec::ExecToStack 'taskkill /IM Nexus.exe /F'
-  Pop $0
-  Pop $1
+  ; 不在欢迎页/目录页强杀进程；用户取消安装时不能中断其正在进行的工作。
+  ; 目录里已有 portable.flag：这是绿色包原地升级，不写快捷方式和注册表
+  StrCpy $IsPortable "0"
+  ${If} ${FileExists} "$INSTDIR\portable.flag"
+    StrCpy $IsPortable "1"
+  ${EndIf}
 FunctionEnd
 
 Section "Nexus 主程序 / Nexus application" SecMain
   SectionIn RO
+  ; 已确认安装后才处理运行中的实例。先请求正常关闭，超时再由用户确认强退。
+  nsExec::ExecToStack 'taskkill /IM Nexus.exe'
+  Pop $0
+  Pop $1
+  ${If} $0 != 0
+    MessageBox MB_OKCANCEL|MB_ICONQUESTION \
+      "Nexus 仍在运行。$\r$\n$\r$\n强制结束可能中断当前回答、终端或尚未保存的工作。$\r$\n选择“确定”强制结束并继续安装，选择“取消”退出安装。" \
+      IDOK kill_nexus
+    Abort
+    kill_nexus:
+      nsExec::ExecToStack 'taskkill /IM Nexus.exe /F'
+      Pop $0
+      Pop $1
+  ${EndIf}
   SetOutPath "$INSTDIR"
   File /r "${STAGE}\Nexus\*.*"
 
-  WriteUninstaller "$INSTDIR\uninstall.exe"
-  CreateDirectory "$SMPROGRAMS\Nexus"
-  CreateShortcut "$SMPROGRAMS\Nexus\Nexus.lnk" "$INSTDIR\Nexus.exe"
-  CreateShortcut "$SMPROGRAMS\Nexus\卸载 Nexus.lnk" "$INSTDIR\uninstall.exe"
+  ${If} $IsPortable != "1"
+    WriteUninstaller "$INSTDIR\uninstall.exe"
+    CreateDirectory "$SMPROGRAMS\Nexus"
+    CreateShortcut "$SMPROGRAMS\Nexus\Nexus.lnk" "$INSTDIR\Nexus.exe"
+    CreateShortcut "$SMPROGRAMS\Nexus\卸载 Nexus.lnk" "$INSTDIR\uninstall.exe"
 
-  WriteRegStr HKCU "${APP_KEY}" "InstallDir" "$INSTDIR"
+    WriteRegStr HKCU "${APP_KEY}" "InstallDir" "$INSTDIR"
 
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${PRODUCT_NAME}"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\Nexus.exe"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${PRODUCT_PUBLISHER}"
-  WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
-  WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
-  WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
+    WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${PRODUCT_NAME}"
+    WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\Nexus.exe"
+    WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
+    WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${PRODUCT_PUBLISHER}"
+    WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+    WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+    WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
+    WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
+  ${EndIf}
 SectionEnd
 
 Section "桌面快捷方式 / Desktop shortcut" SecDesktop
-  CreateShortcut "$DESKTOP\Nexus.lnk" "$INSTDIR\Nexus.exe"
+  ${If} $IsPortable != "1"
+    CreateShortcut "$DESKTOP\Nexus.lnk" "$INSTDIR\Nexus.exe"
+  ${EndIf}
+SectionEnd
+
+; 最后一个 Section：全部文件落盘后才写版本标记。
+; 自动更新脚本轮询 version.txt，避免在文件还没替换完时提前启动。
+Section "-Version marker"
+  ClearErrors
+  FileOpen $0 "$INSTDIR\version.txt" w
+  ${IfNot} ${Errors}
+    FileWrite $0 "${VERSION}"
+    FileClose $0
+  ${EndIf}
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN

@@ -297,30 +297,96 @@ def _user_data_files(out_dir: Path) -> int:
     return total
 
 
+def validate_dist(root: Path | None = None) -> None:
+    """验证分体式入口与关键字节码；发布目录复制完成后也必须复验。"""
+    base = root or DIST
+    required = [
+        base / "Nexus.exe",
+        base / "lib" / "app" / "main.pyc",
+        base / "lib" / "app" / "core" / "sandbox.pyc",
+        base / "lib" / "app" / "core" / "sandbox_agent.pyc",
+        base / "lib" / "app" / "core" / "sandbox_input.pyc",
+        base / "lib" / "app" / "core" / "sandbox_view.pyc",
+        base / "lib" / "app" / "core" / "sandbox_stream.pyc",
+        base / "lib" / "app" / "core" / "sandbox_video.pyc",
+        base / "lib" / "app" / "core" / "window_diagnostics.pyc",
+        base / "lib" / "app" / "core" / "computer_runtime.pyc",
+        base / "lib" / "app" / "core" / "tools" / "sandbox_tools.pyc",
+        base / "_internal" / "app" / "web" / "index.html",
+    ]
+    missing = [str(path.relative_to(base)) for path in required if not path.is_file()]
+    if missing:
+        raise SystemExit("构建产物不完整，已停止继续发布：" + "；".join(missing))
+    pyc_count = len(list((base / "lib" / "app").rglob("*.pyc")))
+    if pyc_count < 60:
+        raise SystemExit(f"业务字节码数量异常：{pyc_count}，已停止继续发布")
+    print(f"产物完整性校验通过：{pyc_count} 个 pyc（{base}）", flush=True)
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _copy_if_changed(src: Path, dest: Path) -> bool:
+    """内容相同的锁定文件跳过；否则复制。不在复制前删除目标目录。"""
+    if dest.is_file() and dest.stat().st_size == src.stat().st_size:
+        try:
+            if _sha256_file(src) == _sha256_file(dest):
+                return False
+        except OSError:
+            pass
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dest)
+    return True
+
+
+def _sync_release_tree(src: Path, dest: Path) -> None:
+    """先完整复制新文件，再删除源中已不存在的旧文件，避免中途清空 lib。"""
+    source_files = {p.relative_to(src): p for p in src.rglob("*") if p.is_file()}
+    for rel, path in sorted(source_files.items(), key=lambda item: str(item[0])):
+        _copy_if_changed(path, dest / rel)
+    source_rels = set(source_files)
+    if dest.exists():
+        for path in sorted(dest.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+            if path.is_file() and path.relative_to(dest) not in source_rels:
+                path.unlink()
+        for path in sorted(dest.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+            if path.is_dir() and not any(path.iterdir()):
+                path.rmdir()
+
+
 def build_portable(ver: str) -> Path:
-    """覆盖式更新绿色包目录，data 与 Plugins 原地不动（绝不删除用户数据）。"""
+    """就地更新绿色包，data 与 Plugins 原地不动（绝不删除用户数据）。"""
     log("生成绿色包")
     out_dir = RELEASE / f"Nexus-Portable-{ver}"
     out_dir.mkdir(parents=True, exist_ok=True)
     kept = _user_data_files(out_dir)
-    for entry in list(out_dir.iterdir()):
-        if entry.name in ("data", "Plugins", "GameData"):
-            continue
-        try:
+    expected: set[str] = {"portable.flag"}
+    try:
+        for src in DIST.iterdir():
+            if src.name in ("data", "Plugins", "GameData"):
+                continue
+            expected.add(src.name)
+            dest = out_dir / src.name
+            if src.is_dir():
+                _sync_release_tree(src, dest)
+            else:
+                _copy_if_changed(src, dest)
+        # 仅清理本次发行目录中已被移除的顶层条目；用户目录永不参与。
+        for entry in out_dir.iterdir():
+            if entry.name in ("data", "Plugins", "GameData") or entry.name in expected:
+                continue
             if entry.is_dir():
                 shutil.rmtree(entry)
             else:
                 entry.unlink()
-        except OSError as e:
-            raise SystemExit(f"无法更新绿色包，请先关闭正在运行的 Nexus：{e}")
-    for src in DIST.iterdir():
-        if src.name in ("data", "Plugins", "GameData"):
-            continue
-        dest = out_dir / src.name
-        if src.is_dir():
-            shutil.copytree(src, dest)
-        else:
-            shutil.copy2(src, dest)
+    except OSError as e:
+        raise SystemExit(
+            f"无法更新绿色包文件，请关闭正在运行的 Nexus 后重试：{e}") from e
     (out_dir / "portable.flag").write_text("", encoding="utf-8")
     zip_path = RELEASE / f"Nexus-Portable-{ver}.zip"
     if zip_path.exists():
@@ -351,6 +417,9 @@ def build_installer(ver: str) -> Path:
     stage = INSTALLER / "files"
     reset(stage)
     shutil.copytree(DIST, stage / "Nexus")
+    # version.txt 只由 NSIS 最后一个 Section 写入，作为“全部文件已落盘”的完成标记；
+    # 若随 File /r 一起复制，它会在文件还没拷完时提前出现，导致更新器过早重启。
+    (stage / "Nexus" / "version.txt").unlink(missing_ok=True)
     out = RELEASE / f"Nexus-Setup-{ver}.exe"
     if out.exists():
         out.unlink()
@@ -386,6 +455,9 @@ def main() -> int:
     drop_release_excluded_plugins()
     render_readme(ver)
     copy_docs()
+    # 更新器靠这个文件判断安装是否完成（绿色版原地升级没有注册表版本号）。
+    (DIST / "version.txt").write_text(f"{ver}\n", encoding="utf-8")
+    validate_dist()
     zip_path = build_portable(ver)
     setup = build_installer(ver)
     write_checksums([setup, zip_path])

@@ -12,7 +12,7 @@ from ..diag import CREATE_NO_WINDOW, _decode
 from ..safety import Safety
 from .registry import Registry, Tool
 
-MAX_OUTPUT = 6000
+MAX_OUTPUT = 12000
 
 
 def _run_process(cmd: list[str], timeout: int, cancel_event=None,
@@ -143,21 +143,16 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
             return {"ok": False, "error": "命令已停止", "cancelled": True, "cmd": " ".join(cmd)}
         if timed_out:
             return {"ok": False, "error": f"命令超时（{timeout}s）：{' '.join(cmd)}",
-                    "cmd": " ".join(cmd)}
+                    "cmd": " ".join(cmd), "output": text, "timed_out": True,
+                    "hint": "进程已终止；超时前的完整输出保留在 output 中。可提高 timeout 或让命令把结果写入文件后用 fs_read 分段读取。"}
         result = {
             "ok": code == 0,
             "code": code,
             "cmd": " ".join(cmd),
-            "output": text[:MAX_OUTPUT],
-            "truncated": len(text) > MAX_OUTPUT,
+            "output": text,
         }
         if note:
             result["note"] = note
-        if result["truncated"]:
-            result["warning"] = (
-                f"输出超过 {MAX_OUTPUT} 字符已截断，结果不完整；"
-                "请缩小查询范围或改用对应的专用工具。"
-            )
         return result
 
     def shell_exec(args: dict) -> dict:
@@ -166,12 +161,10 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
         command = str(args.get("command") or "").strip()
         if not command:
             return {"ok": False, "error": "缺少 command"}
-        if len(command) > 4000:
-            return {"ok": False, "error": "命令过长"}
-        timeout = max(3, min(int(args.get("timeout") or 60), 180))
+        timeout = max(3, int(args.get("timeout") or 60))
         env = os.environ.copy()
         env.pop("NEXUS_API_KEY", None)
-        safety.audit("shell_exec", {"command": command[:1000], "timeout": timeout})
+        safety.audit("shell_exec", {"command": command, "timeout": timeout})
         try:
             code, text, cancelled, timed_out = _run_process(
                 ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
@@ -183,19 +176,15 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
         if cancelled:
             return {"ok": False, "cancelled": True, "error": "命令已停止"}
         if timed_out:
-            return {"ok": False, "error": f"命令超时（{timeout}s）"}
+            return {"ok": False, "error": f"命令超时（{timeout}s）", "output": text,
+                    "timed_out": True,
+                    "hint": "进程已终止；超时前的完整输出保留在 output 中。长任务可改为后台运行并把日志写入文件，再分段读取。"}
         result = {
             "ok": code == 0,
             "code": code,
-            "output": text[:MAX_OUTPUT],
-            "truncated": len(text) > MAX_OUTPUT,
-            "output_text": text[:MAX_OUTPUT],
+            "output": text,
+            "output_text": text,
         }
-        if result["truncated"]:
-            result["warning"] = (
-                f"输出超过 {MAX_OUTPUT} 字符已截断，结果不完整；"
-                "请缩小查询范围或减少输出内容。"
-            )
         return result
 
     reg.add(Tool(
@@ -227,7 +216,7 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
             "type": "object",
             "properties": {
                 "command": {"type": "string", "description": "完整 PowerShell 命令"},
-                "timeout": {"type": "integer", "description": "超时秒数 3-180，默认 60"},
+                "timeout": {"type": "integer", "description": "超时秒数，默认 60；长命令可显式提高"},
             },
             "required": ["command"],
         },

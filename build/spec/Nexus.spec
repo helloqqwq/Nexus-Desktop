@@ -20,10 +20,17 @@ hiddenimports = ['uiautomation', 'comtypes.gen', 'tkinter', '_tkinter', 'tkinter
                  'webview.platforms.winforms', 'pystray._win32',
                  'cryptography.hazmat.primitives.ciphers.aead']
 hiddenimports += collect_submodules('uiautomation')
+# Argon2 的 CFFI 后端与 ABI 扩展不能只靠业务代码里的延迟导入扫描。
+hiddenimports += collect_submodules('argon2')
+hiddenimports += collect_submodules('argon2_cffi_bindings')
+_argon_datas, _argon_binaries, _argon_imports = collect_all('argon2_cffi_bindings')
 
 datas = [(os.path.join(ROOT, 'app', 'web'), 'app/web'),
          (os.path.join(ROOT, 'app', 'skills'), 'app/skills')]
 binaries = []
+datas += _argon_datas
+binaries += _argon_binaries
+hiddenimports += _argon_imports
 for pkg in ('sherpa_onnx', 'sounddevice', '_sounddevice_data', 'winpty'):
     pkg_datas, pkg_binaries, pkg_imports = collect_all(pkg)
     datas += pkg_datas

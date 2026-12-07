@@ -200,6 +200,28 @@ if _IS_WIN:
         return total, max(0.0, total - avail), int(status.dwMemoryLoad)
 
 
+def process_table() -> dict[int, tuple[int, int, str]]:
+    """pid -> (父 pid, 线程数, 进程名)；非 Windows 只返回自身。"""
+    if _IS_WIN:
+        return _process_table()
+    return {os.getpid(): (0, threading.active_count(), "python")}
+
+
+def process_tree(root: int) -> list[int]:
+    """包含 root 在内的整棵进程树。"""
+    if _IS_WIN:
+        return _tree_pids(root, _process_table()) or [root]
+    return [os.getpid()]
+
+
+def process_cpu_seconds(pid: int) -> float | None:
+    return _process_cpu(pid) if _IS_WIN else None
+
+
+def process_working_set_mb(pid: int) -> float:
+    return _process_mem(pid)[0] if _IS_WIN else 0.0
+
+
 def _linux_rss_mb() -> float:
     try:
         for line in Path("/proc/self/status").read_text(encoding="utf-8").splitlines():
