@@ -109,8 +109,8 @@ SCRIPT_DECLARED = [
      "say": "[build] 改第一个模块 → 语法正确且可导入"},
     {"tool": "fs_write", "args": {"path": "b.py", "content": "B = 2\n"},
      "say": "[build] 改第二个模块 → 语法正确且可导入"},
-    {"tool": "shell_exec", "args": {"command": "python -m pytest -q"},
-     "say": "[review] 跑一遍测试 → 全部通过"},
+    {"tool": "shell_exec", "args": {"command": "python a.py"},
+     "say": "[review] 实际跑一遍产物 → 正常执行无报错"},
     {"final": True, "text": "[deliver] 两个模块改完并通过测试。"},
 ]
 
