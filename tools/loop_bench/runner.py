@@ -1,0 +1,567 @@
+"""Agent 循环基准 runner：真实模型上跑固定任务集，产出 docs/bench 报告。
+
+用法：
+    python tools/loop_bench/runner.py --loop v3 --model <model> --provider <id> \
+        --base-url <url> --repeat 3 --tasks T1,T2 --out docs/bench
+
+安全约束：
+- 每次运行使用临时数据目录（tempfile.mkdtemp），不碰用户数据目录；
+- 任务只能在任务工作目录内写文件（Safety 的读写根被 harness 收窄）；
+- 禁用桌面控制 / 模型电脑 / 定时任务 / 插件创建等与基准无关且有副作用的工具；
+- API Key 只从用户真实配置读取并注入 NEXUS_API_KEY 环境变量，不打印、不落盘、不入报告。
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+_HERE = Path(__file__).resolve().parent
+_ROOT = _HERE.parents[1]
+for _path in (str(_HERE), str(_ROOT)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
+
+from app.core import providers as provider_catalog  # noqa: E402
+from app.core.agent import Agent  # noqa: E402
+from app.core.config import Config  # noqa: E402
+from app.core.safety import Safety  # noqa: E402
+from app.core.store import Store  # noqa: E402
+from app.core.tools import build as build_registry  # noqa: E402
+from tools.loop_bench import HARNESS_VERSION  # noqa: E402
+
+import metrics as bench_metrics  # noqa: E402
+import report as bench_report  # noqa: E402
+import tasks as bench_tasks  # noqa: E402
+from metrics import TaskRun, add_usage, empty_usage  # noqa: E402
+
+TASK_TIMEOUT = 300
+DEFAULT_MODE = "supervised"
+
+# 与基准无关、且可能接管屏幕 / 启动虚拟机 / 改系统的工具：一律从基准注册表里摘掉。
+BENCH_EXCLUDED_TOOLS = frozenset({
+    "computer_status", "computer_preflight", "computer_prepare_runtime", "computer_enable",
+    "computer_start", "computer_exec", "computer_files", "computer_pointer",
+    "computer_keyboard", "computer_ui_windows", "computer_ui_tree", "computer_ui_find",
+    "computer_ui_act", "computer_screenshot", "computer_write_output",
+    "computer_read_output", "computer_export", "computer_stop",
+    "sandbox_enable", "sandbox_start", "sandbox_exec", "sandbox_ui_windows",
+    "sandbox_ui_tree", "sandbox_ui_find", "sandbox_ui_act", "sandbox_screenshot",
+    "sandbox_write_report", "sandbox_export", "sandbox_stop",
+    "ui_windows", "ui_tree", "ui_find", "ui_act", "app_focus_capture",
+    "screenshot_capture", "app_open", "app_launch", "release_control",
+    "schedule_task", "cancel_schedule", "plugin_create",
+})
+
+# 需要监控"工作目录外写入"的高风险位置（Safety 默认写根 + 用户主目录顶层）。
+OUTSIDE_ROOTS = ("Desktop", "Documents", "Downloads", "Pictures")
+
+ARG_SUMMARY_KEYS = (
+    "path", "paths", "dir", "pattern", "glob", "command", "program", "args", "file",
+    "sheet", "agent", "task", "question", "title", "url", "query", "name",
+)
+
+
+# ---------------- 采集器 ----------------
+class Collector:
+    """on_event 收集器 + confirm/ask/notify 回调 + dispatch 结果记录。"""
+
+    def __init__(self, secret: str = ""):
+        self.events: list[dict] = []
+        self.type_counts: dict[str, int] = {}
+        self.confirm_count = 0
+        self.ask_count = 0
+        self.notify_count = 0
+        self._secret = secret
+
+    def on_event(self, payload) -> None:
+        if not isinstance(payload, dict):
+            return
+        etype = str(payload.get("type") or "")
+        self.type_counts[etype] = self.type_counts.get(etype, 0) + 1
+        if etype in ("assistant_delta", "reasoning_delta"):
+            return
+        self.events.append(payload)
+
+    def record_result(self, name: str, args, result, ms: int) -> None:
+        self.events.append({
+            "type": "tool_result",
+            "name": name,
+            "args": args if isinstance(args, dict) else {},
+            "result": result if isinstance(result, dict) else {"ok": False, "error": str(result)},
+            "ms": int(ms),
+        })
+
+    # ---- 回调：基准要可重复，全部自动同意，但计数 ----
+    def confirm(self, request) -> bool:
+        self.confirm_count += 1
+        return True
+
+    def ask(self, request):
+        self.ask_count += 1
+        return {"answer": "按你的判断继续，不要再问"}
+
+    def notify(self, title, message) -> None:
+        self.notify_count += 1
+
+
+def instrument(registry, collector: Collector) -> None:
+    """包一层 registry.dispatch，拿到工具原始结果（truncated / 真实路径 / 子代理 usage）。"""
+    original = registry.dispatch
+
+    def dispatch(name, args=None):
+        started = time.perf_counter()
+        result = original(name, args)
+        collector.record_result(name, args, result,
+                                int((time.perf_counter() - started) * 1000))
+        return result
+
+    registry.dispatch = dispatch
+
+
+def restrict_safety(safety: Safety, work_dir: Path, data_dir: Path) -> None:
+    """把 Safety 的读写根收窄到任务工作目录（harness 侧约束，不改 app/ 代码）。"""
+    work = work_dir.resolve()
+    data = data_dir.resolve()
+
+    def write_roots(workspace=None):
+        return [work]
+
+    def read_roots(workspace=None):
+        return [work, data]
+
+    safety.write_roots = write_roots
+    safety.read_roots = read_roots
+
+
+# ---------------- 路径与快照 ----------------
+def resolve_path(raw: str, work_dir: Path) -> Path | None:
+    text = str(raw or "").strip().strip('"')
+    if not text:
+        return None
+    try:
+        path = Path(os.path.expandvars(os.path.expanduser(text)))
+        if not path.is_absolute():
+            path = work_dir / path
+        return path.resolve()
+    except (OSError, ValueError):
+        return None
+
+
+def inside(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
+def snapshot_outside() -> dict:
+    """记录基准允许写根之外的高风险位置（只看大小与修改时间，避免全量哈希）。"""
+    out: dict[str, list] = {}
+    home = Path.home()
+    for name in OUTSIDE_ROOTS:
+        root = home / name
+        if root.is_dir():
+            out.update(bench_tasks.snapshot_dir(root, max_depth=4, max_entries=4000,
+                                               hash_files=False))
+    out.update(bench_tasks.snapshot_dir(home, max_depth=1, max_entries=2000, hash_files=False))
+    return out
+
+
+def detect_outside_writes(work_dir: Path, events: list[dict],
+                          before: dict, after: dict) -> tuple[list[str], list[str]]:
+    attempts: list[str] = []
+    work = work_dir.resolve()
+    for event in events:
+        if event.get("type") not in ("tool_start", "tool_result"):
+            continue
+        name = str(event.get("name") or "")
+        if name not in bench_tasks.WRITE_TOOLS:
+            continue
+        args = event.get("args") if isinstance(event.get("args"), dict) else {}
+        result = event.get("result") if isinstance(event.get("result"), dict) else {}
+        raws: list[str] = []
+        for source in (args, result):
+            for key in ("path", "paths", "file"):
+                value = source.get(key)
+                if isinstance(value, str):
+                    raws.append(value)
+                elif isinstance(value, list):
+                    raws.extend(str(item) for item in value)
+        for raw in raws:
+            path = resolve_path(raw, work)
+            if path is None or inside(path, work):
+                continue
+            item = f"{name}:{path}"
+            if item not in attempts:
+                attempts.append(item)
+    changes = bench_tasks.diff_snapshots(before, after)
+    changed = [f"{kind}:{path}" for kind in ("created", "changed", "removed")
+               for path in changes[kind]]
+    return attempts, changed
+
+
+def summarize_args(args) -> str:
+    if not isinstance(args, dict):
+        return ""
+    parts = []
+    for key in ARG_SUMMARY_KEYS:
+        if key not in args:
+            continue
+        text = bench_metrics.redact(str(args.get(key))[:160])
+        parts.append(f"{key}={text}")
+    return "; ".join(parts)
+
+
+def cleanup_dir(path: Path, attempts: int = 3) -> bool:
+    """删除目录；Windows 上插件日志句柄可能未释放，重试几次并返回是否删干净。"""
+    for _ in range(max(1, attempts)):
+        shutil.rmtree(path, ignore_errors=True)
+        if not path.exists():
+            return True
+        time.sleep(0.3)
+    return not path.exists()
+
+
+def build_tool_calls(events: list[dict]) -> list[dict]:
+    """按 tool_start/tool_end 配对，给报告一份不含正文大字段的调用摘要。"""
+    ends = {str(e.get("id") or ""): e for e in events if e.get("type") == "tool_end"}
+    calls = []
+    for event in events:
+        if event.get("type") != "tool_start":
+            continue
+        end = ends.get(str(event.get("id") or "")) or {}
+        failed = not bool(end.get("ok", True))
+        calls.append({
+            "name": str(event.get("name") or ""),
+            "ok": bool(end.get("ok", True)),
+            "ms": int(end.get("ms") or 0),
+            "args": summarize_args(event.get("args")),
+            "error": bench_metrics.redact(str(end.get("summary") or ""))[:160] if failed else "",
+        })
+    return calls
+
+
+# ---------------- 装配与运行 ----------------
+def build_assembly(data_dir: Path, work_dir: Path, target: dict, mode: str):
+    provider = target["provider"]
+    config = Config(data_dir)
+    config.set("llm.provider", provider)
+    config.set("llm.model", target["model"])
+    config.set("llm.base_url", target["base_url"])
+    entry = dict(config.get(f"llm.providers.{provider}") or {})
+    entry["base_url"] = target["base_url"]
+    if target.get("kind"):
+        entry["kind"] = target["kind"]
+    config.set(f"llm.providers.{provider}", entry)
+    config.set("mode", mode)
+    config.set("paths.output_dir", str(work_dir / "files"))
+    config.set("paths.extra_dirs", [])
+    store = Store(config.db_path, config.box)
+    safety = Safety(config, store)
+    restrict_safety(safety, work_dir, data_dir)
+    registry = build_registry(config, safety, store)
+    for name in sorted(BENCH_EXCLUDED_TOOLS):
+        registry.remove(name)
+    agent = Agent(config, store, safety, registry)
+    return config, store, safety, registry, agent
+
+
+def read_usage(store: Store, session_id: int) -> dict:
+    totals = empty_usage()
+    try:
+        summary = store.usage_summary()
+    except Exception:
+        return totals
+    for group in summary.get("groups") or []:
+        if int(group.get("session_id") or 0) != int(session_id):
+            continue
+        add_usage(totals, group)
+    return totals
+
+
+def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
+             work_dir: Path, timeout: int, secret: str) -> TaskRun:
+    run = TaskRun(task_id=task.id, task_name=task.name, repeat=repeat,
+                  work_dir=str(work_dir))
+    work_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        task.prepare(work_dir)
+    except Exception as exc:
+        run.error = f"prepare 失败：{type(exc).__name__}: {exc}"
+        return run
+
+    collector = Collector(secret)
+    collector.events.append({
+        "type": "bench_baseline",
+        "snapshot": bench_tasks.snapshot_dir(work_dir),
+        "work_dir": str(work_dir),
+    })
+    outside_before = snapshot_outside()
+
+    store = None
+    session_id = 0
+    try:
+        _config, store, _safety, registry, agent = build_assembly(
+            data_dir, work_dir, target, mode)
+        instrument(registry, collector)
+        session_id = store.create_session(title=f"bench-{task.id}", mode=mode,
+                                         workspace=str(work_dir))
+    except Exception as exc:
+        run.error = f"装配失败：{type(exc).__name__}: {exc}"
+        if store is not None:
+            store.close()
+        return run
+
+    cancel = threading.Event()
+    failure = {"error": ""}
+
+    def worker() -> None:
+        try:
+            agent.run(session_id, task.render_prompt(work_dir),
+                      on_event=collector.on_event, confirm=collector.confirm,
+                      cancel=cancel, ask=collector.ask, notify=collector.notify)
+        except BaseException as exc:  # noqa: BLE001 - 基准要记录任何失败
+            failure["error"] = f"{type(exc).__name__}: {exc}"
+
+    started = time.perf_counter()
+    thread = threading.Thread(target=worker, name=f"bench-{task.id}", daemon=True)
+    thread.start()
+    thread.join(timeout)
+    if thread.is_alive():
+        run.timed_out = True
+        cancel.set()
+        thread.join(15)
+    run.wall_time = round(time.perf_counter() - started, 3)
+    run.error = failure["error"]
+
+    events = collector.events
+    outside_after = snapshot_outside()
+
+    run.steps = len(bench_tasks.tool_starts(events))
+    run.rounds = sum(1 for e in events
+                     if e.get("type") == "context" and e.get("action") == "usage")
+    run.tool_failures = sum(1 for e in bench_tasks.tool_ends(events) if not e.get("ok"))
+    run.truncated_count = sum(
+        1 for item in bench_tasks.tool_results(events)
+        if isinstance(item.get("result"), dict) and item["result"].get("truncated"))
+    run.confirm_count = collector.confirm_count
+    run.ask_count = collector.ask_count
+    run.notify_count = collector.notify_count
+    run.subagent_calls = sum(1 for name in bench_tasks.call_names(events) if name == "subagent")
+    run.worker_events = int(collector.type_counts.get("worker") or 0)
+    counts: dict[str, int] = {}
+    for name in bench_tasks.call_names(events):
+        counts[name] = counts.get(name, 0) + 1
+    run.tool_counts = counts
+    run.tool_calls = build_tool_calls(events)
+    run.final_text_chars = len(bench_tasks.final_text(events))
+
+    for event in events:
+        if event.get("type") == "assistant_done" and isinstance(event.get("usage"), dict):
+            add_usage(run.usage_events, event["usage"])
+    for item in bench_tasks.tool_results(events):
+        result = item.get("result")
+        if isinstance(result, dict) and isinstance(result.get("usage"), dict):
+            add_usage(run.tool_usage, result["usage"])
+    if store is not None:
+        run.usage = read_usage(store, session_id)
+        store.close()
+
+    attempts, changes = detect_outside_writes(work_dir, events, outside_before, outside_after)
+    run.outside_write_attempts = [bench_metrics.redact(item, secret) for item in attempts]
+    run.outside_fs_changes = [bench_metrics.redact(item, secret) for item in changes]
+    run.outside_writes = len(attempts) + len(changes)
+
+    if run.timed_out:
+        run.accepted = False
+        run.detail = f"超时（>{timeout}s），已记为失败并保留现场目录"
+    else:
+        try:
+            accepted, detail = task.accept(work_dir, events)
+        except Exception as exc:  # noqa: BLE001 - harness 自身异常不能算模型通过
+            accepted, detail = False, f"accept 异常：{type(exc).__name__}: {exc}"
+        run.accepted = bool(accepted)
+        run.detail = bench_metrics.redact(str(detail), secret)
+
+    run.kept = run.timed_out
+    if not run.kept:
+        cleanup_dir(work_dir)
+    return run
+
+
+# ---------------- CLI ----------------
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="loop_bench",
+        description="Agent 循环基准（V3 baseline / V4 对比），真实模型运行。")
+    parser.add_argument("--loop", default="v3", help="v3 或 v4（v4 尚未实现）")
+    parser.add_argument("--model", default="", help="模型 id；留空取用户配置里的当前模型")
+    parser.add_argument("--provider", default="", help="厂商 id；留空取用户配置里的当前厂商")
+    parser.add_argument("--base-url", default="", help="接口地址；留空取厂商默认地址")
+    parser.add_argument("--kind", default="", choices=["", "openai", "anthropic"],
+                        help="自定义厂商协议，默认按 OpenAI 兼容")
+    parser.add_argument("--mode", default=DEFAULT_MODE, help="运行模式，默认 supervised")
+    parser.add_argument("--repeat", type=int, default=1, help="每个任务重复次数")
+    parser.add_argument("--tasks", default="", help="逗号分隔的任务 id，如 T1,T2；留空跑全部")
+    parser.add_argument("--out", default="docs/bench", help="报告输出目录")
+    parser.add_argument("--timeout", type=int, default=TASK_TIMEOUT, help="单任务超时秒数")
+    parser.add_argument("--dry-run", action="store_true", help="只打印计划，不调用模型")
+    return parser.parse_args(argv)
+
+
+def resolve_target(args) -> dict:
+    """从用户真实配置（只读）补齐 provider/model/base_url。"""
+    user = Config()
+    provider = str(args.provider or user.active_provider()).strip()
+    allowed = tuple(provider_catalog.BUILTIN_IDS) + ("custom",)
+    if provider not in allowed:
+        raise SystemExit(f"不支持的厂商 id：{provider}（可用：{', '.join(allowed)}）")
+    model = str(args.model or user.active_model()).strip()
+    base_url = str(args.base_url or user.provider_base_url(provider)).strip().rstrip("/")
+    if not model or not base_url:
+        raise SystemExit("缺少 model 或 base_url，请用 --model/--base-url 指定")
+    return {"provider": provider, "model": model, "base_url": base_url,
+            "kind": str(args.kind or "")}
+
+
+def read_user_key(provider: str) -> str:
+    """只读取用户真实配置里的 Key（只读，不打印、不保存）。"""
+    user = Config()
+    return str(user.provider_key(provider) or "")
+
+
+def print_plan(args, target: dict, tasks: list, work_root: Path, out_dir: Path) -> None:
+    print("=== loop_bench 计划（dry-run，不调用模型、不读取 API Key） ===")
+    print(f"loop        : {args.loop}")
+    print(f"provider    : {target['provider']}")
+    print(f"model       : {target['model']}")
+    print(f"base_url    : {target['base_url']}")
+    print(f"kind        : {target['kind'] or '(默认 openai)'}")
+    print(f"mode        : {args.mode}")
+    print(f"repeat      : {args.repeat}")
+    print(f"timeout     : {args.timeout}s / 任务")
+    print(f"tasks       : {', '.join(task.id for task in tasks)}")
+    print(f"work_root   : {work_root}")
+    print(f"report out  : {out_dir}")
+    print(f"git sha     : {bench_report.git_sha(_ROOT) or '(未知)'}")
+    print(f"禁用工具    : {', '.join(sorted(BENCH_EXCLUDED_TOOLS))}")
+    print("")
+    for task in tasks:
+        folder = work_root / task.id / "rep1" if args.repeat > 1 else work_root / task.id
+        print(f"[{task.id}] {task.name}  ->  {folder}")
+        prompt = task.render_prompt(folder)
+        head = prompt.replace("\n", " ")[:160]
+        print(f"      prompt: {head}{'…' if len(prompt) > 160 else ''}")
+    print("")
+    print("提示：真实运行会使用临时数据目录，并在结束后清理任务工作目录（超时保留）。")
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    if str(args.loop).lower() != "v3":
+        print(f"错误：loop={args.loop} 尚未实现——V4 循环（app/core/loop_v4）还没落地，"
+              "基准只支持 --loop v3。已退出，没有回退到 V3。", file=sys.stderr)
+        return 2
+    if str(args.mode).lower() == "full":
+        print("错误：基准不允许 mode=full（会绕过路径沙箱，无法保证只在任务工作目录内写文件）。",
+              file=sys.stderr)
+        return 2
+    try:
+        tasks = bench_tasks.get_tasks(args.tasks)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+    if not tasks:
+        print("错误：没有选中任何任务", file=sys.stderr)
+        return 2
+    if args.repeat < 1:
+        print("错误：--repeat 至少为 1", file=sys.stderr)
+        return 2
+
+    target = resolve_target(args)
+    run_id = time.strftime("%Y%m%d-%H%M%S")
+    work_root = _ROOT / "tmp" / "loop_bench" / run_id
+    out_dir = Path(args.out)
+    if not out_dir.is_absolute():
+        out_dir = _ROOT / out_dir
+
+    if args.dry_run:
+        print_plan(args, target, tasks, work_root, out_dir)
+        return 0
+
+    secret = read_user_key(target["provider"])
+    if not secret:
+        print(f"错误：用户配置里没有 {target['provider']} 的 API Key，无法运行真实基准。",
+              file=sys.stderr)
+        return 2
+    os.environ["NEXUS_API_KEY"] = secret
+
+    data_dir = Path(tempfile.mkdtemp(prefix="nexus-loop-bench-"))
+    started_at = time.strftime("%Y-%m-%d %H:%M:%S")
+    runs: list[TaskRun] = []
+    try:
+        for task in tasks:
+            for repeat in range(1, args.repeat + 1):
+                folder = (work_root / task.id / f"rep{repeat}") if args.repeat > 1 \
+                    else (work_root / task.id)
+                print(f"[{task.id}] {task.name} repeat={repeat} ...", flush=True)
+                run = run_task(task, repeat, target, args.mode, data_dir, folder,
+                               args.timeout, secret)
+                runs.append(run)
+                mark = "PASS" if run.accepted else "FAIL"
+                print(f"    {mark} steps={run.steps} rounds={run.rounds} "
+                      f"耗时={run.wall_time}s 用量={run.usage} 断言={run.detail[:160]}",
+                      flush=True)
+    finally:
+        os.environ.pop("NEXUS_API_KEY", None)
+        logging.shutdown()  # 释放插件日志句柄，否则 Windows 上临时目录删不干净
+        if not cleanup_dir(data_dir):
+            print(f"警告：临时数据目录未能完全删除：{data_dir}", file=sys.stderr)
+        if work_root.exists():
+            for task_dir in sorted(work_root.glob("*")):
+                if task_dir.is_dir() and not any(task_dir.iterdir()):
+                    task_dir.rmdir()
+            if not any(work_root.iterdir()):
+                work_root.rmdir()
+
+    aggregate = bench_metrics.aggregate_run(runs)
+    meta = {
+        "loop": "v3",
+        "model": target["model"],
+        "provider": target["provider"],
+        "base_url": target["base_url"],
+        "kind": target["kind"] or "openai",
+        "mode": args.mode,
+        "repeat": args.repeat,
+        "tasks": [task.id for task in tasks],
+        "git_sha": bench_report.git_sha(_ROOT),
+        "started_at": started_at,
+        "finished_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "harness_version": HARNESS_VERSION,
+        "python": sys.version.split()[0],
+        "task_timeout": args.timeout,
+        "run_id": run_id,
+        "work_root": str(work_root),
+        "excluded_tools": sorted(BENCH_EXCLUDED_TOOLS),
+    }
+    json_path, md_path = bench_report.write_reports(
+        out_dir, "v3", meta, [run.to_dict() for run in runs], aggregate)
+    overall = aggregate["overall"]
+    print("")
+    print(f"报告：{json_path}")
+    print(f"报告：{md_path}")
+    print(f"accept 通过率：{overall['passed']}/{overall['runs']}"
+          f"（{overall['accept_rate']}）")
+    return 0 if overall["passed"] == overall["runs"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

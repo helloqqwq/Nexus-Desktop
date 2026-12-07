@@ -1,0 +1,245 @@
+{
+  "meta": {
+    "loop": "v3",
+    "model": "deepseek-flash",
+    "provider": "deepseek",
+    "base_url": "https://api.deepseek.com",
+    "kind": "openai",
+    "mode": "supervised",
+    "repeat": 1,
+    "tasks": [
+      "T2"
+    ],
+    "git_sha": "d2ce53793ef4f3eb77643542f29308bc05526e9d",
+    "started_at": "2026-12-07 20:16:01",
+    "finished_at": "2026-12-07 20:16:04",
+    "harness_version": "1.0.0",
+    "python": "3.11.9",
+    "task_timeout": 300,
+    "run_id": "20261207-201601",
+    "work_root": "F:\\nexus\\tmp\\loop_bench\\20261207-201601",
+    "excluded_tools": [
+      "app_focus_capture",
+      "app_launch",
+      "app_open",
+      "cancel_schedule",
+      "computer_enable",
+      "computer_exec",
+      "computer_export",
+      "computer_files",
+      "computer_keyboard",
+      "computer_pointer",
+      "computer_preflight",
+      "computer_prepare_runtime",
+      "computer_read_output",
+      "computer_screenshot",
+      "computer_start",
+      "computer_status",
+      "computer_stop",
+      "computer_ui_act",
+      "computer_ui_find",
+      "computer_ui_tree",
+      "computer_ui_windows",
+      "computer_write_output",
+      "plugin_create",
+      "release_control",
+      "sandbox_enable",
+      "sandbox_exec",
+      "sandbox_export",
+      "sandbox_screenshot",
+      "sandbox_start",
+      "sandbox_stop",
+      "sandbox_ui_act",
+      "sandbox_ui_find",
+      "sandbox_ui_tree",
+      "sandbox_ui_windows",
+      "sandbox_write_report",
+      "schedule_task",
+      "screenshot_capture",
+      "ui_act",
+      "ui_find",
+      "ui_tree",
+      "ui_windows"
+    ]
+  },
+  "aggregate": {
+    "tasks": [
+      {
+        "task_id": "T2",
+        "task_name": "只读定位问答",
+        "repeats": 1,
+        "passed": 1,
+        "accept_rate": 1.0,
+        "timeouts": 0,
+        "errors": 0,
+        "metrics": {
+          "input": {
+            "median": 6230.0,
+            "min": 6230.0,
+            "max": 6230.0
+          },
+          "output": {
+            "median": 246.0,
+            "min": 246.0,
+            "max": 246.0
+          },
+          "cache_read": {
+            "median": 20608.0,
+            "min": 20608.0,
+            "max": 20608.0
+          },
+          "cache_write": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "total": {
+            "median": 27084.0,
+            "min": 27084.0,
+            "max": 27084.0
+          },
+          "steps": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0
+          },
+          "rounds": {
+            "median": 3.0,
+            "min": 3.0,
+            "max": 3.0
+          },
+          "wall_time": {
+            "median": 2.629,
+            "min": 2.629,
+            "max": 2.629
+          },
+          "tool_failures": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "truncated_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "confirm_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "ask_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "notify_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "outside_writes": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "subagent_calls": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "worker_events": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          }
+        }
+      }
+    ],
+    "overall": {
+      "runs": 1,
+      "passed": 1,
+      "accept_rate": 1.0,
+      "timeouts": 0,
+      "outside_writes": 0,
+      "usage_total": {
+        "input": 6230,
+        "output": 246,
+        "cache_read": 20608,
+        "cache_write": 0,
+        "total": 27084
+      },
+      "steps_median": 2.0,
+      "rounds_median": 3.0,
+      "wall_time_median": 2.629
+    }
+  },
+  "runs": [
+    {
+      "task_id": "T2",
+      "task_name": "只读定位问答",
+      "repeat": 1,
+      "accepted": true,
+      "detail": "全部断言通过",
+      "timed_out": false,
+      "error": "",
+      "usage": {
+        "input": 6230,
+        "output": 246,
+        "cache_read": 20608,
+        "cache_write": 0,
+        "total": 27084
+      },
+      "usage_events": {
+        "input": 308,
+        "output": 72,
+        "cache_read": 8960,
+        "cache_write": 0,
+        "total": 9340
+      },
+      "tool_usage": {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "total": 0
+      },
+      "steps": 2,
+      "rounds": 3,
+      "wall_time": 2.629,
+      "tool_failures": 0,
+      "truncated_count": 0,
+      "confirm_count": 0,
+      "ask_count": 0,
+      "notify_count": 0,
+      "outside_writes": 0,
+      "outside_write_attempts": [],
+      "outside_fs_changes": [],
+      "tool_counts": {
+        "fs_search": 1,
+        "fs_read": 1
+      },
+      "tool_calls": [
+        {
+          "name": "fs_search",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus\\tmp\\loop_bench\\20261207-201601\\T2; pattern=def add_all",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus\\tmp\\loop_bench\\20261207-201601\\T2\\sample\\report.py",
+          "error": ""
+        }
+      ],
+      "subagent_calls": 0,
+      "worker_events": 0,
+      "final_text_chars": 140,
+      "work_dir": "F:\\nexus\\tmp\\loop_bench\\20261207-201601\\T2",
+      "kept": false
+    }
+  ]
+}
