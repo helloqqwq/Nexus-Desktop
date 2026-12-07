@@ -85,8 +85,9 @@ class ScriptedModel:
 
 # ---------------- 剧本 ----------------
 SCRIPT_RECKLESS = [
-    # 不声明 STEP，直接写文件
+    # 低风险单文件写入：轻量协议下应直接放行（零打断）
     {"tool": "fs_write", "args": {"path": "a.py", "content": "A = 1\n"}, "say": "先写第一个文件"},
+    # 改新文件属于高风险：无声明应被拒绝
     {"tool": "fs_write", "args": {"path": "b.py", "content": "B = 2\n"}, "say": "再写第二个"},
     # 不验证就交付
     {"final": True, "text": "已完成两个文件。"},
@@ -101,6 +102,23 @@ SCRIPT_PASSIVE = [
     {"final": True, "text": "代码看完了，没有问题。"},
     {"final": True, "text": "确认无需改动。"},
 ]
+
+# 声明式模型：声明写在回答文本里，与工具调用同一轮发出，零额外轮次。
+SCRIPT_DECLARED = [
+    {"tool": "fs_write", "args": {"path": "a.py", "content": "A = 1\n"},
+     "say": "[build] 改第一个模块 → 语法正确且可导入"},
+    {"tool": "fs_write", "args": {"path": "b.py", "content": "B = 2\n"},
+     "say": "[build] 改第二个模块 → 语法正确且可导入"},
+    {"tool": "shell_exec", "args": {"command": "python -m pytest -q"},
+     "say": "[review] 跑一遍测试 → 全部通过"},
+    {"final": True, "text": "[deliver] 两个模块改完并通过测试。"},
+]
+
+SCENARIOS = (
+    ("鲁莽模型", SCRIPT_RECKLESS),
+    ("只读不动手", SCRIPT_PASSIVE),
+    ("声明式模型", SCRIPT_DECLARED),
+)
 
 
 def _run_script(repo: Path, loop: str, script: list[dict], work: Path, mode: str) -> dict:
@@ -152,6 +170,7 @@ def _run_script(repo: Path, loop: str, script: list[dict], work: Path, mode: str
     blocked = [e for e in events if e.get("type") == "phase" and e.get("blocked")]
     tool_ends = [e for e in events if e.get("type") == "tool_end"]
     failed = [e for e in tool_ends if not e.get("ok")]
+    declared = sum(1 for e in events if e.get("type") == "step")
     return {
         "loop": loop,
         "mode": mode,
@@ -160,6 +179,7 @@ def _run_script(repo: Path, loop: str, script: list[dict], work: Path, mode: str
         "llm_calls": model.turns,
         "tool_calls": len(tool_ends),
         "tool_failures": len(failed),
+        "declared_steps": declared,
         "blocked_events": [
             {"reason": str(e.get("reason") or "")[:120], "phase": e.get("phase")}
             for e in blocked
@@ -187,7 +207,7 @@ def main(argv=None) -> int:
     os.environ.setdefault("NEXUS_API_KEY", "mock-key")
 
     report = {"repo": str(repo), "loop": args.loop, "scenarios": {}}
-    for name, script in (("鲁莽模型", SCRIPT_RECKLESS), ("只读不动手", SCRIPT_PASSIVE)):
+    for name, script in SCENARIOS:
         work = Path(tempfile.mkdtemp(prefix=f"mock-{args.loop}-{name}-"))
         (work / "a.py").write_text("A = 1\n", encoding="utf-8")
         (work / "b.py").write_text("B = 2\n", encoding="utf-8")
