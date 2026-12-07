@@ -642,6 +642,53 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             except OSError:
                 pass
 
+    def loop_v4_gate():
+        """V4 代码层门禁：STEP、阶段、规划、验证、重声明。"""
+        from app.core.loop_v4.state import V4State
+
+        s = V4State()
+        assert s.gate("fs_write", {"path": "a.py"}) is not None, "未声明应被拒绝"
+        s.observe("declare_intent", {"goal": "g", "phase": "build", "done_when": "d"},
+                  {"ok": True})
+        assert s.gate("fs_write", {"path": "a.py"}) is None, "声明后 build 应放行"
+
+        think = V4State()
+        think.observe("declare_intent", {"goal": "g", "phase": "think", "done_when": "d"},
+                      {"ok": True})
+        assert think.gate("fs_write", {"path": "a.py"}) is not None, "think 阶段应拒绝写"
+        assert think.gate("shell_exec", {"command": "ls -la"}) is None, "只读命令应放行"
+
+        plan = V4State()
+        plan.observe("declare_intent", {"goal": "g", "phase": "plan", "done_when": "d"},
+                     {"ok": True})
+        assert plan.gate("shell_exec", {"command": "echo x > a.py"}) is not None, \
+            "plan 阶段应拒绝 shell 写文件"
+        assert plan.gate("fs_write", {"path": "docs/plan.md"}) is None, "计划文档应放行"
+
+        multi = V4State()
+        multi.observe("declare_intent", {"goal": "g", "phase": "build", "done_when": "d"},
+                      {"ok": True})
+        for name in ("a.py", "b.py"):
+            multi.observe("fs_write", {"path": name}, {"ok": True})
+        assert multi.gate("fs_write", {"path": "c.py"}) is not None, "多文件应先写计划"
+        assert multi.gate("fs_write", {"path": "plan.md"}) is None, "计划文档应放行"
+
+        verify = V4State()
+        verify.observe("declare_intent", {"goal": "g", "phase": "build", "done_when": "d"},
+                       {"ok": True})
+        verify.observe("fs_write", {"path": "x.py"}, {"ok": True})
+        assert verify.verification_required(), "改过文件应要求验证"
+        verify.observe("shell_exec", {"command": "python3 -m pytest -q"}, {"ok": True})
+        assert not verify.verification_required(), "验证后不应再要求"
+
+        renew = V4State()
+        renew.observe("declare_intent", {"goal": "g", "phase": "build", "done_when": "d"},
+                      {"ok": True})
+        for i in range(8):
+            renew.observe("shell_exec", {"command": f"echo {i} >> log.txt"}, {"ok": True})
+        assert renew.gate("fs_write", {"path": "y.py"}) is not None, "应要求重新声明"
+        return "6 类门禁通过"
+
     def agent_control_mode():
         """电脑控制模式：桌面工具进入，期间只暴露控制工具，用户接管以系统工具结果送达。"""
         from app.core import llm as llm_mod
@@ -2753,6 +2800,7 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
     check("确认弹窗拦截", confirm_guard)
     check("Agent 生成链路（桩模型）", agent_chain)
     check("Agent 循环守卫（桩模型）", agent_loop_stop)
+    check("V4 门禁（STEP/阶段/规划/验证）", loop_v4_gate)
     check("电脑控制模式与用户接管（桩模型）", agent_control_mode)
     check("Agent 只读子代理（桩模型）", agent_explore)
     check("子代理步数上限配对", agent_explore_limit)

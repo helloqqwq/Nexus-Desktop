@@ -126,6 +126,19 @@ def _loop_nudge(info: dict) -> str:
     )
 
 
+def _v4_verify_notice(state) -> str:
+    """V4 交付前验证门禁：把"没验证就想交付"的回答打回一次。"""
+    files = "、".join(list(state.mutated)[:4]) or "产物"
+    return t(
+        "（系统检查）你已经修改了文件（" + files + "），但本轮还没有运行过任何验证命令，"
+        "现在不能直接交付。请先实际运行验证：跑测试、执行脚本或对比产物内容，"
+        "把命令与结果作为证据；确认通过后再给出最终回答。",
+        "(System check.) You modified files (" + files + ") but have not run any "
+        "verification this turn. Run tests or the script and report the actual output "
+        "before delivering the final answer.",
+    )
+
+
 def _loop_stop(info: dict) -> str:
     reason = str(info.get("reason") or "")
     name = str(info.get("name") or "")
@@ -557,6 +570,17 @@ class Agent:
             if result.get("reasoning"):
                 final_meta["reasoning"] = str(result["reasoning"])
             if not calls:
+                if (self._v4 is not None and self._v4.verification_required()
+                        and not self._v4.verify_forced):
+                    # 改过产物却没有验证：打回一次，要求先实际运行，再交付。
+                    self._v4.verify_forced = True
+                    if text_out:
+                        messages.append({"role": "assistant", "content": text_out})
+                    messages.append({"role": "user", "content": _v4_verify_notice(self._v4)})
+                    emit({"type": "state", "status": "working"})
+                    emit({"type": "phase", "phase": self._v4.phase, "blocked": True,
+                          "reason": "verify_required"})
+                    continue
                 if text_out:
                     self.store.add_message(session_id, "assistant", text_out, final_meta)
                 elif final_meta:
@@ -1119,6 +1143,9 @@ class Agent:
               "activity": tool.activity if tool is not None else "",
               "origin": tool.origin if tool is not None else ""})
         v4_block = self._v4.gate(name, args) if self._v4 is not None else None
+        if v4_block is not None:
+            emit({"type": "phase", "phase": self._v4.phase, "blocked": True,
+                  "reason": str(v4_block.get("error") or "")[:200]})
         runtime_audit.event("tool", "start", call_id=call_id, name=name,
                              arg_keys=sorted(args.keys()),
                              control=is_control, blocked=blocked is not None,
