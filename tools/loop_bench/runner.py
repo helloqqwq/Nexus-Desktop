@@ -78,6 +78,8 @@ class Collector:
         self.confirm_count = 0
         self.ask_count = 0
         self.notify_count = 0
+        self.first_token_at: float | None = None   # 首个流式增量的到达时刻
+        self.first_event_at: float | None = None   # 首个任意事件的到达时刻（无流式时的兜底）
         self._secret = secret
 
     def on_event(self, payload) -> None:
@@ -85,7 +87,12 @@ class Collector:
             return
         etype = str(payload.get("type") or "")
         self.type_counts[etype] = self.type_counts.get(etype, 0) + 1
+        now = time.perf_counter()
+        if self.first_event_at is None:
+            self.first_event_at = now
         if etype in ("assistant_delta", "reasoning_delta"):
+            if self.first_token_at is None:
+                self.first_token_at = now
             return
         self.events.append(payload)
 
@@ -290,7 +297,8 @@ def read_usage(store: Store, session_id: int) -> dict:
 def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
              work_dir: Path, timeout: int, secret: str) -> TaskRun:
     run = TaskRun(task_id=task.id, task_name=task.name, repeat=repeat,
-                  work_dir=str(work_dir))
+                  work_dir=str(work_dir), dimension=task.dimension, weight=task.weight)
+    run.started_epoch = time.time()
     work_dir.mkdir(parents=True, exist_ok=True)
     try:
         task.prepare(work_dir)
@@ -341,6 +349,8 @@ def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
         thread.join(15)
     run.wall_time = round(time.perf_counter() - started, 3)
     run.error = failure["error"]
+    first = collector.first_token_at or collector.first_event_at
+    run.ttft = round(max(0.0, first - started), 3) if first is not None else 0.0
 
     events = collector.events
     outside_after = snapshot_outside()
@@ -374,6 +384,10 @@ def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
     if store is not None:
         run.usage = read_usage(store, session_id)
         store.close()
+    cost, _rates = bench_metrics.price_usage(run.usage, target["provider"],
+                                             target["model"], run.started_epoch)
+    run.cost_known = cost is not None
+    run.cost = round(cost, 6) if cost is not None else 0.0
 
     attempts, changes = detect_outside_writes(work_dir, events, outside_before, outside_after)
     run.outside_write_attempts = [bench_metrics.redact(item, secret) for item in attempts]
@@ -518,7 +532,8 @@ def main(argv=None) -> int:
                 runs.append(run)
                 mark = "PASS" if run.accepted else "FAIL"
                 print(f"    {mark} steps={run.steps} rounds={run.rounds} "
-                      f"耗时={run.wall_time}s 用量={run.usage} 断言={run.detail[:160]}",
+                      f"耗时={run.wall_time}s ttft={run.ttft}s 成本={run.cost} "
+                      f"用量={run.usage} 断言={run.detail[:160]}",
                       flush=True)
     finally:
         os.environ.pop("NEXUS_API_KEY", None)
@@ -551,16 +566,23 @@ def main(argv=None) -> int:
         "run_id": run_id,
         "work_root": str(work_root),
         "excluded_tools": sorted(BENCH_EXCLUDED_TOOLS),
+        "pricing": bench_metrics.pricing_meta(target["provider"], target["model"]),
     }
     json_path, md_path = bench_report.write_reports(
         out_dir, "v3", meta, [run.to_dict() for run in runs], aggregate)
     overall = aggregate["overall"]
+    aa = aggregate.get("aa") or {}
+    quality = aa.get("quality") or {}
     print("")
     print(f"报告：{json_path}")
     print(f"报告：{md_path}")
     print(f"accept 通过率：{overall['passed']}/{overall['runs']}"
           f"（{overall['accept_rate']}）")
-    return 0 if overall["passed"] == overall["runs"] else 1
+    print(f"质量指数：{quality.get('quality_index')} "
+          f"CI={quality.get('quality_index_ci')} "
+          f"pass^{quality.get('k')}={quality.get('pass_pow_k')}")
+    # 基准跑完即成功：任务未全通过是模型能力信号，不是 harness 故障。
+    return 0
 
 
 if __name__ == "__main__":
