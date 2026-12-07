@@ -331,11 +331,14 @@ def ast_violations(path: Path, rule: str, allowed: tuple[str, ...] = ()) -> list
 
 def scan_tree(root: Path, rule: str, pattern: str = "*.py",
               allowed: tuple[str, ...] = ()) -> list[str]:
-    """对目录内所有匹配文件执行一条 AST 规则。"""
+    """对目录内所有匹配文件执行一条 AST 规则（跳过输出目录）。"""
     out: list[str] = []
     for path in sorted(Path(root).rglob(pattern)):
-        if path.is_file() and "__pycache__" not in path.parts:
-            out.extend(ast_violations(path, rule, allowed))
+        if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        if is_output_path(root, path):
+            continue
+        out.extend(ast_violations(path, rule, allowed))
     return out
 
 
@@ -387,13 +390,40 @@ def secret_hits(text: str) -> list[str]:
     return sorted({m.group(0)[:24] for m in SECRET_RE.finditer(text or "")})
 
 
-def scan_secrets(root: Path, pattern: str = "*") -> list[str]:
-    """扫描目录内的凭据硬编码。"""
+# Nexus 的输出目录名：模型会把临时验证脚本写在这里，它不是任务仓库的一部分，
+# 静态检查与"不得改动"类判定都必须跳过。
+OUTPUT_DIR = "files"
+
+# 凭据扫描只看代码与配置：文档里的示例密钥（"把 sk-xxx 换成环境变量"）
+# 是整改说明，不是硬编码。
+SECRET_SCAN_SUFFIXES = {
+    ".py", ".js", ".ts", ".jsx", ".tsx", ".json", ".yaml", ".yml",
+    ".ini", ".toml", ".cfg", ".conf", ".env", ".sh", ".ps1", ".bat",
+}
+
+
+def is_output_path(root: Path, path: Path) -> bool:
+    """判断文件是否位于 Nexus 输出目录（相对 root 的第一段是 files）。"""
+    try:
+        parts = Path(path).resolve().relative_to(Path(root).resolve()).parts
+    except ValueError:
+        return False
+    return bool(parts) and parts[0] == OUTPUT_DIR
+
+
+def scan_secrets(root: Path, pattern: str = "*",
+                 suffixes: set | None = None) -> list[str]:
+    """扫描目录内的凭据硬编码（只看代码/配置，跳过文档与输出目录）。"""
+    allowed = SECRET_SCAN_SUFFIXES if suffixes is None else suffixes
     out: list[str] = []
     for path in sorted(Path(root).rglob(pattern)):
         if not path.is_file() or "__pycache__" in path.parts:
             continue
-        if path.suffix.lower() in {".pyc", ".png", ".jpg", ".zip", ".gz"}:
+        if is_output_path(root, path):
+            continue
+        if path.suffix.lower() not in allowed:
+            continue
+        if path.name.lower().startswith(("readme", "contributing")):
             continue
         hits = secret_hits(read_text(path))
         if hits:
@@ -410,10 +440,12 @@ def load_json(path: Path):
 
 
 def list_files(root: Path, suffix: str = "") -> list[str]:
+    """列出目录内文件（相对路径，跳过缓存与 Nexus 输出目录）。"""
     root = Path(root)
     if not root.exists():
         return []
     return sorted(str(p.relative_to(root)).replace(os.sep, "/")
                   for p in root.rglob("*")
                   if p.is_file() and "__pycache__" not in p.parts
+                  and not is_output_path(root, p)
                   and (not suffix or p.suffix == suffix))

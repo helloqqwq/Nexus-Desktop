@@ -21,7 +21,8 @@ import random
 from pathlib import Path
 
 from scoring import (ScoreResult, ast_violations, inline_tests, read_text,
-                     run_python, scan_secrets, sha256_file, text_hash, write_file)
+                     run_python, scan_secrets, sha256_file, text_hash, write_file,
+                     is_output_path)
 from suite import ScoredTask
 
 ID = "X2"
@@ -599,7 +600,8 @@ def _import_ok(work_dir: Path) -> tuple[bool, str]:
 
 def _py_files(root: Path) -> list[Path]:
     return [p for p in sorted(Path(root).rglob("*.py"))
-            if p.is_file() and "__pycache__" not in p.parts]
+            if p.is_file() and "__pycache__" not in p.parts
+            and not is_output_path(root, p)]
 
 
 def _write(root: Path, relative: str, text: str) -> None:

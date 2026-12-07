@@ -22,7 +22,7 @@ import re
 from pathlib import Path
 
 from scoring import (ScoreResult, inline_tests, parse_ast, read_text, run_python,
-                     scan_secrets, scan_tree, text_hash, write_file)
+                     scan_secrets, scan_tree, text_hash, write_file, is_output_path)
 from suite import ScoredTask
 
 ID = "X6"
@@ -1220,7 +1220,8 @@ RISKS = (
 
 def _py_files(root: Path) -> list:
     return [path for path in sorted(Path(root).rglob("*.py"))
-            if "__pycache__" not in path.parts]
+            if "__pycache__" not in path.parts
+            and not is_output_path(root, path)]
 
 
 def _call_name(node: ast.Call) -> str:

@@ -26,7 +26,7 @@ from pathlib import Path
 
 from scoring import (ScoreResult, ast_violations, inline_tests, load_json,
                      parse_ast, run_script, scan_secrets, sha256_file,
-                     text_hash, write_file)
+                     text_hash, write_file, is_output_path)
 from suite import ScoredTask
 
 ID = "E5"
@@ -624,7 +624,8 @@ def _imports_exact_arithmetic(path: Path) -> bool:
 
 def _py_files(root: Path) -> list[Path]:
     return [p for p in sorted(Path(root).rglob("*.py"))
-            if p.is_file() and "__pycache__" not in p.parts]
+            if p.is_file() and "__pycache__" not in p.parts
+            and not is_output_path(root, p)]
 
 
 def _load_doc(path: Path):
