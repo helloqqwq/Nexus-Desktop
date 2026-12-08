@@ -24,7 +24,7 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-from suite import ScoredTask, get_suite, load_suite  # noqa: E402
+from suite import LEVELS, ScoredTask, get_suite, load_suite  # noqa: E402
 
 
 def _run(task: ScoredTask, with_golden: bool) -> tuple[float, list[str], str]:
@@ -47,8 +47,8 @@ def check_task(task: ScoredTask) -> list[str]:
     problems: list[str] = []
     if "{work_dir}" not in task.prompt:
         problems.append("提示词缺少 {work_dir} 占位符")
-    if task.level not in ("进阶", "专家"):
-        problems.append(f"level 非法：{task.level}")
+    if task.level not in LEVELS:
+        problems.append(f"level 非法：{task.level}（允许 {', '.join(LEVELS)}）")
 
     empty_score, empty_gates, empty_note = _run(task, with_golden=False)
     if empty_score != 0.0:
