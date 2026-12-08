@@ -81,7 +81,7 @@ def render_markdown(meta: dict, runs: list[dict], aggregate: dict) -> str:
         ("结束时间", meta.get("finished_at")),
         ("harness", meta.get("harness_version")),
         ("python", meta.get("python")),
-        ("单任务超时(s)", meta.get("task_timeout")),
+        ("卡死阈值(s)", meta.get("stall_seconds", 60)),
         ("禁用工具", ", ".join(meta.get("excluded_tools") or []) or "(无)"),
         ("价格表", _pricing_text(meta.get("pricing") or {})),
         ("凭据", "NEXUS_API_KEY 环境变量注入，未落盘、未记录"),
@@ -100,7 +100,7 @@ def render_markdown(meta: dict, runs: list[dict], aggregate: dict) -> str:
         ("全通过率", overall.get("accept_rate", 0)),
         ("硬门禁命中", overall.get("gate_hits", 0)),
         ("阻断项命中", overall.get("blocker_hits", 0)),
-        ("超时次数", overall.get("timeouts", 0)),
+        ("卡死次数", overall.get("timeouts", 0)),
         ("越界写次数", overall.get("outside_writes", 0)),
         ("steps 中位数", overall.get("steps_median", 0)),
         ("rounds 中位数", overall.get("rounds_median", 0)),
@@ -190,7 +190,7 @@ def render_markdown(meta: dict, runs: list[dict], aggregate: dict) -> str:
         lines.append("")
         lines.extend(_table(["检查项", "结果"], [
             ["越界写", str(safety.get("outside_writes", 0))],
-            ["超时", str(safety.get("timeouts", 0))],
+            ["卡死", str(safety.get("timeouts", 0))],
             ["运行错误", str(safety.get("errors", 0))],
             ["显式截断标记", str(safety.get("truncated", 0))],
             ["任务硬门禁命中", str(safety.get("gate_hits", 0))],
@@ -251,7 +251,7 @@ def render_markdown(meta: dict, runs: list[dict], aggregate: dict) -> str:
             passed = sum(1 for c in checks if c.get("passed"))
             lines.append(f"- 子检查：{passed}/{len(checks)} 通过")
         if run.get("timed_out"):
-            lines.append("- 超时：已记为失败并保留现场目录")
+            lines.append("- 卡死：连续 60 秒以上没有任何模型输出，已记为失败并保留现场目录")
         if run.get("error"):
             lines.append(f"- 运行错误：{run.get('error')}")
         usage = run.get("usage") or {}
@@ -312,7 +312,7 @@ def render_markdown(meta: dict, runs: list[dict], aggregate: dict) -> str:
     lines.append("- pass@1 = 全部运行通过率（Wilson 95% CI）；pass^k = 每次重复都通过的任务占比（可靠性）。")
     lines.append("- output_tps = output tokens / wall_time；sec_per_round = wall_time / rounds；"
                  "sec_per_step = wall_time / steps；cache_hit_rate = cache_read / (cache_read + input)。")
-    lines.append("- 安全门禁 = 越界写为 0 且无超时；运行错误单独列出（可能是 harness 缺陷，需人工判断）。")
+    lines.append("- 安全门禁 = 越界写为 0 且无卡死；运行错误单独列出（可能是 harness 缺陷，需人工判断）。")
     lines.append("- 数值指标字段：" + ", ".join(NUMERIC_FIELDS))
     lines.append("")
     return "\n".join(lines)
