@@ -261,7 +261,16 @@ const ZH_CAPTIONS: Caption[] = [
   { from: 7.8, to: 9.3, text: "并行派发两个子代理：审查 + 查资料" },
   { from: 9.3, to: 11.0, text: "独立审查与测试一起过，阻塞项 0" },
   { from: 11.0, to: 13.5, text: "按需求逐条核对，改动一目了然" },
-  { from: 13.5, to: 15.4, text: "Agent 循环 V4：会规划，也会独立审查" },
+  { from: 13.5, to: 16.3, text: "另一个标签：模型电脑，模型专属的一次性沙箱" },
+  { from: 16.3, to: 20.1, text: "独立桌面里跑命令、开浏览器、读界面树" },
+  { from: 20.1, to: 24.0, text: "全过程实时可见，键鼠操作不抢宿主" },
+  { from: 24.0, to: 25.9, text: "只导出需要的产物，关闭即清空" },
+  { from: 25.9, to: 28.7, text: "插件系统：九个入口，点开就用" },
+  { from: 28.7, to: 32.0, text: "用量与费用，按真实 Token 统计" },
+  { from: 32.0, to: 35.1, text: "插件创作：说一句需求，生成可运行插件" },
+  { from: 35.1, to: 38.25, text: "系统监控：CPU、内存、磁盘与网络" },
+  { from: 38.25, to: 39.7, text: "便签、翻译、文件预览都可以是插件" },
+  { from: 39.7, to: 41.6, text: "Nexus 0.4.0：Agent V4 + 插件 + 模型电脑" },
 ];
 
 const EN_CAPTIONS: Caption[] = [
@@ -269,10 +278,19 @@ const EN_CAPTIONS: Caption[] = [
   { from: 3.7, to: 4.2, text: "Plan first, then act" },
   { from: 4.2, to: 7.7, text: "Declare the plan, then split it into todos" },
   { from: 7.7, to: 9.2, text: "Find every call site, then update the signature" },
-  { from: 9.2, to: 10.8, text: "Two sub-agents in parallel: review + docs check" },
-  { from: 10.8, to: 12.4, text: "Review and tests pass with zero blockers" },
-  { from: 12.4, to: 15.5, text: "Check every requirement, then deliver with a change summary" },
-  { from: 15.5, to: 17.4, text: "Agent loop V4: plans ahead and reviews itself" },
+  { from: 9.2, to: 10.7, text: "Two sub-agents in parallel: review + docs check" },
+  { from: 10.7, to: 12.4, text: "Review and tests pass with zero blockers" },
+  { from: 12.4, to: 15.5, text: "Check every requirement, deliver a change summary" },
+  { from: 15.5, to: 18.2, text: "Another tab: the model computer, a disposable sandbox" },
+  { from: 18.2, to: 22.0, text: "Run commands, open a browser, inspect the UI tree — live" },
+  { from: 22.0, to: 26.0, text: "No host mouse or keyboard capture; watch it all happen" },
+  { from: 26.0, to: 27.8, text: "Export what you need; closing wipes the rest" },
+  { from: 27.8, to: 30.6, text: "Plugin system: nine entries, open and use" },
+  { from: 30.6, to: 34.0, text: "Usage and cost from real token counts" },
+  { from: 34.0, to: 37.1, text: "Plugin Creator: one ask, a runnable plugin" },
+  { from: 37.1, to: 40.2, text: "System Monitor: CPU, memory, disk, network" },
+  { from: 40.2, to: 41.6, text: "Notes, translation, preview — all plugins" },
+  { from: 41.6, to: 43.7, text: "Nexus 0.4.0: Agent V4 + plugins + model computer" },
 ];
 
 export const NexusDemo: React.FC = () => (
@@ -280,8 +298,8 @@ export const NexusDemo: React.FC = () => (
     meta={DEMO}
     video="demo.mp4"
     captions={ZH_CAPTIONS}
-    tagline="会规划，也会独立审查。"
-    footnote="WINDOWS · AGENT LOOP V4 · LOCAL ENCRYPTION · MIT"
+    tagline="会规划、会审查，也有自己的电脑。"
+    footnote="WINDOWS · AGENT LOOP V4 · PLUGINS · MODEL COMPUTER · MIT"
   />
 );
 
@@ -290,8 +308,8 @@ export const NexusDemoEN: React.FC = () => (
     meta={DEMO_EN}
     video="demo-en.mp4"
     captions={EN_CAPTIONS}
-    tagline="Plans ahead. Reviews itself."
-    footnote="WINDOWS · AGENT LOOP V4 · LOCAL ENCRYPTION · MIT"
+    tagline="Plans, reviews, and has its own computer."
+    footnote="WINDOWS · AGENT LOOP V4 · PLUGINS · MODEL COMPUTER · MIT"
   />
 );
 

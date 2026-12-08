@@ -5,6 +5,62 @@ import puppeteer from "puppeteer-core";
 
 const LANG = (process.env.NEXUS_LANG || "zh").toLowerCase() === "en" ? "en" : "zh";
 
+const DESKTOP_HTML = `
+<div class="wall"></div>
+<div class="win term">
+  <div class="wbar"><i></i><i></i><i></i><span>Command Prompt</span></div>
+  <div class="wbody">
+    <div>Microsoft Windows [Version 10.0.26200]</div>
+    <div>C:\\NexusExchange\\work\\projects\\acme&gt; python -m http.server 8000</div>
+    <div>Serving HTTP on 0.0.0.0 port 8000 ...</div>
+    <div>127.0.0.1 - - "GET / HTTP/1.1" 200 -</div>
+    <div class="caret">_</div>
+  </div>
+</div>
+<div class="win web">
+  <div class="wbar"><i></i><i></i><i></i><span>Acme Studio</span></div>
+  <div class="wpage">
+    <div class="nav"></div>
+    <div class="hero"><b>Acme Studio</b><span>Design · Build · Ship</span></div>
+    <div class="cards"><i></i><i></i><i></i></div>
+  </div>
+</div>
+<div class="taskbar"><b></b><i></i><i></i><i></i><span>Guest · 1280×800</span></div>
+<div class="cursor"></div>
+`;
+
+const DESKTOP_CSS = `
+#vdFake{position:absolute;inset:0;z-index:4;overflow:hidden;
+  background:radial-gradient(120% 90% at 20% 10%,#1b4f8a 0%,#0d2b4f 45%,#081a30 100%);
+  font-family:"Segoe UI",sans-serif}
+#vdFake .win{position:absolute;border-radius:9px;overflow:hidden;
+  box-shadow:0 22px 50px rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.14);background:#0c0c0c}
+#vdFake .term{left:4%;top:5%;width:92%;height:45%}
+#vdFake .wbar{height:23px;display:flex;align-items:center;gap:5px;padding:0 8px;background:#1f1f1f;color:#cfd6df;font-size:9.5px}
+#vdFake .wbar i{width:7px;height:7px;border-radius:50%;background:#5b5b5b;display:block}
+#vdFake .wbar span{margin-left:5px;opacity:.75}
+#vdFake .wbody{padding:9px 11px;font-family:Consolas,monospace;font-size:10.5px;line-height:1.7;color:#d7e3f0}
+#vdFake .caret{color:#7cc4ff}
+#vdFake .web{right:4%;bottom:12%;width:86%;height:50%;background:#fff}
+#vdFake .web .wbar{background:#e9eef5;color:#4a5563}
+#vdFake .web .wbar i{background:#c3ccd8}
+#vdFake .wpage{padding:9px 11px;color:#17202b}
+#vdFake .nav{height:8px;border-radius:4px;background:#eef2f7;margin-bottom:9px}
+#vdFake .hero{display:flex;flex-direction:column;gap:2px;margin-bottom:9px}
+#vdFake .hero b{font-size:17px;letter-spacing:-.4px}
+#vdFake .hero span{font-size:9px;color:#79879a}
+#vdFake .cards{display:flex;gap:6px}
+#vdFake .cards i{flex:1;height:30px;border-radius:5px;background:linear-gradient(160deg,#e8f0ff,#cfe0ff)}
+#vdFake .taskbar{position:absolute;left:0;right:0;bottom:0;height:24px;display:flex;align-items:center;gap:8px;padding:0 10px;background:rgba(8,18,32,.88);border-top:1px solid rgba(255,255,255,.12)}
+#vdFake .taskbar b{width:12px;height:12px;border-radius:3px;background:#4b8bf4}
+#vdFake .taskbar i{width:10px;height:10px;border-radius:2px;background:#8fa8c6;opacity:.8}
+#vdFake .taskbar span{margin-left:auto;font-size:9px;color:#9fb4cc}
+#vdFake .cursor{position:absolute;left:60%;top:50%;width:0;height:0;
+  border-left:8px solid #fff;border-top:11px solid transparent;border-bottom:7px solid transparent;
+  transform:rotate(-18deg);filter:drop-shadow(0 1px 3px rgba(0,0,0,.7))}
+#vdConnecting,#vdVideo{display:none!important}
+`;
+
 const TEXT = {
   zh: {
     profile: "东海",
@@ -38,6 +94,16 @@ const TEXT = {
         { name: "client.ts", path: "src/api/client.ts" },
         { name: "loader.ts", path: "src/api/loader.ts" },
         { name: "sync.ts", path: "src/api/sync.ts" },
+      ],
+    },
+    vd: {
+      logs: [
+        { kind: "system", time: "00:00:01", text: "启动模型电脑", detail: "一次性沙箱 · 网络关闭" },
+        { kind: "action", time: "00:00:06", text: "写入 out/index.html", detail: "1.8 KB" },
+        { kind: "action", time: "00:00:11", text: "运行 python -m http.server 8000", detail: "端口 8000" },
+        { kind: "action", time: "00:00:16", text: "打开浏览器窗口", detail: "Acme Studio" },
+        { kind: "action", time: "00:00:21", text: "读取界面树", detail: "12 个控件" },
+        { kind: "system", time: "00:00:25", text: "导出产物", detail: "out/acme-site.zip" },
       ],
     },
     typeDelay: 46,
@@ -161,6 +227,16 @@ const TEXT = {
         { name: "client.ts", path: "src/api/client.ts" },
         { name: "loader.ts", path: "src/api/loader.ts" },
         { name: "sync.ts", path: "src/api/sync.ts" },
+      ],
+    },
+    vd: {
+      logs: [
+        { kind: "system", time: "00:00:01", text: "Start model computer", detail: "Disposable sandbox · network off" },
+        { kind: "action", time: "00:00:06", text: "Write out/index.html", detail: "1.8 KB" },
+        { kind: "action", time: "00:00:11", text: "Run python -m http.server 8000", detail: "port 8000" },
+        { kind: "action", time: "00:00:16", text: "Open browser window", detail: "Acme Studio" },
+        { kind: "action", time: "00:00:21", text: "Read UI tree", detail: "12 controls" },
+        { kind: "system", time: "00:00:25", text: "Export artifacts", detail: "out/acme-site.zip" },
       ],
     },
     typeDelay: 24,
@@ -523,6 +599,13 @@ await page.evaluateOnNewDocument(
           context_stats: async () => ({
             ok: true, used: 12800, limit: 131072, percent: 9.8, summarized: false,
           }),
+          sandbox_status: async () => ({
+            ok: true, enabled: true, active: true, state: "running", run_id: "vd-demo",
+            state_message: cfg.lang === "en" ? "Ready · 1280×800" : "已就绪 · 1280×800",
+            display: { width: 1280, height: 800 },
+            files: [{ path: "out/acme-site.zip", name: "acme-site.zip" }],
+            video_status: {},
+          }),
           voice_status: async () => ({ ok: true, ready: true }),
           plugins: async (action, payload) => {
             if (action === "list") {
@@ -570,6 +653,7 @@ await page.evaluateOnNewDocument(
 await page.goto(URL, { waitUntil: "load" });
 await page.waitForSelector("#thread", { visible: true });
 await page.waitForSelector("#pluginMenuBtn", { visible: true, timeout: 15000 });
+await page.addStyleTag({ content: DESKTOP_CSS });
 await new Promise((r) => setTimeout(r, 900));
 
 /* ---------- 录制 ---------- */
@@ -700,7 +784,79 @@ await fire({
   total: T.changes.total, added: T.changes.added, removed: T.changes.removed,
   items: T.changes.items,
 });
+await wait(900);
+
+/* 9. 模型电脑：右侧面板 + 沙箱画面 + 操作记录 */
+await page.click("#rpToggle");
+await wait(500);
+await page.click("#rpTabAdd");
+await wait(450);
+await page.evaluate(() => {
+  const btn = document.querySelector('#rpTabMenu [data-kind="sandbox"]');
+  if (btn) btn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+});
 await wait(1600);
+await page.evaluate((html) => {
+  const wrap = document.getElementById("vdScreenWrap");
+  if (!wrap) return;
+  wrap.style.position = "relative";
+  let fake = document.getElementById("vdFake");
+  if (!fake) {
+    fake = document.createElement("div");
+    fake.id = "vdFake";
+    wrap.appendChild(fake);
+  }
+  fake.innerHTML = html;
+}, DESKTOP_HTML);
+await wait(900);
+mark("computer");
+
+for (const entry of T.vd.logs) {
+  await page.evaluate((e) => {
+    const box = document.getElementById("vdTimeline");
+    if (!box) return;
+    const empty = box.querySelector(".vdesktop-log-empty");
+    if (empty) empty.remove();
+    const el = document.createElement("div");
+    el.className = "vd-log " + e.kind + (e.ok === false ? " failed" : "");
+    el.innerHTML = '<span class="vd-log-time">' + e.time + "</span>" +
+      '<span class="vd-log-dot"></span><div class="vd-log-body">' +
+      '<div class="vd-log-text">' + e.text + "</div>" +
+      (e.detail ? '<div class="vd-log-detail">' + e.detail + "</div>" : "") +
+      "</div>";
+    box.appendChild(el);
+    box.scrollTop = box.scrollHeight;
+  }, entry);
+  await wait(650);
+}
+await wait(3800);
+mark("computer-log");
+
+/* 10. 插件系统：九宫格 + 四个面板 */
+await page.click("#rpClose");
+await wait(700);
+await page.click("#pluginMenuBtn");
+await wait(1100);
+mark("grid");
+await clickPlugin("core-usage");
+await wait(2800);
+mark("usage");
+await page.click("#pluginMenuBtn");
+await wait(500);
+await clickPlugin("core-plugin-creator");
+await wait(2800);
+mark("creator");
+await page.click("#pluginMenuBtn");
+await wait(500);
+await clickPlugin("demo.monitor");
+await wait(2600);
+mark("monitor");
+await page.click("#pluginMenuBtn");
+await wait(500);
+await clickPlugin("demo.notes");
+await wait(2600);
+mark("notes");
+await wait(1400);
 mark("outro");
 
 await client.send("Page.stopScreencast");

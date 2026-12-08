@@ -39,7 +39,7 @@ Windows 10 / 11 · 安装即用 · 数据本地加密 · MIT 开源
 
 ![Nexus 界面演示](docs/screenshots/nexus-demo.gif)
 
-15 秒实录：Agent 循环 V4。一句需求先规划，再改调用点、跑测试；并行派发子代理做独立审查，最后按需求逐条交付。
+40 秒实录：Agent 循环 V4、模型电脑与插件系统。一句需求先规划、并行子代理审查；切到模型电脑在一次性沙箱里跑命令、开浏览器；最后看插件面板、用量与系统监控。
 
 ## 插件系统（0.3.0）
 
@@ -232,7 +232,7 @@ Windows 10 / 11 · Installer included · Local encryption · MIT licensed
 
 ![Nexus demo](docs/screenshots/nexus-demo-en.gif)
 
-A 15-second recording of Agent loop V4: plan first from one request, update the call sites and run tests, dispatch sub-agents for an independent review, then deliver against every requirement.
+A 40-second recording of Agent loop V4, the model computer and the plugin system: plan and review with sub-agents, run commands and a browser inside a disposable sandbox, then browse plugin panels, usage and system monitor.
 
 ### Plugin system (0.3.0)
 
