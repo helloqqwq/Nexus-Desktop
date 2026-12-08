@@ -284,8 +284,11 @@ def render_readme(ver: str) -> None:
 
 
 def copy_docs() -> None:
-    for name in ("README.md", "README.html"):
-        shutil.copy2(ROOT / name, DIST / name)
+    """把发行必需的说明与许可证文件放进产物根目录（MIT 要求随附版权声明）。"""
+    for name in ("README.md", "README.html", "LICENSE", "THIRD_PARTY_NOTICES.md"):
+        src = ROOT / name
+        if src.is_file():
+            shutil.copy2(src, DIST / name)
 
 
 def _user_data_files(out_dir: Path) -> int:

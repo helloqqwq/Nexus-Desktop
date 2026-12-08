@@ -779,8 +779,13 @@
 
   function toolLabel(name, args) {
     if (name === 'subagent') {
+      const tasks = args && Array.isArray(args.tasks) ? args.tasks : null;
+      if (tasks && tasks.length) return T('并行子代理') + ' ×' + tasks.length;
       const kind = (args && args.agent) || 'explore';
       if (kind === 'plan') return T('制定计划');
+      if (kind === 'query') return T('联网查询');
+      if (kind === 'review') return T('独立审查');
+      if (kind === 'build') return T('构建子代理');
       if (kind === 'general') return T('通用子代理');
       return T('只读调研');
     }

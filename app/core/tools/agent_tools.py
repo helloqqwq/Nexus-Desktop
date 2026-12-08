@@ -31,15 +31,38 @@ SUBAGENT_BLOCKED = frozenset({
 })
 
 SUBAGENT_KINDS = ("explore", "plan", "general")
-SUBAGENT_DEFAULT_STEPS = {"explore": 8, "plan": 6, "general": 12}
-SUBAGENT_MAX_STEPS = {"explore": 10, "plan": 8, "general": 16}
+SUBAGENT_DEFAULT_STEPS = {"explore": 8, "plan": 6, "general": 12,
+                          "query": 8, "review": 10, "build": 14}
+SUBAGENT_MAX_STEPS = {"explore": 10, "plan": 8, "general": 16,
+                      "query": 12, "review": 14, "build": 18}
 SUBAGENT_RESULT_CHARS = 4000
 SUBAGENT_TOOL_CHARS = 4000
+
+# 同批次子代理互发消息用的本地工具：只注入给带 mailbox 的子代理，不进入主注册表。
+PEER_TOOL_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "agent_message",
+        "description": ("给同一批次里的另一个子代理发一条简短消息，不等待回复。"
+                        "只发必要事实（路径、行号、失败用例）。"),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "to": {"type": "string", "description": "目标代理 id（如 A2），或 main"},
+                "content": {"type": "string", "description": "不超过 400 字"},
+            },
+            "required": ["to", "content"],
+        },
+    },
+}
 
 _KIND_LABELS = {
     "explore": ("只读调研", "read-only research"),
     "plan": ("制定计划", "planning"),
     "general": ("通用任务", "general-purpose"),
+    "query": ("联网查询", "web research"),
+    "review": ("独立审查", "independent review"),
+    "build": ("构建实现", "build"),
 }
 
 
@@ -156,7 +179,7 @@ def _tools_for(kind: str, registry: Registry, mode: str) -> tuple[list[dict], se
 def _collect_artifacts(kind: str, name: str, result: dict,
                        changes: dict[str, dict], files: dict[str, dict]) -> None:
     """记录通用子代理写过的文件，供主循环展示本轮改动。"""
-    if kind != "general" or not result.get("ok"):
+    if kind not in ("general", "build") or not result.get("ok"):
         return
     path = str(result.get("path") or "")
     if not path:
@@ -194,47 +217,69 @@ def _add_usage(total: dict, usage) -> None:
 
 def _run_subagent(config: Config, safety: Safety, registry: Registry, args: dict,
                   cancel=None, workspace: str = "", session_id: int = 0,
-                  store=None) -> dict:
+                  store=None, prompt: str | None = None,
+                  tools_override: tuple[list[dict], set[str]] | None = None,
+                  kinds: tuple[str, ...] = SUBAGENT_KINDS,
+                  mailbox=None, agent_id: str = "",
+                  command_guard=None, preserve_task: bool = False) -> dict:
+    """子代理执行引擎。
+
+    V3 只用默认参数；V4 通过 prompt / tools_override / kinds / mailbox 复用同一套循环，
+    避免两套实现漂移。mailbox 与 command_guard 都是鸭子类型，由调用方定义。
+    """
     kind = str(args.get("agent") or "explore").strip().lower()
-    if kind not in SUBAGENT_KINDS:
+    if kind not in kinds:
         return {"ok": False, "error": f"未知子代理类型：{kind}"}
-    task = " ".join(str(args.get("task") or "").split())
+    task = str(args.get("task") or "")
+    task = task.strip() if preserve_task else " ".join(task.split())
     if not task:
         return {"ok": False, "error": "缺少 task：请写清目标、范围与期望输出"}
     if not config.api_key:
         return {"ok": False, "error": "还没有配置模型，无法启动子代理"}
     mode = str(config.get("mode") or "supervised").lower()
-    if kind == "general" and mode == "safe":
-        return {"ok": False, "error": "安全模式只能使用 explore 或 plan 子代理"}
+    if kind in ("general", "build") and mode == "safe":
+        return {"ok": False, "error": "安全模式只能使用只读子代理（explore / plan / query / review）"}
 
-    default_steps = SUBAGENT_DEFAULT_STEPS[kind]
+    default_steps = SUBAGENT_DEFAULT_STEPS.get(kind, 8)
     try:
         max_steps = int(args.get("max_steps") or default_steps)
     except (TypeError, ValueError):
         max_steps = default_steps
-    max_steps = max(3, min(SUBAGENT_MAX_STEPS[kind], max_steps))
+    max_steps = max(3, min(SUBAGENT_MAX_STEPS.get(kind, 16), max_steps))
 
-    tools, allowed = _tools_for(kind, registry, mode)
+    if tools_override is not None:
+        tools, allowed = list(tools_override[0]), set(tools_override[1])
+    else:
+        tools, allowed = _tools_for(kind, registry, mode)
+    if mailbox is not None:
+        tools = list(tools) + [PEER_TOOL_SCHEMA]
+        allowed = set(allowed) | {"agent_message"}
     if not tools or not allowed:
         return {"ok": False, "error": "没有可用的子代理工具"}
 
     llm = LLMClient(config)
     messages: list[dict] = [
         {"role": "system",
-         "content": build_subagent_prompt(kind, safety, workspace, max_steps)},
+         "content": prompt or build_subagent_prompt(kind, safety, workspace, max_steps)},
         {"role": "user", "content": task},
     ]
     steps = 0
     last_text = ""
     seen_calls: set[str] = set()
+    # 只读调用的上次返回内容：重复读取时回放，让子代理可以回忆而不是被拒绝。
+    replay: dict[str, str] = {}
     changes: dict[str, dict] = {}
     files: dict[str, dict] = {}
     usage_total = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "total": 0}
-    zh_label, en_label = _KIND_LABELS[kind]
+    zh_label, en_label = _KIND_LABELS.get(kind, (kind, kind))
 
     for _ in range(max_steps + 1):
         if cancel is not None and cancel.is_set():
             return {"ok": False, "cancelled": True, "error": "已停止"}
+        if mailbox is not None:
+            # 对等消息：只在下一次请求前投递，不阻塞、不等待回复。
+            for sender, note in mailbox.drain(agent_id):
+                messages.append({"role": "user", "content": f"[peer:{sender}] {note}"})
         force = steps >= max_steps
         try:
             result = llm.chat(messages, tools=([] if force else tools),
@@ -273,6 +318,8 @@ def _run_subagent(config: Config, safety: Safety, registry: Registry, args: dict
                 "changes": list(changes.values()),
                 "files": list(files.values()),
             }
+            if agent_id:
+                payload["id"] = agent_id
             if store is not None and any(usage_total.values()):
                 store.add_usage_event(
                     usage_total, session_id=session_id or None,
@@ -306,14 +353,55 @@ def _run_subagent(config: Config, safety: Safety, registry: Registry, args: dict
             signature = name + "|" + json.dumps(
                 call_args, ensure_ascii=False, sort_keys=True, default=str)
             if signature in seen_calls:
-                messages.append({
-                    "role": "tool", "tool_call_id": call_id,
-                    "content": json.dumps({
+                if name in READONLY_TOOLS and signature in replay:
+                    # 只读重复：回放上次内容，不拒绝；需要更多请换 offset/范围。
+                    try:
+                        payload = json.loads(replay[signature])
+                    except (TypeError, ValueError):
+                        payload = None
+                    if isinstance(payload, dict):
+                        payload["deduplicated"] = True
+                        payload["note"] = ("与上次读取相同，已回放同一内容；"
+                                           "需要更多请换 offset/范围分段读取。")
+                        content = json.dumps(payload, ensure_ascii=False)
+                    else:
+                        content = replay[signature]
+                else:
+                    content = json.dumps({
                         "ok": True, "deduplicated": True,
-                        "note": "相同参数的调用已完成过，结果没有变化；请换一种方法或直接收尾。",
-                    }, ensure_ascii=False),
+                        "note": "相同参数的调用已完成过，结果没有变化；"
+                                "请换一种方法或直接收尾。",
+                    }, ensure_ascii=False)
+                messages.append({
+                    "role": "tool", "tool_call_id": call_id, "content": content,
                 })
                 continue
+            if name == "agent_message":
+                if mailbox is None:
+                    delivered = {"ok": False, "error": "当前没有可通信的同伴代理"}
+                else:
+                    delivered = mailbox.send(
+                        agent_id,
+                        str(call_args.get("to") or "").strip(),
+                        str(call_args.get("content") or ""),
+                    )
+                seen_calls.add(signature)
+                steps += 1
+                messages.append({
+                    "role": "tool", "tool_call_id": call_id,
+                    "content": json.dumps(delivered, ensure_ascii=False),
+                })
+                continue
+            if command_guard is not None:
+                denied = command_guard(name, call_args)
+                if denied:
+                    seen_calls.add(signature)
+                    messages.append({
+                        "role": "tool", "tool_call_id": call_id,
+                        "content": json.dumps(
+                            {"ok": False, "error": denied}, ensure_ascii=False),
+                    })
+                    continue
             plugins = getattr(registry, "plugins", None)
             verdict = None
             if plugins is not None:
@@ -349,9 +437,12 @@ def _run_subagent(config: Config, safety: Safety, registry: Registry, args: dict
                     pass
             _collect_artifacts(kind, name, tool_result, changes, files)
             steps += 1
+            brief = _brief(tool_result)
+            if name in READONLY_TOOLS:
+                replay[signature] = brief
             messages.append({
                 "role": "tool", "tool_call_id": call_id,
-                "content": _brief(tool_result),
+                "content": brief,
             })
             if steps >= max_steps:
                 # 同一轮里剩余的调用也要补占位结果，保持 tool_call 配对。
@@ -387,6 +478,8 @@ def _run_subagent(config: Config, safety: Safety, registry: Registry, args: dict
         "changes": list(changes.values()),
         "files": list(files.values()),
     }
+    if agent_id:
+        payload["id"] = agent_id
     if store is not None and any(usage_total.values()):
         store.add_usage_event(
             usage_total, session_id=session_id or None,

@@ -48,9 +48,14 @@ class LoopGuard:
         self.max_tool_streak = max(1, int(max_tool_streak))
         self.calls: list[dict] = []
         self.nudged: set[str] = set()
+        # 连续两次同样错误的调用签名：本轮停用，模型必须换方法。
+        self.blocked: set[str] = set()
         self.failures = 0
         self.tool_name = ""
         self.tool_streak = 0
+
+    def is_blocked(self, name: str, args) -> bool:
+        return tool_signature(name, args) in self.blocked
 
     @property
     def steps(self) -> int:
@@ -82,10 +87,13 @@ class LoopGuard:
             self.nudged.add(repeat_key)
             return {"action": "nudge", "reason": "repeat", "name": name, "count": repeat}
         error_key = f"same_error:{sig}"
-        if same_error and same_error[1] >= NUDGE_SAME_ERROR and error_key not in self.nudged:
-            self.nudged.add(error_key)
-            return {"action": "nudge", "reason": "same_error", "name": name,
-                    "count": same_error[1], "error": same_error[0]}
+        if same_error and same_error[1] >= NUDGE_SAME_ERROR:
+            # 同一个错误出现两次就停用这个调用，而不是继续重试。
+            self.blocked.add(sig)
+            if error_key not in self.nudged:
+                self.nudged.add(error_key)
+                return {"action": "block", "reason": "same_error", "name": name,
+                        "count": same_error[1], "error": same_error[0]}
         if self._read_streak() >= MAX_READ_STREAK and "read_streak" not in self.nudged:
             self.nudged.add("read_streak")
             return {"action": "nudge", "reason": "read_streak",

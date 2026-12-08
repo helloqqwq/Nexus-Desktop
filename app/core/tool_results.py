@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 
-PAGE_CHARS = 12000
+PAGE_CHARS = 4000      # 单页字符数：超过它的工具结果只送回首页，其余分段读取
 MAX_PAGE_CHARS = 30000
 
 
@@ -29,7 +29,7 @@ def page_payload(result: dict, message_id: int, limit: int = PAGE_CHARS) -> str:
         "has_more": len(raw) > limit,
         "next_offset": limit if len(raw) > limit else None,
         "hint": "结果较长，首页只包含开头。调用 tool_output_read，传入 result_ref、"
-                "offset=next_offset 继续读取；在 has_more=false 前不要假设已看到全文。",
+                "offset=next_offset 分段读取；在 has_more=false 前不要假设已看到全文。",
     }
     if result.get("error"):
         head["error"] = result["error"]

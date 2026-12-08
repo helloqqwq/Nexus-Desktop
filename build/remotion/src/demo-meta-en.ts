@@ -1,52 +1,44 @@
 // 由 encode.mjs 生成，请勿手改
 export const DEMO_EN = {
   "fps": 30,
-  "frames": 677,
-  "duration": 22.566666666666666,
+  "frames": 530,
+  "duration": 17.666666666666668,
   "marks": [
     {
       "name": "intro",
-      "t": 0.71
+      "t": 0.714
     },
     {
       "name": "typing",
-      "t": 2.088
+      "t": 3.668
     },
     {
       "name": "send",
-      "t": 2.627
+      "t": 4.167
     },
     {
-      "name": "answer",
-      "t": 3.792
+      "name": "plan",
+      "t": 7.72
     },
     {
-      "name": "grid",
-      "t": 5.228
+      "name": "search",
+      "t": 8.453
     },
     {
-      "name": "usage",
-      "t": 6.244
+      "name": "edit",
+      "t": 9.231
     },
     {
-      "name": "creator",
-      "t": 9.028
+      "name": "agents",
+      "t": 10.754
     },
     {
-      "name": "monitor",
-      "t": 11.78
-    },
-    {
-      "name": "notes",
-      "t": 14.345
-    },
-    {
-      "name": "notes-tab",
-      "t": 16.772
+      "name": "test",
+      "t": 12.417
     },
     {
       "name": "outro",
-      "t": 20.399
+      "t": 15.456
     }
   ],
   "width": 1600,

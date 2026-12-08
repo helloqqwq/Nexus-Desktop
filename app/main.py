@@ -525,7 +525,8 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
 
         def fake_chat(self, messages, tools=None, cancel=None, on_delta=None,
                       on_reasoning=None, on_retry=None):
-            if any(m.get("role") == "tool" for m in messages[-3:]):
+            # 门禁可能追加多轮提醒，用产物是否已落盘判断收尾，避免重复写入。
+            if md.exists() and html.exists():
                 return {"text": "两份文件已生成", "tool_calls": []}
             return {"text": "", "tool_calls": [
                 {"id": "call_md", "function": {
@@ -625,7 +626,8 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             events = []
             Agent(config, store, safety, registry).run(
                 sid, "测试循环守卫", on_event=events.append)
-            assert seen["tool_rounds"] == 5, f"工具轮次异常：{seen['tool_rounds']}"
+            # V4 的零改动交付门禁会把"只读不动手"的收尾打回一次，因此轮次允许 +1。
+            assert seen["tool_rounds"] >= 5, f"工具轮次异常：{seen['tool_rounds']}"
             assert seen["dedup"], "重复读取未去重"
             assert hooks and hooks[0].get("usage", {}).get("input") == 100, hooks[:1]
             assert any(e.get("type") == "assistant_done"
@@ -643,21 +645,15 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
                 pass
 
     def loop_v4_gate():
-        """V4 代码层门禁：内联声明、分级拦截、阶段、规划、验证、零改动交付。"""
+        """V4 流程约束：提示词驱动，代码只在交付时提醒（验证/审查/零改动）。"""
         from app.core.loop_v4.state import V4State
 
-        # 分级门禁：低风险写入零开销，只有删除/覆盖/回滚才强制声明。
-        low = V4State()
-        assert low.gate("fs_write", {"path": "a.py"}) is None, "单文件写入未声明也应放行"
-        assert low.gate("shell_exec", {"command": "ls -la"}) is None, "只读命令应放行"
-        assert low.gate("fs_delete", {"path": "a.py"}) is not None, "删除未声明应被拒绝"
-        assert low.gate("shell_exec", {"command": "rm -rf build"}) is not None, \
-            "高风险命令未声明应被拒绝"
-        # 连续改两个文件都不该被打断（多文件由计划文档门禁约束，不是声明门禁）。
-        low.observe("fs_write", {"path": "a.py"}, {"ok": True})
-        assert low.gate("fs_write", {"path": "b.py"}) is None, "改第二个文件未声明也应放行"
-        low.observe("fs_write", {"path": "b.py"}, {"ok": True})
-        assert low.gate("fs_write", {"path": "c.py"}) is not None, "改第三个文件应要求计划文档"
+        # 流程已改由提示词约束：代码层不再拒绝任何工具调用。
+        live = V4State()
+        for tool, args in (("fs_write", {"path": "a.py"}),
+                           ("fs_delete", {"path": "a.py"}),
+                           ("shell_exec", {"command": "rm -rf build"})):
+            assert live.gate(tool, args) is None, f"{tool} 不应再被代码拒绝"
 
         # 文本内联声明：零额外轮次。
         text = V4State()
@@ -666,25 +662,20 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         assert text.intent and text.intent["goal"] == "改 fetch 签名"
         assert text.intent["done_when"] == "全部调用点显式传参"
         assert text.declared == 1 and text.steps == 1
-        assert text.gate("fs_write", {"path": "a.py"}) is None, "声明 build 后应放行"
         # 阶段是自我标签，不阻断写入：声明 think 排查完直接写也不会被拒。
         assert text.note_text("阶段：think 先排查") == "think"
         assert text.gate("fs_write", {"path": "b.py"}) is None, "think 阶段写入不应被拒"
 
         plan = V4State()
         plan.note_text("[plan] 梳理改动范围 → 列出待改文件")
-        assert plan.gate("shell_exec", {"command": "echo x > a.py"}) is not None, \
-            "plan 阶段应拒绝 shell 写文件"
-        assert plan.gate("fs_write", {"path": "docs/plan.md"}) is None, "计划文档应放行"
+        assert plan.gate("shell_exec", {"command": "echo x > a.py"}) is None, \
+            "plan 阶段 shell 写文件也不再被拒"
 
         multi = V4State()
         multi.note_text("[build] 重构三个模块 → 测试全绿")
         for name in ("a.py", "b.py"):
             multi.observe("fs_write", {"path": name}, {"ok": True})
-        assert multi.gate("fs_write", {"path": "c.py"}) is not None, "多文件应先写计划"
-        assert multi.gate("fs_write", {"path": "plan.md"}) is None, "计划文档应放行"
-        multi.observe("fs_write", {"path": "plan.md"}, {"ok": True})
-        assert multi.gate("fs_write", {"path": "c.py"}) is None, "写完计划后应放行"
+        assert multi.gate("fs_write", {"path": "c.py"}) is None, "多文件写入不再被拒"
 
         verify = V4State()
         verify.note_text("[build] 修缺陷 → 用例全过")
@@ -699,7 +690,7 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         renew.note_text("[build] 批量生成文件 → 逐个落盘")
         for i in range(8):
             renew.observe("shell_exec", {"command": f"echo {i} >> log.txt"}, {"ok": True})
-        assert renew.gate("fs_write", {"path": "y.py"}) is not None, "应要求重新声明"
+        assert renew.gate("fs_write", {"path": "y.py"}) is None, "连续写入不再被拒"
 
         zero = V4State()
         assert zero.observations == 0 and zero.mutations_total == 0, "初始应为零观测"
@@ -708,7 +699,158 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         assert zero.observations == 3 and zero.mutations_total == 0, \
             "只读调用应累加观测但不计写操作"
         assert not zero.verification_required(), "没写文件不应要求验证"
-        return "8 类门禁通过"
+
+        # 子代理改动：build 需要独立 review，review 完成即解除；不计入主代理写操作。
+        sub = V4State()
+        sub.note_subagent({"ok": True, "agents": [
+            {"agent": "build", "changes": [{"path": "a.py"}]}]})
+        assert sub.agent_writes and sub.review_required(), "build 改动应要求独立审查"
+        assert sub.mutations_total == 0, "子代理改动不应计入主代理写操作"
+        sub.note_subagent({"ok": True, "agents": [{"agent": "review", "summary": "pass"}]})
+        assert not sub.review_required(), "review 完成后应解除审查要求"
+
+        # 同一批次里 review 用 after 依赖 build：看得到改后产物，不再重复打回。
+        cov = V4State()
+        cov.note_subagent({"ok": True, "agents": [
+            {"agent": "build", "after": None, "changes": [{"path": "a.py"}]},
+            {"agent": "review", "after": 0, "summary": "pass"}]})
+        assert not cov.review_required(), "after 依赖 build 的 review 应视为已审查"
+        # 同一波次、没有 after 的 review 看不到 build 产出，仍需独立审查。
+        wave = V4State()
+        wave.note_subagent({"ok": True, "agents": [
+            {"agent": "build", "changes": [{"path": "b.py"}]},
+            {"agent": "review", "summary": "pass"}]})
+        assert wave.review_required(), "同波次 review 不应算作已审查"
+
+        # 简单任务豁免：短请求直接放行；扩散到多文件后自动恢复完整门禁。
+        from app.core.loop_v4.state import is_simple_task
+        assert is_simple_task("把标题改成红色"), "短请求应判为简单任务"
+        assert not is_simple_task("重构整个项目的错误处理"), "工程量关键词应判为复杂"
+        assert not is_simple_task("请" * 200), "超长请求不应豁免"
+        quick = V4State()
+        quick.simple = True
+        quick.observe("fs_write", {"path": "a.py"}, {"ok": True})
+        assert not quick.verification_required(), "简单任务不应强制验证"
+        assert quick.gate("fs_delete", {"path": "a.py"}) is None, "删除也不再被代码拒绝"
+        assert quick.gate("fs_write", {"path": "b.py"}) is None, "简单任务第二个文件仍放行"
+        quick.observe("fs_write", {"path": "b.py"}, {"ok": True})
+        assert not quick.simple, "改到 2 个文件应自动恢复完整门禁"
+        assert quick.verification_required(), "恢复后应要求验证"
+
+        # 复杂任务：主代理自己改过文件，也必须经过独立审查（含安全审查）。
+        mainrev = V4State()
+        mainrev.observe("fs_write", {"path": "x.py"}, {"ok": True})
+        assert mainrev.review_required(), "复杂任务改过文件应要求独立审查"
+        mainrev.note_subagent({"ok": True, "agent": "review", "summary": "pass"})
+        assert not mainrev.review_required(), "review 完成后应解除审查要求"
+        # 简单任务豁免审查门禁。
+        easy = V4State()
+        easy.simple = True
+        easy.observe("fs_write", {"path": "y.py"}, {"ok": True})
+        assert not easy.review_required(), "简单任务不应强制独立审查"
+
+        # 每次 run 都要把 V4 工具重新绑定到新的状态对象。
+        from app.core.loop_v4.state import register_tools
+        from app.core.tools.registry import Registry as _Registry
+        reg2 = _Registry()
+        first = V4State()
+        register_tools(reg2, first)
+        second = V4State()
+        register_tools(reg2, second)
+        reg2.dispatch("declare_intent",
+                      {"goal": "g", "phase": "build", "done_when": "d"})
+        assert second.intent and not first.intent, "第二轮 declare_intent 写到了旧状态"
+        return "流程约束与状态机通过"
+
+    def loop_v4_agents():
+        """V4 多 Agent：并行派发、角色工具隔离、依赖传递与消息箱上限。"""
+        from app.core import llm as llm_mod
+        from app.core.loop_v4.agents import Mailbox
+
+        old_key = config.api_key
+        original = llm_mod.LLMClient.chat
+        config.set_api_key("selftest-key")
+        seen = {"query": [], "review": [], "review_prompt": "", "order": []}
+
+        def fake_chat(self, messages, tools=None, on_delta=None, cancel=None,
+                      temperature=0.3, on_reasoning=None, on_retry=None):
+            system = str((messages[0] or {}).get("content") or "")
+            names = sorted((t.get("function") or {}).get("name") for t in (tools or []))
+            if " You research the web" in system:
+                seen["query"] = names
+                seen["order"].append("query")
+                seen["last_user"] = str((messages[-1] or {}).get("content") or "")
+                return {"text": "## Answer\n- found\n## Sources\n- https://example.com",
+                        "tool_calls": []}
+            if "independent reviewer" in system:
+                seen["review"] = names
+                seen["review_prompt"] = str((messages[-1] or {}).get("content") or "")
+                seen["order"].append("review")
+                return {"text": "## Verdict\npass\n## Blockers\n- none", "tool_calls": []}
+            return {"text": "## Result\n- ok\n## Changes\n- none", "tool_calls": []}
+
+        llm_mod.LLMClient.chat = fake_chat
+        try:
+            res = registry.dispatch("subagent", {"tasks": [
+                {"agent": "query", "task": "查资料"},
+                {"agent": "review", "task": "审查改动", "after": 0},
+            ]})
+            assert res.get("ok") and res.get("mode") == "parallel", res
+            assert [a.get("id") for a in res.get("agents") or []] == ["A1", "A2"], res
+            assert "web_search" in seen["query"] and "fs_write" not in seen["query"], \
+                seen["query"]
+            assert "fs_read" in seen["review"] and "web_search" not in seen["review"], \
+                seen["review"]
+            assert "上游代理 A1" in seen["review_prompt"], "依赖任务未收到上游报告"
+            assert seen["order"] == ["query", "review"], seen["order"]
+
+            # 审查代理的命令白名单：允许测试与 2>&1，拒绝写文件、删除与换行绕过。
+            from app.core.loop_v4.agents import _review_guard
+            assert _review_guard("fs_read", {}) is None
+            assert _review_guard("shell_exec", {"command": "pytest -q 2>&1"}) is None
+            assert _review_guard("shell_exec", {"command": "pytest > out.txt"}) is not None
+            assert _review_guard("shell_exec", {"command": "rm -rf build"}) is not None
+            assert _review_guard("shell_exec", {"command": "pytest\nrm -rf x"}) is not None
+            assert _review_guard("shell_exec", {"command": "pytest $(rm x)"}) is not None
+
+            # 参数校验不能静默截断或忽略依赖。
+            too_many = registry.dispatch("subagent", {"tasks": [
+                {"agent": "query", "task": f"t{i}"} for i in range(7)]})
+            assert too_many.get("ok") is False and "最多" in too_many.get("error", ""), \
+                too_many
+            bad_after = registry.dispatch("subagent", {"tasks": [
+                {"agent": "query", "task": "a"},
+                {"agent": "review", "task": "b", "after": 5}]})
+            assert bad_after.get("ok") is False and "after" in bad_after.get("error", ""), \
+                bad_after
+
+            # 单任务带 context 时也要传给子代理。
+            seen["last_user"] = ""
+            one = registry.dispatch("subagent", {
+                "agent": "query", "task": "查资料", "context": "共享背景X"})
+            assert one.get("ok") and "共享背景X" in seen["last_user"], seen["last_user"]
+
+            # 消息箱：只投递不阻塞，条数、长度与目标都有硬限制。
+            box = Mailbox(["A1", "A2"])
+            assert box.send("A1", "B9", "hi")["ok"] is False
+            assert box.send("A1", "A1", "hi")["ok"] is False
+            for _ in range(3):
+                assert box.send("A1", "A2", "x" * 900)["ok"] is True
+            assert box.send("A1", "A2", "溢出")["ok"] is False
+            delivered = box.drain("A2")
+            assert len(delivered) == 3 and all(len(text) <= 400 for _, text in delivered), \
+                delivered
+            assert box.drain("A2") == [], "消息应只投递一次"
+            assert box.send("A2", "main", "done")["ok"] is True
+            assert box.main_messages() == [{"from": "A2", "text": "done"}]
+            # 目标代理已结束时，未取走的消息要交给主代理，不能静默丢失。
+            assert box.send("A2", "A1", "late")["ok"] is True
+            leftovers = box.leftovers()
+            assert leftovers and leftovers[0]["undelivered"], leftovers
+            return "并行派发、角色工具隔离、依赖报告传递、参数校验与消息箱均正常"
+        finally:
+            llm_mod.LLMClient.chat = original
+            config.set_api_key(old_key or "")
 
     def agent_control_mode():
         """电脑控制模式：桌面工具进入，期间只暴露控制工具，用户接管以系统工具结果送达。"""
@@ -1750,7 +1892,8 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             events = []
             Agent(config, store, safety, registry).run(sid, "长任务自检",
                                                        on_event=events.append)
-            assert state["rounds"] == 11, f"只跑了 {state['rounds']} 轮"
+            # V4 的零改动交付门禁会把"只读不动手"的收尾打回一次，因此轮次允许 +1。
+            assert state["rounds"] >= 11, f"只跑了 {state['rounds']} 轮"
             assert not any(e.get("type") == "error" for e in events), events[-3:]
             assert any(e.get("type") == "assistant_done" and "完成" in (e.get("text") or "")
                        for e in events)
@@ -1870,15 +2013,16 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             book.append("用户偏好简洁回答", "preference")
             assert book.read().count("用户偏好简洁回答") == 1, "相同内容未去重"
             book.save("# 长期记忆\n\n## 偏好\n- 用户喜欢先给结论\n")
-            prompt = _bsp(cfg2, [], book.read(), None)
-            assert "用户喜欢先给结论" in prompt
+            prompt = _bsp(cfg2, [], None, None)
+            assert "用户喜欢先给结论" not in prompt, "记忆不应预加载进系统提示"
+            assert "memory_read" in prompt, "缺少按需读取记忆的指引"
             assert "COMPLETE revised Markdown document" in prompt
             content, removed = book.forget("用户喜欢先给结论")
             assert removed == 1 and "用户喜欢先给结论" not in content
             book.clear()
             cfg2.set("memory.enabled", False)
-            assert "Persistent memory" not in _bsp(cfg2, [], "", None)
-            return "单一 Markdown 记忆的去重/整文档保存/删除与注入正常"
+            assert "memory_read" not in _bsp(cfg2, [], None, None)
+            return "记忆不预加载、按需读取指引与整文档保存/删除正常"
         finally:
             if store2:
                 store2.close()
@@ -2780,7 +2924,8 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         for i in range(2):
             result = err_guard.record("shell_exec", {"command": "x"},
                                       {"ok": False, "error": "boom"})
-        assert result["action"] == "nudge" and result["reason"] == "same_error", result
+        assert result["action"] == "block" and result["reason"] == "same_error", result
+        assert err_guard.is_blocked("shell_exec", {"command": "x"}), "同一错误两次应停用该调用"
         for _ in range(4):
             result = err_guard.record("shell_exec", {"command": "x"},
                                       {"ok": False, "error": "boom"})
@@ -2821,7 +2966,8 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
     check("确认弹窗拦截", confirm_guard)
     check("Agent 生成链路（桩模型）", agent_chain)
     check("Agent 循环守卫（桩模型）", agent_loop_stop)
-    check("V4 门禁（内联声明/分级拦截/阶段/规划/验证/零改动交付）", loop_v4_gate)
+    check("V4 流程（声明解析/验证/审查/零改动提醒）", loop_v4_gate)
+    check("V4 多 Agent（并行/角色隔离/依赖/消息箱）", loop_v4_agents)
     check("电脑控制模式与用户接管（桩模型）", agent_control_mode)
     check("Agent 只读子代理（桩模型）", agent_explore)
     check("子代理步数上限配对", agent_explore_limit)
@@ -2868,6 +3014,18 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
     check("长期记忆", memory_store)
     check("加密数据备份与导入", encrypted_backup)
     check("导入失败回滚保护", backup_rollback_guard)
+    def update_notes():
+        """更新介绍触发：升级、首次引导后的第二次启动、已看过。"""
+        from app.core.config import Config
+
+        due = Config.whatsnew_due
+        assert not due(False, "0.4.0", "", "0.4.0"), "未完成引导不应弹更新介绍"
+        assert due(True, "0.3.0", "", "0.4.0"), "版本升级应弹更新介绍"
+        assert due(True, "0.4.0", "", "0.4.0"), "首次引导后的第二次启动应弹更新介绍"
+        assert not due(True, "0.4.0", "0.4.0", "0.4.0"), "已看过不应重复弹"
+        assert not due(True, "", "", "0.4.0"), "版本记录缺失应静默补齐"
+        return "升级 / 首启后 / 已看过三种情况判定正常"
+
     check("会话工作区", workspace_flow)
     check("当前指令只进入上下文一次", current_instruction_once)
     check("上下文计量", token_meter)

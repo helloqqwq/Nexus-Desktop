@@ -610,26 +610,29 @@ class NexusApp:
         version = self._version()
         onboarded = bool(self.config.get("ui.onboarded"))
         last_seen = str(self.config.get("ui.last_seen_version") or "")
-        log.info("启动完成：onboarded=%s last_seen=%s", onboarded, last_seen)
+        notes_seen = str(self.config.get("ui.whatsnew_seen_version") or "")
+        log.info("启动完成：onboarded=%s last_seen=%s notes_seen=%s",
+                 onboarded, last_seen, notes_seen)
         if not onboarded and not self.config.has_key():
             # 全新用户：先走独立引导，引导结束再打开主界面。
             threading.Timer(0.8, self.show_onboarding).start()
         else:
             show_notes = False
             if not onboarded:
-                # 老用户已经配置过 Key，不再打扰引导，也不展示新功能页。
+                # 老用户已经配置过 Key，不再打扰引导；版本记录补齐，
+                # 更新介绍留到下一次启动再展示。
                 self.config.set("ui.onboarded", True)
                 self.config.set("ui.last_seen_version", version)
                 self.config.save()
-            elif last_seen != version:
-                if last_seen:
-                    # 已安装过旧版本：展示本次更新的功能页，关闭后再进主界面。
-                    log.info("检测到版本更新：%s -> %s", last_seen, version)
-                    show_notes = True
-                else:
-                    # 版本记录缺失时静默补齐，避免首次运行就弹窗。
-                    self.config.set("ui.last_seen_version", version)
-                    self.config.save()
+            elif not last_seen:
+                # 版本记录缺失时静默补齐，避免首次运行就弹窗。
+                self.config.set("ui.last_seen_version", version)
+                self.config.save()
+            elif self.config.whatsnew_due(onboarded, last_seen, notes_seen, version):
+                # 版本升级，或首次引导完成后的第二次启动：展示本次更新介绍。
+                log.info("展示版本介绍：last_seen=%s notes_seen=%s version=%s",
+                         last_seen, notes_seen, version)
+                show_notes = True
             if show_notes:
                 # 等主窗口的 WebView2 初始化完再创建第二个渲染窗口，
                 # 避免启动阶段并发初始化导致偶发无响应。
@@ -952,6 +955,7 @@ class NexusApp:
         self._pending_whatsnew = False
         self._whatsnew_shown = False
         self.config.set("ui.last_seen_version", self._version())
+        self.config.set("ui.whatsnew_seen_version", self._version())
         self.config.save()
         self.show_main()
         return False
@@ -3551,6 +3555,7 @@ class NexusApi:
     def whatsnew_done(self) -> dict:
         app = self._app
         app.config.set("ui.last_seen_version", app._version())
+        app.config.set("ui.whatsnew_seen_version", app._version())
         app.config.save()
         try:
             app.whatsnew.hide()

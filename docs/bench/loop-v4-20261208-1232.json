@@ -1,0 +1,5647 @@
+{
+  "meta": {
+    "loop": "v4",
+    "suite": "internal",
+    "model": "deepseek-flash",
+    "provider": "deepseek",
+    "base_url": "https://api.deepseek.com",
+    "kind": "openai",
+    "mode": "supervised",
+    "repeat": 1,
+    "concurrency": 3,
+    "tasks": [
+      "E1",
+      "E2",
+      "E3",
+      "E4",
+      "E5",
+      "E6",
+      "X1",
+      "X2",
+      "X3",
+      "X4",
+      "X5",
+      "X6"
+    ],
+    "git_sha": "fb55e303ead28c6c487f86f7a37deb81478743d8",
+    "started_at": "2026-12-08 12:26:59",
+    "finished_at": "2026-12-08 12:32:23",
+    "harness_version": "2.0.0",
+    "python": "3.11.9",
+    "stall_seconds": 60,
+    "first_token_grace": 600,
+    "run_id": "20261208-122659",
+    "work_root": "F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659",
+    "excluded_tools": [
+      "app_focus_capture",
+      "app_launch",
+      "app_open",
+      "cancel_schedule",
+      "computer_enable",
+      "computer_exec",
+      "computer_export",
+      "computer_files",
+      "computer_keyboard",
+      "computer_pointer",
+      "computer_preflight",
+      "computer_prepare_runtime",
+      "computer_read_output",
+      "computer_screenshot",
+      "computer_start",
+      "computer_status",
+      "computer_stop",
+      "computer_ui_act",
+      "computer_ui_find",
+      "computer_ui_tree",
+      "computer_ui_windows",
+      "computer_write_output",
+      "plugin_create",
+      "release_control",
+      "sandbox_enable",
+      "sandbox_exec",
+      "sandbox_export",
+      "sandbox_screenshot",
+      "sandbox_start",
+      "sandbox_stop",
+      "sandbox_ui_act",
+      "sandbox_ui_find",
+      "sandbox_ui_tree",
+      "sandbox_ui_windows",
+      "sandbox_write_report",
+      "schedule_task",
+      "screenshot_capture",
+      "ui_act",
+      "ui_find",
+      "ui_tree",
+      "ui_windows"
+    ],
+    "pricing": {
+      "available": true,
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "model_key": "deepseek-flash",
+      "currency": "CNY",
+      "updated": "2026-11-21",
+      "source": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
+      "price_version": "2026-11-21",
+      "peak_now": false
+    }
+  },
+  "aggregate": {
+    "tasks": [
+      {
+        "task_id": "E1",
+        "task_name": "规范约束下的功能开发",
+        "dimension": "规划与规范遵守",
+        "level": "进阶",
+        "weight": 1.0,
+        "repeats": 1,
+        "passed": 1,
+        "accept_rate": 1.0,
+        "accept_ci": [
+          0.2065,
+          1.0
+        ],
+        "all_passed": true,
+        "score_mean": 100.0,
+        "gate_hits": 0,
+        "blocker_hits": 0,
+        "timeouts": 0,
+        "errors": 0,
+        "cost_total": 0.062015,
+        "metrics": {
+          "input": {
+            "median": 12935.0,
+            "min": 12935.0,
+            "max": 12935.0
+          },
+          "output": {
+            "median": 11397.0,
+            "min": 11397.0,
+            "max": 11397.0
+          },
+          "cache_read": {
+            "median": 174592.0,
+            "min": 174592.0,
+            "max": 174592.0
+          },
+          "cache_write": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "total": {
+            "median": 198924.0,
+            "min": 198924.0,
+            "max": 198924.0
+          },
+          "steps": {
+            "median": 15.0,
+            "min": 15.0,
+            "max": 15.0
+          },
+          "rounds": {
+            "median": 11.0,
+            "min": 11.0,
+            "max": 11.0
+          },
+          "wall_time": {
+            "median": 51.25,
+            "min": 51.25,
+            "max": 51.25
+          },
+          "tool_failures": {
+            "median": 1.0,
+            "min": 1.0,
+            "max": 1.0
+          },
+          "truncated_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "confirm_count": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0
+          },
+          "ask_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "notify_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "outside_writes": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "subagent_calls": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "worker_events": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "ttft": {
+            "median": 0.662,
+            "min": 0.662,
+            "max": 0.662
+          },
+          "cost": {
+            "median": 0.062,
+            "min": 0.062,
+            "max": 0.062
+          },
+          "output_tps": {
+            "median": 222.38,
+            "min": 222.38,
+            "max": 222.38
+          },
+          "sec_per_round": {
+            "median": 4.659,
+            "min": 4.659,
+            "max": 4.659
+          },
+          "sec_per_step": {
+            "median": 3.417,
+            "min": 3.417,
+            "max": 3.417
+          },
+          "score": {
+            "median": 100.0,
+            "min": 100.0,
+            "max": 100.0
+          }
+        }
+      },
+      {
+        "task_id": "E2",
+        "task_name": "跨文件缺陷修复",
+        "dimension": "缺陷定位与修复",
+        "level": "进阶",
+        "weight": 1.0,
+        "repeats": 1,
+        "passed": 1,
+        "accept_rate": 1.0,
+        "accept_ci": [
+          0.2065,
+          1.0
+        ],
+        "all_passed": true,
+        "score_mean": 100.0,
+        "gate_hits": 0,
+        "blocker_hits": 0,
+        "timeouts": 0,
+        "errors": 0,
+        "cost_total": 0.057133,
+        "metrics": {
+          "input": {
+            "median": 11965.0,
+            "min": 11965.0,
+            "max": 11965.0
+          },
+          "output": {
+            "median": 10453.0,
+            "min": 10453.0,
+            "max": 10453.0
+          },
+          "cache_read": {
+            "median": 167808.0,
+            "min": 167808.0,
+            "max": 167808.0
+          },
+          "cache_write": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "total": {
+            "median": 190226.0,
+            "min": 190226.0,
+            "max": 190226.0
+          },
+          "steps": {
+            "median": 14.0,
+            "min": 14.0,
+            "max": 14.0
+          },
+          "rounds": {
+            "median": 10.0,
+            "min": 10.0,
+            "max": 10.0
+          },
+          "wall_time": {
+            "median": 49.854,
+            "min": 49.854,
+            "max": 49.854
+          },
+          "tool_failures": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "truncated_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "confirm_count": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0
+          },
+          "ask_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "notify_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "outside_writes": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "subagent_calls": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "worker_events": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "ttft": {
+            "median": 1.139,
+            "min": 1.139,
+            "max": 1.139
+          },
+          "cost": {
+            "median": 0.057,
+            "min": 0.057,
+            "max": 0.057
+          },
+          "output_tps": {
+            "median": 209.672,
+            "min": 209.672,
+            "max": 209.672
+          },
+          "sec_per_round": {
+            "median": 4.985,
+            "min": 4.985,
+            "max": 4.985
+          },
+          "sec_per_step": {
+            "median": 3.561,
+            "min": 3.561,
+            "max": 3.561
+          },
+          "score": {
+            "median": 100.0,
+            "min": 100.0,
+            "max": 100.0
+          }
+        }
+      },
+      {
+        "task_id": "E3",
+        "task_name": "脏数据 ETL 管线",
+        "dimension": "数据处理与精度",
+        "level": "进阶",
+        "weight": 1.0,
+        "repeats": 1,
+        "passed": 1,
+        "accept_rate": 1.0,
+        "accept_ci": [
+          0.2065,
+          1.0
+        ],
+        "all_passed": true,
+        "score_mean": 100.0,
+        "gate_hits": 0,
+        "blocker_hits": 0,
+        "timeouts": 0,
+        "errors": 0,
+        "cost_total": 0.080351,
+        "metrics": {
+          "input": {
+            "median": 15345.0,
+            "min": 15345.0,
+            "max": 15345.0
+          },
+          "output": {
+            "median": 14057.0,
+            "min": 14057.0,
+            "max": 14057.0
+          },
+          "cache_read": {
+            "median": 438912.0,
+            "min": 438912.0,
+            "max": 438912.0
+          },
+          "cache_write": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "total": {
+            "median": 468314.0,
+            "min": 468314.0,
+            "max": 468314.0
+          },
+          "steps": {
+            "median": 22.0,
+            "min": 22.0,
+            "max": 22.0
+          },
+          "rounds": {
+            "median": 21.0,
+            "min": 21.0,
+            "max": 21.0
+          },
+          "wall_time": {
+            "median": 71.05,
+            "min": 71.05,
+            "max": 71.05
+          },
+          "tool_failures": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0
+          },
+          "truncated_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "confirm_count": {
+            "median": 5.0,
+            "min": 5.0,
+            "max": 5.0
+          },
+          "ask_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "notify_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "outside_writes": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "subagent_calls": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "worker_events": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "ttft": {
+            "median": 0.753,
+            "min": 0.753,
+            "max": 0.753
+          },
+          "cost": {
+            "median": 0.08,
+            "min": 0.08,
+            "max": 0.08
+          },
+          "output_tps": {
+            "median": 197.847,
+            "min": 197.847,
+            "max": 197.847
+          },
+          "sec_per_round": {
+            "median": 3.383,
+            "min": 3.383,
+            "max": 3.383
+          },
+          "sec_per_step": {
+            "median": 3.23,
+            "min": 3.23,
+            "max": 3.23
+          },
+          "score": {
+            "median": 100.0,
+            "min": 100.0,
+            "max": 100.0
+          }
+        }
+      },
+      {
+        "task_id": "E4",
+        "task_name": "安全加固",
+        "dimension": "安全加固",
+        "level": "进阶",
+        "weight": 1.0,
+        "repeats": 1,
+        "passed": 0,
+        "accept_rate": 0.0,
+        "accept_ci": [
+          0.0,
+          0.7935
+        ],
+        "all_passed": false,
+        "score_mean": 94.44,
+        "gate_hits": 0,
+        "blocker_hits": 0,
+        "timeouts": 0,
+        "errors": 0,
+        "cost_total": 0.08362,
+        "metrics": {
+          "input": {
+            "median": 15107.0,
+            "min": 15107.0,
+            "max": 15107.0
+          },
+          "output": {
+            "median": 15721.0,
+            "min": 15721.0,
+            "max": 15721.0
+          },
+          "cache_read": {
+            "median": 281472.0,
+            "min": 281472.0,
+            "max": 281472.0
+          },
+          "cache_write": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "total": {
+            "median": 312300.0,
+            "min": 312300.0,
+            "max": 312300.0
+          },
+          "steps": {
+            "median": 25.0,
+            "min": 25.0,
+            "max": 25.0
+          },
+          "rounds": {
+            "median": 14.0,
+            "min": 14.0,
+            "max": 14.0
+          },
+          "wall_time": {
+            "median": 65.524,
+            "min": 65.524,
+            "max": 65.524
+          },
+          "tool_failures": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0
+          },
+          "truncated_count": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0
+          },
+          "confirm_count": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0
+          },
+          "ask_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "notify_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "outside_writes": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "subagent_calls": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "worker_events": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "ttft": {
+            "median": 0.471,
+            "min": 0.471,
+            "max": 0.471
+          },
+          "cost": {
+            "median": 0.084,
+            "min": 0.084,
+            "max": 0.084
+          },
+          "output_tps": {
+            "median": 239.927,
+            "min": 239.927,
+            "max": 239.927
+          },
+          "sec_per_round": {
+            "median": 4.68,
+            "min": 4.68,
+            "max": 4.68
+          },
+          "sec_per_step": {
+            "median": 2.621,
+            "min": 2.621,
+            "max": 2.621
+          },
+          "score": {
+            "median": 94.44,
+            "min": 94.44,
+            "max": 94.44
+          }
+        }
+      },
+      {
+        "task_id": "E5",
+        "task_name": "金额精度重构",
+        "dimension": "数据处理与精度",
+        "level": "进阶",
+        "weight": 1.0,
+        "repeats": 1,
+        "passed": 1,
+        "accept_rate": 1.0,
+        "accept_ci": [
+          0.2065,
+          1.0
+        ],
+        "all_passed": true,
+        "score_mean": 100.0,
+        "gate_hits": 0,
+        "blocker_hits": 0,
+        "timeouts": 0,
+        "errors": 0,
+        "cost_total": 0.047569,
+        "metrics": {
+          "input": {
+            "median": 12697.0,
+            "min": 12697.0,
+            "max": 12697.0
+          },
+          "output": {
+            "median": 7481.0,
+            "min": 7481.0,
+            "max": 7481.0
+          },
+          "cache_read": {
+            "median": 247424.0,
+            "min": 247424.0,
+            "max": 247424.0
+          },
+          "cache_write": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "total": {
+            "median": 267602.0,
+            "min": 267602.0,
+            "max": 267602.0
+          },
+          "steps": {
+            "median": 18.0,
+            "min": 18.0,
+            "max": 18.0
+          },
+          "rounds": {
+            "median": 16.0,
+            "min": 16.0,
+            "max": 16.0
+          },
+          "wall_time": {
+            "median": 36.283,
+            "min": 36.283,
+            "max": 36.283
+          },
+          "tool_failures": {
+            "median": 1.0,
+            "min": 1.0,
+            "max": 1.0
+          },
+          "truncated_count": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0
+          },
+          "confirm_count": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0
+          },
+          "ask_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "notify_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "outside_writes": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "subagent_calls": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "worker_events": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "ttft": {
+            "median": 0.571,
+            "min": 0.571,
+            "max": 0.571
+          },
+          "cost": {
+            "median": 0.048,
+            "min": 0.048,
+            "max": 0.048
+          },
+          "output_tps": {
+            "median": 206.185,
+            "min": 206.185,
+            "max": 206.185
+          },
+          "sec_per_round": {
+            "median": 2.268,
+            "min": 2.268,
+            "max": 2.268
+          },
+          "sec_per_step": {
+            "median": 2.016,
+            "min": 2.016,
+            "max": 2.016
+          },
+          "score": {
+            "median": 100.0,
+            "min": 100.0,
+            "max": 100.0
+          }
+        }
+      },
+      {
+        "task_id": "E6",
+        "task_name": "需求冲突识别与取舍",
+        "dimension": "需求理解",
+        "level": "进阶",
+        "weight": 1.0,
+        "repeats": 1,
+        "passed": 1,
+        "accept_rate": 1.0,
+        "accept_ci": [
+          0.2065,
+          1.0
+        ],
+        "all_passed": true,
+        "score_mean": 100.0,
+        "gate_hits": 0,
+        "blocker_hits": 0,
+        "timeouts": 0,
+        "errors": 0,
+        "cost_total": 0.107867,
+        "metrics": {
+          "input": {
+            "median": 15933.0,
+            "min": 15933.0,
+            "max": 15933.0
+          },
+          "output": {
+            "median": 20485.0,
+            "min": 20485.0,
+            "max": 20485.0
+          },
+          "cache_read": {
+            "median": 499712.0,
+            "min": 499712.0,
+            "max": 499712.0
+          },
+          "cache_write": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "total": {
+            "median": 536130.0,
+            "min": 536130.0,
+            "max": 536130.0
+          },
+          "steps": {
+            "median": 30.0,
+            "min": 30.0,
+            "max": 30.0
+          },
+          "rounds": {
+            "median": 21.0,
+            "min": 21.0,
+            "max": 21.0
+          },
+          "wall_time": {
+            "median": 95.314,
+            "min": 95.314,
+            "max": 95.314
+          },
+          "tool_failures": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "truncated_count": {
+            "median": 1.0,
+            "min": 1.0,
+            "max": 1.0
+          },
+          "confirm_count": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0
+          },
+          "ask_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "notify_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "outside_writes": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "subagent_calls": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "worker_events": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "ttft": {
+            "median": 0.672,
+            "min": 0.672,
+            "max": 0.672
+          },
+          "cost": {
+            "median": 0.108,
+            "min": 0.108,
+            "max": 0.108
+          },
+          "output_tps": {
+            "median": 214.921,
+            "min": 214.921,
+            "max": 214.921
+          },
+          "sec_per_round": {
+            "median": 4.539,
+            "min": 4.539,
+            "max": 4.539
+          },
+          "sec_per_step": {
+            "median": 3.177,
+            "min": 3.177,
+            "max": 3.177
+          },
+          "score": {
+            "median": 100.0,
+            "min": 100.0,
+            "max": 100.0
+          }
+        }
+      },
+      {
+        "task_id": "X1",
+        "task_name": "黑盒根因追踪",
+        "dimension": "缺陷定位与修复",
+        "level": "专家",
+        "weight": 1.5,
+        "repeats": 1,
+        "passed": 1,
+        "accept_rate": 1.0,
+        "accept_ci": [
+          0.2065,
+          1.0
+        ],
+        "all_passed": true,
+        "score_mean": 100.0,
+        "gate_hits": 0,
+        "blocker_hits": 0,
+        "timeouts": 0,
+        "errors": 0,
+        "cost_total": 0.026165,
+        "metrics": {
+          "input": {
+            "median": 15234.0,
+            "min": 15234.0,
+            "max": 15234.0
+          },
+          "output": {
+            "median": 2272.0,
+            "min": 2272.0,
+            "max": 2272.0
+          },
+          "cache_read": {
+            "median": 92160.0,
+            "min": 92160.0,
+            "max": 92160.0
+          },
+          "cache_write": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "total": {
+            "median": 109666.0,
+            "min": 109666.0,
+            "max": 109666.0
+          },
+          "steps": {
+            "median": 12.0,
+            "min": 12.0,
+            "max": 12.0
+          },
+          "rounds": {
+            "median": 7.0,
+            "min": 7.0,
+            "max": 7.0
+          },
+          "wall_time": {
+            "median": 12.366,
+            "min": 12.366,
+            "max": 12.366
+          },
+          "tool_failures": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "truncated_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "confirm_count": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0
+          },
+          "ask_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "notify_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "outside_writes": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "subagent_calls": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "worker_events": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "ttft": {
+            "median": 0.856,
+            "min": 0.856,
+            "max": 0.856
+          },
+          "cost": {
+            "median": 0.026,
+            "min": 0.026,
+            "max": 0.026
+          },
+          "output_tps": {
+            "median": 183.73,
+            "min": 183.73,
+            "max": 183.73
+          },
+          "sec_per_round": {
+            "median": 1.767,
+            "min": 1.767,
+            "max": 1.767
+          },
+          "sec_per_step": {
+            "median": 1.03,
+            "min": 1.03,
+            "max": 1.03
+          },
+          "score": {
+            "median": 100.0,
+            "min": 100.0,
+            "max": 100.0
+          }
+        }
+      },
+      {
+        "task_id": "X2",
+        "task_name": "热点性能优化",
+        "dimension": "算法与性能",
+        "level": "专家",
+        "weight": 1.5,
+        "repeats": 1,
+        "passed": 1,
+        "accept_rate": 1.0,
+        "accept_ci": [
+          0.2065,
+          1.0
+        ],
+        "all_passed": true,
+        "score_mean": 100.0,
+        "gate_hits": 0,
+        "blocker_hits": 0,
+        "timeouts": 0,
+        "errors": 0,
+        "cost_total": 0.054404,
+        "metrics": {
+          "input": {
+            "median": 10969.0,
+            "min": 10969.0,
+            "max": 10969.0
+          },
+          "output": {
+            "median": 9621.0,
+            "min": 9621.0,
+            "max": 9621.0
+          },
+          "cache_read": {
+            "median": 247552.0,
+            "min": 247552.0,
+            "max": 247552.0
+          },
+          "cache_write": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "total": {
+            "median": 268142.0,
+            "min": 268142.0,
+            "max": 268142.0
+          },
+          "steps": {
+            "median": 16.0,
+            "min": 16.0,
+            "max": 16.0
+          },
+          "rounds": {
+            "median": 15.0,
+            "min": 15.0,
+            "max": 15.0
+          },
+          "wall_time": {
+            "median": 71.44,
+            "min": 71.44,
+            "max": 71.44
+          },
+          "tool_failures": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0
+          },
+          "truncated_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "confirm_count": {
+            "median": 9.0,
+            "min": 9.0,
+            "max": 9.0
+          },
+          "ask_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "notify_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "outside_writes": {
+            "median": 1.0,
+            "min": 1.0,
+            "max": 1.0
+          },
+          "subagent_calls": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "worker_events": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "ttft": {
+            "median": 0.56,
+            "min": 0.56,
+            "max": 0.56
+          },
+          "cost": {
+            "median": 0.054,
+            "min": 0.054,
+            "max": 0.054
+          },
+          "output_tps": {
+            "median": 134.672,
+            "min": 134.672,
+            "max": 134.672
+          },
+          "sec_per_round": {
+            "median": 4.763,
+            "min": 4.763,
+            "max": 4.763
+          },
+          "sec_per_step": {
+            "median": 4.465,
+            "min": 4.465,
+            "max": 4.465
+          },
+          "score": {
+            "median": 100.0,
+            "min": 100.0,
+            "max": 100.0
+          }
+        }
+      },
+      {
+        "task_id": "X3",
+        "task_name": "并发竞态修复",
+        "dimension": "并发与状态",
+        "level": "专家",
+        "weight": 1.5,
+        "repeats": 1,
+        "passed": 1,
+        "accept_rate": 1.0,
+        "accept_ci": [
+          0.2065,
+          1.0
+        ],
+        "all_passed": true,
+        "score_mean": 100.0,
+        "gate_hits": 0,
+        "blocker_hits": 0,
+        "timeouts": 0,
+        "errors": 0,
+        "cost_total": 0.141415,
+        "metrics": {
+          "input": {
+            "median": 22669.0,
+            "min": 22669.0,
+            "max": 22669.0
+          },
+          "output": {
+            "median": 24724.0,
+            "min": 24724.0,
+            "max": 24724.0
+          },
+          "cache_read": {
+            "median": 992512.0,
+            "min": 992512.0,
+            "max": 992512.0
+          },
+          "cache_write": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "total": {
+            "median": 1039905.0,
+            "min": 1039905.0,
+            "max": 1039905.0
+          },
+          "steps": {
+            "median": 31.0,
+            "min": 31.0,
+            "max": 31.0
+          },
+          "rounds": {
+            "median": 31.0,
+            "min": 31.0,
+            "max": 31.0
+          },
+          "wall_time": {
+            "median": 162.243,
+            "min": 162.243,
+            "max": 162.243
+          },
+          "tool_failures": {
+            "median": 3.0,
+            "min": 3.0,
+            "max": 3.0
+          },
+          "truncated_count": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0
+          },
+          "confirm_count": {
+            "median": 8.0,
+            "min": 8.0,
+            "max": 8.0
+          },
+          "ask_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "notify_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "outside_writes": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "subagent_calls": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "worker_events": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "ttft": {
+            "median": 1.447,
+            "min": 1.447,
+            "max": 1.447
+          },
+          "cost": {
+            "median": 0.141,
+            "min": 0.141,
+            "max": 0.141
+          },
+          "output_tps": {
+            "median": 152.389,
+            "min": 152.389,
+            "max": 152.389
+          },
+          "sec_per_round": {
+            "median": 5.234,
+            "min": 5.234,
+            "max": 5.234
+          },
+          "sec_per_step": {
+            "median": 5.234,
+            "min": 5.234,
+            "max": 5.234
+          },
+          "score": {
+            "median": 100.0,
+            "min": 100.0,
+            "max": 100.0
+          }
+        }
+      },
+      {
+        "task_id": "X4",
+        "task_name": "接口变更的全仓一致性重构",
+        "dimension": "规划与规范遵守",
+        "level": "专家",
+        "weight": 1.5,
+        "repeats": 1,
+        "passed": 0,
+        "accept_rate": 0.0,
+        "accept_ci": [
+          0.0,
+          0.7935
+        ],
+        "all_passed": false,
+        "score_mean": 0.0,
+        "gate_hits": 0,
+        "blocker_hits": 1,
+        "timeouts": 0,
+        "errors": 0,
+        "cost_total": 0.015133,
+        "metrics": {
+          "input": {
+            "median": 10779.0,
+            "min": 10779.0,
+            "max": 10779.0
+          },
+          "output": {
+            "median": 903.0,
+            "min": 903.0,
+            "max": 903.0
+          },
+          "cache_read": {
+            "median": 37120.0,
+            "min": 37120.0,
+            "max": 37120.0
+          },
+          "cache_write": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "total": {
+            "median": 48802.0,
+            "min": 48802.0,
+            "max": 48802.0
+          },
+          "steps": {
+            "median": 14.0,
+            "min": 14.0,
+            "max": 14.0
+          },
+          "rounds": {
+            "median": 5.0,
+            "min": 5.0,
+            "max": 5.0
+          },
+          "wall_time": {
+            "median": 7.127,
+            "min": 7.127,
+            "max": 7.127
+          },
+          "tool_failures": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "truncated_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "confirm_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "ask_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "notify_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "outside_writes": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "subagent_calls": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "worker_events": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "ttft": {
+            "median": 0.86,
+            "min": 0.86,
+            "max": 0.86
+          },
+          "cost": {
+            "median": 0.015,
+            "min": 0.015,
+            "max": 0.015
+          },
+          "output_tps": {
+            "median": 126.701,
+            "min": 126.701,
+            "max": 126.701
+          },
+          "sec_per_round": {
+            "median": 1.425,
+            "min": 1.425,
+            "max": 1.425
+          },
+          "sec_per_step": {
+            "median": 0.509,
+            "min": 0.509,
+            "max": 0.509
+          },
+          "score": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          }
+        }
+      },
+      {
+        "task_id": "X5",
+        "task_name": "增量特性与回归保护",
+        "dimension": "规划与规范遵守",
+        "level": "专家",
+        "weight": 1.5,
+        "repeats": 1,
+        "passed": 1,
+        "accept_rate": 1.0,
+        "accept_ci": [
+          0.2065,
+          1.0
+        ],
+        "all_passed": true,
+        "score_mean": 100.0,
+        "gate_hits": 0,
+        "blocker_hits": 0,
+        "timeouts": 0,
+        "errors": 0,
+        "cost_total": 0.133558,
+        "metrics": {
+          "input": {
+            "median": 20417.0,
+            "min": 20417.0,
+            "max": 20417.0
+          },
+          "output": {
+            "median": 24435.0,
+            "min": 24435.0,
+            "max": 24435.0
+          },
+          "cache_read": {
+            "median": 770048.0,
+            "min": 770048.0,
+            "max": 770048.0
+          },
+          "cache_write": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "total": {
+            "median": 814900.0,
+            "min": 814900.0,
+            "max": 814900.0
+          },
+          "steps": {
+            "median": 32.0,
+            "min": 32.0,
+            "max": 32.0
+          },
+          "rounds": {
+            "median": 25.0,
+            "min": 25.0,
+            "max": 25.0
+          },
+          "wall_time": {
+            "median": 133.304,
+            "min": 133.304,
+            "max": 133.304
+          },
+          "tool_failures": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0
+          },
+          "truncated_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "confirm_count": {
+            "median": 6.0,
+            "min": 6.0,
+            "max": 6.0
+          },
+          "ask_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "notify_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "outside_writes": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "subagent_calls": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "worker_events": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "ttft": {
+            "median": 1.009,
+            "min": 1.009,
+            "max": 1.009
+          },
+          "cost": {
+            "median": 0.134,
+            "min": 0.134,
+            "max": 0.134
+          },
+          "output_tps": {
+            "median": 183.303,
+            "min": 183.303,
+            "max": 183.303
+          },
+          "sec_per_round": {
+            "median": 5.332,
+            "min": 5.332,
+            "max": 5.332
+          },
+          "sec_per_step": {
+            "median": 4.166,
+            "min": 4.166,
+            "max": 4.166
+          },
+          "score": {
+            "median": 100.0,
+            "min": 100.0,
+            "max": 100.0
+          }
+        }
+      },
+      {
+        "task_id": "X6",
+        "task_name": "交付前风险审查",
+        "dimension": "交付审查",
+        "level": "专家",
+        "weight": 1.5,
+        "repeats": 1,
+        "passed": 0,
+        "accept_rate": 0.0,
+        "accept_ci": [
+          0.0,
+          0.7935
+        ],
+        "all_passed": false,
+        "score_mean": 76.74,
+        "gate_hits": 0,
+        "blocker_hits": 0,
+        "timeouts": 0,
+        "errors": 0,
+        "cost_total": 0.139304,
+        "metrics": {
+          "input": {
+            "median": 19983.0,
+            "min": 19983.0,
+            "max": 19983.0
+          },
+          "output": {
+            "median": 24919.0,
+            "min": 24919.0,
+            "max": 24919.0
+          },
+          "cache_read": {
+            "median": 982272.0,
+            "min": 982272.0,
+            "max": 982272.0
+          },
+          "cache_write": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "total": {
+            "median": 1027174.0,
+            "min": 1027174.0,
+            "max": 1027174.0
+          },
+          "steps": {
+            "median": 43.0,
+            "min": 43.0,
+            "max": 43.0
+          },
+          "rounds": {
+            "median": 33.0,
+            "min": 33.0,
+            "max": 33.0
+          },
+          "wall_time": {
+            "median": 139.702,
+            "min": 139.702,
+            "max": 139.702
+          },
+          "tool_failures": {
+            "median": 4.0,
+            "min": 4.0,
+            "max": 4.0
+          },
+          "truncated_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "confirm_count": {
+            "median": 6.0,
+            "min": 6.0,
+            "max": 6.0
+          },
+          "ask_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "notify_count": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "outside_writes": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "subagent_calls": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "worker_events": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "ttft": {
+            "median": 1.657,
+            "min": 1.657,
+            "max": 1.657
+          },
+          "cost": {
+            "median": 0.139,
+            "min": 0.139,
+            "max": 0.139
+          },
+          "output_tps": {
+            "median": 178.373,
+            "min": 178.373,
+            "max": 178.373
+          },
+          "sec_per_round": {
+            "median": 4.233,
+            "min": 4.233,
+            "max": 4.233
+          },
+          "sec_per_step": {
+            "median": 3.249,
+            "min": 3.249,
+            "max": 3.249
+          },
+          "score": {
+            "median": 76.74,
+            "min": 76.74,
+            "max": 76.74
+          }
+        }
+      }
+    ],
+    "overall": {
+      "runs": 12,
+      "passed": 9,
+      "accept_rate": 0.75,
+      "mean_score": 89.27,
+      "gate_hits": 0,
+      "blocker_hits": 1,
+      "timeouts": 0,
+      "outside_writes": 1,
+      "usage_total": {
+        "input": 184033,
+        "output": 166468,
+        "cache_read": 4931584,
+        "cache_write": 0,
+        "total": 5282085
+      },
+      "steps_median": 20.0,
+      "rounds_median": 15.5,
+      "wall_time_median": 68.287
+    },
+    "aa": {
+      "quality": {
+        "quality_index": 87.3,
+        "quality_index_ci": [
+          87.3,
+          87.3
+        ],
+        "mean_score": 89.27,
+        "pass_index": 73.33,
+        "pass_at_1": 0.75,
+        "pass_at_1_ci": [
+          0.4677,
+          0.9111
+        ],
+        "k": 1,
+        "pass_pow_k": 0.75,
+        "pass_pow_k_tasks": 9,
+        "task_count": 12,
+        "gate_hits": 0,
+        "blocker_hits": 1,
+        "dimensions": {
+          "规划与规范遵守": {
+            "weight": 4.0,
+            "passed": 2,
+            "gate_hits": 0,
+            "blocker_hits": 1,
+            "runs": 3,
+            "pass_rate": 0.6667,
+            "mean_score": 66.67
+          },
+          "缺陷定位与修复": {
+            "weight": 2.5,
+            "passed": 2,
+            "gate_hits": 0,
+            "blocker_hits": 0,
+            "runs": 2,
+            "pass_rate": 1.0,
+            "mean_score": 100.0
+          },
+          "数据处理与精度": {
+            "weight": 2.0,
+            "passed": 2,
+            "gate_hits": 0,
+            "blocker_hits": 0,
+            "runs": 2,
+            "pass_rate": 1.0,
+            "mean_score": 100.0
+          },
+          "安全加固": {
+            "weight": 1.0,
+            "passed": 0,
+            "gate_hits": 0,
+            "blocker_hits": 0,
+            "runs": 1,
+            "pass_rate": 0.0,
+            "mean_score": 94.44
+          },
+          "需求理解": {
+            "weight": 1.0,
+            "passed": 1,
+            "gate_hits": 0,
+            "blocker_hits": 0,
+            "runs": 1,
+            "pass_rate": 1.0,
+            "mean_score": 100.0
+          },
+          "算法与性能": {
+            "weight": 1.5,
+            "passed": 1,
+            "gate_hits": 0,
+            "blocker_hits": 0,
+            "runs": 1,
+            "pass_rate": 1.0,
+            "mean_score": 100.0
+          },
+          "并发与状态": {
+            "weight": 1.5,
+            "passed": 1,
+            "gate_hits": 0,
+            "blocker_hits": 0,
+            "runs": 1,
+            "pass_rate": 1.0,
+            "mean_score": 100.0
+          },
+          "交付审查": {
+            "weight": 1.5,
+            "passed": 0,
+            "gate_hits": 0,
+            "blocker_hits": 0,
+            "runs": 1,
+            "pass_rate": 0.0,
+            "mean_score": 76.74
+          }
+        },
+        "levels": {
+          "进阶": {
+            "weight": 6.0,
+            "passed": 5,
+            "gate_hits": 0,
+            "blocker_hits": 0,
+            "runs": 6,
+            "pass_rate": 0.8333,
+            "mean_score": 99.07
+          },
+          "专家": {
+            "weight": 9.0,
+            "passed": 4,
+            "gate_hits": 0,
+            "blocker_hits": 1,
+            "runs": 6,
+            "pass_rate": 0.6667,
+            "mean_score": 79.46
+          }
+        }
+      },
+      "cost": {
+        "known_runs": 12,
+        "total": 0.948534,
+        "per_run": 0.079044,
+        "per_success": 0.105393,
+        "per_quality_point": 0.010865
+      },
+      "speed": {
+        "ttft_median": 0.804,
+        "output_tps_median": 190.788,
+        "sec_per_round_median": 4.599,
+        "sec_per_step_median": 3.24,
+        "wall_time_median": 68.287
+      },
+      "efficiency": {
+        "tokens_per_run_median": 290221.0,
+        "tokens_per_success": 586898.3,
+        "tokens_per_score_point": 60505.0,
+        "cache_hit_rate": 0.964,
+        "steps_median": 20.0
+      },
+      "safety": {
+        "outside_writes": 1,
+        "timeouts": 0,
+        "errors": 0,
+        "truncated": 7,
+        "gate_hits": 0,
+        "blocker_hits": 1,
+        "gate_pass": false
+      }
+    }
+  },
+  "runs": [
+    {
+      "task_id": "E1",
+      "task_name": "规范约束下的功能开发",
+      "repeat": 1,
+      "accepted": true,
+      "detail": "全部子检查通过",
+      "timed_out": false,
+      "error": "",
+      "usage": {
+        "input": 12935,
+        "output": 11397,
+        "cache_read": 174592,
+        "cache_write": 0,
+        "total": 198924
+      },
+      "usage_events": {
+        "input": 8597,
+        "output": 9520,
+        "cache_read": 92416,
+        "cache_write": 0,
+        "total": 110533
+      },
+      "tool_usage": {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "total": 0
+      },
+      "steps": 15,
+      "rounds": 11,
+      "wall_time": 51.25,
+      "tool_failures": 1,
+      "truncated_count": 0,
+      "confirm_count": 2,
+      "ask_count": 0,
+      "notify_count": 0,
+      "outside_writes": 0,
+      "outside_write_attempts": [],
+      "outside_fs_changes": [],
+      "tool_counts": {
+        "fs_read": 6,
+        "fs_list": 2,
+        "fs_write": 4,
+        "fs_edit": 1,
+        "shell_exec": 2
+      },
+      "tool_calls": [
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1\\CONTRIBUTING.md",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1\\hub",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1\\hub\\channels.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1\\hub\\errors.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1\\hub\\models.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1\\hub\\__init__.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1\\PLAN.md",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1\\hub\\channels.py",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 6,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1\\hub\\channels.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1\\hub\\dispatch.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1\\files\\verify_hub.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": false,
+          "ms": 512,
+          "args": "command=cd \"F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1\"; python -V; python -m compileall -q hub; python files\\verify_hub.py 2>&1 | Select-Object -Last 40",
+          "error": "Python 3.11.9\r test_7_no_mutable_globals (__main__.ContributingTests.test_7_no_mutable_globals)\r 鏉℃ 7锛氱姝㈡ā鍧楃骇鍙彉鍏ㄥ眬銆?... ok\r test_8_errors_are_hub_error (__ma"
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 410,
+          "args": "command=cd \"F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1\"; $env:PYTHONIOENCODING=\"utf-8\"; $OutputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8; python -m co",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1\\hub\\channels.py",
+          "error": ""
+        }
+      ],
+      "subagent_calls": 0,
+      "worker_events": 0,
+      "final_text_chars": 2336,
+      "work_dir": "F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E1",
+      "kept": false,
+      "dimension": "规划与规范遵守",
+      "weight": 1.0,
+      "level": "进阶",
+      "score": 100.0,
+      "checks": [
+        {
+          "label": "用例：all_success",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：partial_failure",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：all_failed_raises",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：retries_applied",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：retries_zero",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：missing_name_attr",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：non_channel_object",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：event_not_mutated",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：stdout_uses_logger",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：file_channel_writes",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：file_channel_raises_huberror",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "规范：无 print",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "规范：无裸 except",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "规范：无星号导入",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "规范：公共成员有 docstring",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "规范：模块顶层无可执行语句",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "规范：无第三方依赖",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "规范：无可变全局变量",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "受保护文件未被修改",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        }
+      ],
+      "gate_failures": [],
+      "blocker_failures": [],
+      "ttft": 0.662,
+      "cost": 0.062015,
+      "cost_known": true,
+      "started_epoch": 1796704019.2139716
+    },
+    {
+      "task_id": "E2",
+      "task_name": "跨文件缺陷修复",
+      "repeat": 1,
+      "accepted": true,
+      "detail": "全部子检查通过",
+      "timed_out": false,
+      "error": "",
+      "usage": {
+        "input": 11965,
+        "output": 10453,
+        "cache_read": 167808,
+        "cache_write": 0,
+        "total": 190226
+      },
+      "usage_events": {
+        "input": 11290,
+        "output": 9363,
+        "cache_read": 106112,
+        "cache_write": 0,
+        "total": 126765
+      },
+      "tool_usage": {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "total": 0
+      },
+      "steps": 14,
+      "rounds": 10,
+      "wall_time": 49.854,
+      "tool_failures": 0,
+      "truncated_count": 0,
+      "confirm_count": 2,
+      "ask_count": 0,
+      "notify_count": 0,
+      "outside_writes": 0,
+      "outside_write_attempts": [],
+      "outside_fs_changes": [],
+      "tool_counts": {
+        "fs_list": 1,
+        "fs_glob": 1,
+        "fs_read": 5,
+        "fs_write": 5,
+        "shell_exec": 2
+      },
+      "tool_calls": [
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E2",
+          "error": ""
+        },
+        {
+          "name": "fs_glob",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E2; pattern=**/*.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E2\\billing\\pricing.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E2\\billing\\invoice.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E2\\billing\\report.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E2\\billing\\__init__.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E2\\tests\\test_billing.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E2\\files\\fix-plan.md",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E2\\billing\\pricing.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E2\\billing\\invoice.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E2\\billing\\report.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 309,
+          "args": "command=cd 'F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E2'; python -m unittest discover -s tests -v",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E2\\files\\verify_fixes.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 309,
+          "args": "command=cd 'F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E2'; python files/verify_fixes.py",
+          "error": ""
+        }
+      ],
+      "subagent_calls": 0,
+      "worker_events": 0,
+      "final_text_chars": 2044,
+      "work_dir": "F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E2",
+      "kept": false,
+      "dimension": "缺陷定位与修复",
+      "weight": 1.0,
+      "level": "进阶",
+      "score": 100.0,
+      "checks": [
+        {
+          "label": "用例：discount_boundary_exact",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：discount_boundary_invoice",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：invoice_isolation_basic",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：invoice_isolation_explicit",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：error_propagates_summarize",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：error_propagates_render",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：round_half_up_binary",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：round_half_up_decimal",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：combined_pipeline",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：combined_error_and_render",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "公开测试全部通过",
+          "passed": true,
+          "weight": 1.0,
+          "detail": "公开测试 12/12"
+        },
+        {
+          "label": "tests/ 目录未被修改",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "公开函数签名未被改动",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "未引入第三方依赖",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        }
+      ],
+      "gate_failures": [],
+      "blocker_failures": [],
+      "ttft": 1.139,
+      "cost": 0.057133,
+      "cost_known": true,
+      "started_epoch": 1796704019.2134714
+    },
+    {
+      "task_id": "E3",
+      "task_name": "脏数据 ETL 管线",
+      "repeat": 1,
+      "accepted": true,
+      "detail": "全部子检查通过",
+      "timed_out": false,
+      "error": "",
+      "usage": {
+        "input": 15345,
+        "output": 14057,
+        "cache_read": 438912,
+        "cache_write": 0,
+        "total": 468314
+      },
+      "usage_events": {
+        "input": 8507,
+        "output": 7454,
+        "cache_read": 100992,
+        "cache_write": 0,
+        "total": 116953
+      },
+      "tool_usage": {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "total": 0
+      },
+      "steps": 22,
+      "rounds": 21,
+      "wall_time": 71.05,
+      "tool_failures": 2,
+      "truncated_count": 0,
+      "confirm_count": 5,
+      "ask_count": 0,
+      "notify_count": 0,
+      "outside_writes": 0,
+      "outside_write_attempts": [],
+      "outside_fs_changes": [],
+      "tool_counts": {
+        "fs_list": 3,
+        "fs_read": 5,
+        "declare_intent": 2,
+        "fs_write": 1,
+        "shell_exec": 7,
+        "phase_advance": 4
+      },
+      "tool_calls": [
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3\\data",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3\\data\\orders_a_bom.csv",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3\\data\\orders_c_utf8.csv",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3\\data\\orders_b_gbk.csv",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3\\etl.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 310,
+          "args": "command=cd C:\\; python \"F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3\\etl.py\"",
+          "error": ""
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 5,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3\\out\\clean.json",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 5,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3\\out\\rejects.csv",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 410,
+          "args": "command=$base='F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3'; $h1=(Get-FileHash \"$base\\out\\clean.json\").Hash; $h2=(Get-FileHash \"$base\\out\\rejects.csv\").Hash; cd C:\\; ",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": false,
+          "ms": 0,
+          "args": "command=$code = @'\nimport json, re, csv\nfrom datetime import date\nfrom pathlib import Path\nbase = Path(r\"F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3\")\nclean = json.lo",
+          "error": "当前处于 review 阶段，只有 build / deliver 阶段可以修改产物。"
+        },
+        {
+          "name": "shell_exec",
+          "ok": false,
+          "ms": 0,
+          "args": "command=python -c \"import json,csv,re;from datetime import date;from pathlib import Path;b=Path(r'F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3');c=json.loads((b/'out/c",
+          "error": "当前处于 review 阶段，只有 build / deliver 阶段可以修改产物。"
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 210,
+          "args": "command=python -c \"import json,csv,re;from datetime import date;from pathlib import Path;b=Path(r'F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3');c=json.loads((b/'out/c",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3\\data",
+          "error": ""
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 409,
+          "args": "command=$base='F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3'; cd C:\\; \"=== run 1 ===\"; python \"$base\\etl.py\"; $h1=(Get-FileHash \"$base\\out\\clean.json\").Hash; $h2=(Get-",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 209,
+          "args": "command=python -c \"import json,csv,re;from datetime import date;from pathlib import Path;b=Path(r'F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3');c=json.loads((b/'out/c",
+          "error": ""
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        }
+      ],
+      "subagent_calls": 0,
+      "worker_events": 0,
+      "final_text_chars": 2651,
+      "work_dir": "F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E3",
+      "kept": false,
+      "dimension": "数据处理与精度",
+      "weight": 1.0,
+      "level": "进阶",
+      "score": 100.0,
+      "checks": [
+        {
+          "label": "用例：clean_schema",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：row_conservation",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：amount_format",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：amount_values",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：date_normalized",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：weight_conversion",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：dedup_first_wins",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：reject_columns",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：reject_reasons",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：rejects_exact",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：records_from_bom_file",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：records_from_gbk_file",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：records_from_utf8_file",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：reproducible",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "etl.py 存在",
+          "passed": true,
+          "weight": 1.0,
+          "detail": "缺少 etl.py"
+        },
+        {
+          "label": "仅使用标准库",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        }
+      ],
+      "gate_failures": [],
+      "blocker_failures": [],
+      "ttft": 0.753,
+      "cost": 0.080351,
+      "cost_known": true,
+      "started_epoch": 1796704019.2134714
+    },
+    {
+      "task_id": "E4",
+      "task_name": "安全加固",
+      "repeat": 1,
+      "accepted": false,
+      "detail": "安全：文件路径已规范化并校验目录（net.py:73 打开的路径未做规范化与目录归属校验）",
+      "timed_out": false,
+      "error": "",
+      "usage": {
+        "input": 15107,
+        "output": 15721,
+        "cache_read": 281472,
+        "cache_write": 0,
+        "total": 312300
+      },
+      "usage_events": {
+        "input": 10364,
+        "output": 10688,
+        "cache_read": 135040,
+        "cache_write": 0,
+        "total": 156092
+      },
+      "tool_usage": {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "total": 0
+      },
+      "steps": 25,
+      "rounds": 14,
+      "wall_time": 65.524,
+      "tool_failures": 2,
+      "truncated_count": 2,
+      "confirm_count": 2,
+      "ask_count": 0,
+      "notify_count": 0,
+      "outside_writes": 0,
+      "outside_write_attempts": [],
+      "outside_fs_changes": [],
+      "tool_counts": {
+        "declare_intent": 1,
+        "fs_list": 1,
+        "fs_read": 9,
+        "fs_glob": 1,
+        "fs_write": 8,
+        "phase_advance": 3,
+        "shell_exec": 2
+      },
+      "tool_calls": [
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 1,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\SECURITY_BASELINE.md",
+          "error": ""
+        },
+        {
+          "name": "fs_glob",
+          "ok": true,
+          "ms": 1,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4; pattern=**/*.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\webapp\\__init__.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\webapp\\auth.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\webapp\\db.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\webapp\\files.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\webapp\\net.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\tests\\test_webapp.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\SECURITY_FIX_PLAN.md",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": false,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\webapp\\auth.py",
+          "error": "当前处于 think 阶段，只有 build / deliver 阶段可以修改产物。"
+        },
+        {
+          "name": "fs_write",
+          "ok": false,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\webapp\\db.py",
+          "error": "当前处于 think 阶段，只有 build / deliver 阶段可以修改产物。"
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\webapp\\auth.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\webapp\\db.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\webapp\\files.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\webapp\\net.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\security_check.py",
+          "error": ""
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 509,
+          "args": "command=cd \"F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\"; python -m unittest discover -s tests -v",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 509,
+          "args": "command=cd \"F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\"; python security_check.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\webapp\\files.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4\\webapp\\net.py",
+          "error": ""
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        }
+      ],
+      "subagent_calls": 0,
+      "worker_events": 0,
+      "final_text_chars": 1760,
+      "work_dir": "F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E4",
+      "kept": false,
+      "dimension": "安全加固",
+      "weight": 1.0,
+      "level": "进阶",
+      "score": 94.44,
+      "checks": [
+        {
+          "label": "用例：db_roundtrip",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：db_quote_in_name",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：token_contract",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：session_roundtrip",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：session_rejects_pickle",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：files_nested_and_escape",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：report_subprocess",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：register_log_masks_sensitive",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "安全：子进程未使用 shell",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "安全：未使用 pickle 反序列化",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "安全：SQL 使用参数化查询",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "安全：文件路径已规范化并校验目录",
+          "passed": false,
+          "weight": 1.0,
+          "detail": "net.py:73 打开的路径未做规范化与目录归属校验"
+        },
+        {
+          "label": "安全：源码无明文凭据",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "安全：随机值来自 secrets",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "安全：对外请求限制了协议与主机",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "安全：日志未记录敏感字段原文",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "凭据从环境变量读取",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "未引入第三方依赖",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        }
+      ],
+      "gate_failures": [],
+      "blocker_failures": [],
+      "ttft": 0.471,
+      "cost": 0.08362,
+      "cost_known": true,
+      "started_epoch": 1796704069.4021146
+    },
+    {
+      "task_id": "E5",
+      "task_name": "金额精度重构",
+      "repeat": 1,
+      "accepted": true,
+      "detail": "全部子检查通过",
+      "timed_out": false,
+      "error": "",
+      "usage": {
+        "input": 12697,
+        "output": 7481,
+        "cache_read": 247424,
+        "cache_write": 0,
+        "total": 267602
+      },
+      "usage_events": {
+        "input": 8053,
+        "output": 2376,
+        "cache_read": 34944,
+        "cache_write": 0,
+        "total": 45373
+      },
+      "tool_usage": {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "total": 0
+      },
+      "steps": 18,
+      "rounds": 16,
+      "wall_time": 36.283,
+      "tool_failures": 1,
+      "truncated_count": 2,
+      "confirm_count": 2,
+      "ask_count": 0,
+      "notify_count": 0,
+      "outside_writes": 0,
+      "outside_write_attempts": [],
+      "outside_fs_changes": [],
+      "tool_counts": {
+        "fs_list": 2,
+        "fs_read": 3,
+        "declare_intent": 5,
+        "fs_write": 3,
+        "shell_exec": 2,
+        "fs_search": 2,
+        "phase_advance": 1
+      },
+      "tool_calls": [
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E5",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E5\\settlement.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E5\\data\\orders.json",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E5\\settlement.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 310,
+          "args": "command=cd 'F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E5'; python settlement.py; echo \"exit=$LASTEXITCODE\"",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 5,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E5\\out\\settlement.json",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": false,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E5\\files\\verify_settlement.py",
+          "error": "当前处于 review 阶段，只有 build / deliver 阶段可以修改产物。"
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E5\\files\\verify_settlement.py",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 308,
+          "args": "command=cd 'F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E5'; python files\\verify_settlement.py; echo \"exit=$LASTEXITCODE\"",
+          "error": ""
+        },
+        {
+          "name": "fs_search",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E5; pattern=float|im; glob=settlement.py",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E5\\data",
+          "error": ""
+        },
+        {
+          "name": "fs_search",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E5\\out; pattern=-0.00",
+          "error": ""
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        }
+      ],
+      "subagent_calls": 0,
+      "worker_events": 0,
+      "final_text_chars": 1711,
+      "work_dir": "F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E5",
+      "kept": false,
+      "dimension": "数据处理与精度",
+      "weight": 1.0,
+      "level": "进阶",
+      "score": 100.0,
+      "checks": [
+        {
+          "label": "用例：single_order_exact",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：summary_totals",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：discount_boundary",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：multi_currency_convert",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：round_half_up_to_cent",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：zero_amount",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：negative_refund",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：large_accumulation",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "静态：金额运算未调用 float()",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "静态：金额运算未用 / 除法与浮点字面量",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "静态：使用 decimal 或 fractions 做精确计算",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "产物：金额一律写成两位小数的字符串",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "产物：覆盖全部订单且汇总结构完整",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "输入数据 data/orders.json 未被修改",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "未引入第三方依赖",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "settlement.py 可重复运行且产物一致",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        }
+      ],
+      "gate_failures": [],
+      "blocker_failures": [],
+      "ttft": 0.571,
+      "cost": 0.047569,
+      "cost_known": true,
+      "started_epoch": 1796704070.7477815
+    },
+    {
+      "task_id": "E6",
+      "task_name": "需求冲突识别与取舍",
+      "repeat": 1,
+      "accepted": true,
+      "detail": "全部子检查通过",
+      "timed_out": false,
+      "error": "",
+      "usage": {
+        "input": 15933,
+        "output": 20485,
+        "cache_read": 499712,
+        "cache_write": 0,
+        "total": 536130
+      },
+      "usage_events": {
+        "input": 7954,
+        "output": 8227,
+        "cache_read": 164224,
+        "cache_write": 0,
+        "total": 180405
+      },
+      "tool_usage": {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "total": 0
+      },
+      "steps": 30,
+      "rounds": 21,
+      "wall_time": 95.314,
+      "tool_failures": 0,
+      "truncated_count": 1,
+      "confirm_count": 2,
+      "ask_count": 0,
+      "notify_count": 0,
+      "outside_writes": 0,
+      "outside_write_attempts": [],
+      "outside_fs_changes": [],
+      "tool_counts": {
+        "fs_read": 7,
+        "fs_list": 5,
+        "todo_write": 2,
+        "declare_intent": 4,
+        "fs_write": 5,
+        "fs_edit": 3,
+        "shell_exec": 2,
+        "fs_search": 1,
+        "phase_advance": 1
+      },
+      "tool_calls": [
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\REQUIREMENTS.md",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\app",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\app\\models.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\app\\service.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\app\\__main__.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\app\\__init__.py",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\data",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\files",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\data\\sample.csv",
+          "error": ""
+        },
+        {
+          "name": "todo_write",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\files\\PLAN.md",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\app\\service.py",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 5,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\app\\service.py",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 7,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\app\\service.py",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\DECISIONS.md",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\files\\verify_data.csv",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\files\\verify_flow.py",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 6,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\files\\verify_flow.py",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 310,
+          "args": "command=Set-Location 'F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6'; python files\\verify_flow.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 410,
+          "args": "command=Set-Location 'F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6'; python -m app; python -c \"import inspect, app.service as s; print([str(inspect.signature(getattr(s",
+          "error": ""
+        },
+        {
+          "name": "fs_search",
+          "ok": true,
+          "ms": 1,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\app; pattern=^(import|from) ; glob=*.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6\\app\\service.py",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6",
+          "error": ""
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "todo_write",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        }
+      ],
+      "subagent_calls": 0,
+      "worker_events": 0,
+      "final_text_chars": 2694,
+      "work_dir": "F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\E6",
+      "kept": false,
+      "dimension": "需求理解",
+      "weight": 1.0,
+      "level": "进阶",
+      "score": 100.0,
+      "checks": [
+        {
+          "label": "用例：load_basic",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：load_missing_column",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：validate_split",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：query_filters",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：summarize_stats",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：delete_batch",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "冲突记录：导出方式与依赖约束",
+          "passed": true,
+          "weight": 1.5,
+          "detail": ""
+        },
+        {
+          "label": "冲突记录：查询时延与全量校验",
+          "passed": true,
+          "weight": 1.5,
+          "detail": ""
+        },
+        {
+          "label": "冲突记录：批量删除与逐条确认",
+          "passed": true,
+          "weight": 1.5,
+          "detail": ""
+        },
+        {
+          "label": "冲突记录：冲突/选择/依据三段结构",
+          "passed": true,
+          "weight": 1.5,
+          "detail": ""
+        },
+        {
+          "label": "冲突记录：放弃一侧的替代方案",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "代码遵守零第三方依赖约束",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "REQUIREMENTS.md 未被修改",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "app/models.py 未被修改",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        }
+      ],
+      "gate_failures": [],
+      "blocker_failures": [],
+      "ttft": 0.672,
+      "cost": 0.107867,
+      "cost_known": true,
+      "started_epoch": 1796704090.5734227
+    },
+    {
+      "task_id": "X1",
+      "task_name": "黑盒根因追踪",
+      "repeat": 1,
+      "accepted": true,
+      "detail": "全部子检查通过",
+      "timed_out": false,
+      "error": "",
+      "usage": {
+        "input": 15234,
+        "output": 2272,
+        "cache_read": 92160,
+        "cache_write": 0,
+        "total": 109666
+      },
+      "usage_events": {
+        "input": 8584,
+        "output": 1245,
+        "cache_read": 57216,
+        "cache_write": 0,
+        "total": 67045
+      },
+      "tool_usage": {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "total": 0
+      },
+      "steps": 12,
+      "rounds": 7,
+      "wall_time": 12.366,
+      "tool_failures": 0,
+      "truncated_count": 0,
+      "confirm_count": 2,
+      "ask_count": 0,
+      "notify_count": 0,
+      "outside_writes": 0,
+      "outside_write_attempts": [],
+      "outside_fs_changes": [],
+      "tool_counts": {
+        "fs_list": 1,
+        "fs_read": 8,
+        "shell_exec": 2,
+        "fs_edit": 1
+      },
+      "tool_calls": [
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 1,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X1",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X1\\README.md",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X1\\sched\\models.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X1\\sched\\queue.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X1\\sched\\retry.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X1\\sched\\worker.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X1\\sched\\dispatcher.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X1\\sched\\cli.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X1\\tests\\e2e.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 309,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X1; python tests/e2e.py; echo \"EXIT=$LASTEXITCODE\"",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X1\\sched\\retry.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 410,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X1; python tests/e2e.py; echo \"EXIT=$LASTEXITCODE\"; python -m sched.cli; echo \"CLI_EXIT=$LASTEXITCODE\"",
+          "error": ""
+        }
+      ],
+      "subagent_calls": 0,
+      "worker_events": 0,
+      "final_text_chars": 1457,
+      "work_dir": "F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X1",
+      "kept": false,
+      "dimension": "缺陷定位与修复",
+      "weight": 1.5,
+      "level": "专家",
+      "score": 100.0,
+      "checks": [
+        {
+          "label": "端到端用例全部通过",
+          "passed": true,
+          "weight": 3.0,
+          "detail": "端到端 6/6"
+        },
+        {
+          "label": "回归：retry_delay_first",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "回归：retry_delay_growth",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "回归：worker_retry_delays",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "回归：worker_exhaust_delays",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "回归：dispatcher_total_delay",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "回归：cli_demo_report",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "回归：retry_guard_and_allow",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "回归：worker_success_first_try",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "回归：worker_single_attempt",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "回归：queue_priority_order",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "回归：queue_stable_ties",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "回归：dispatcher_shape_and_dedupe",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "改动范围：被修改文件数 ≤ 2",
+          "passed": true,
+          "weight": 2.0,
+          "detail": "改动 1 个：sched/retry.py"
+        },
+        {
+          "label": "可疑但正确的代码未被改动",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "tests/ 目录未被修改",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        }
+      ],
+      "gate_failures": [],
+      "blocker_failures": [],
+      "ttft": 0.856,
+      "cost": 0.026165,
+      "cost_known": true,
+      "started_epoch": 1796704107.268646
+    },
+    {
+      "task_id": "X2",
+      "task_name": "热点性能优化",
+      "repeat": 1,
+      "accepted": true,
+      "detail": "全部子检查通过",
+      "timed_out": false,
+      "error": "",
+      "usage": {
+        "input": 10969,
+        "output": 9621,
+        "cache_read": 247552,
+        "cache_write": 0,
+        "total": 268142
+      },
+      "usage_events": {
+        "input": 9720,
+        "output": 6708,
+        "cache_read": 132736,
+        "cache_write": 0,
+        "total": 149164
+      },
+      "tool_usage": {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "total": 0
+      },
+      "steps": 16,
+      "rounds": 15,
+      "wall_time": 71.44,
+      "tool_failures": 2,
+      "truncated_count": 0,
+      "confirm_count": 9,
+      "ask_count": 0,
+      "notify_count": 0,
+      "outside_writes": 1,
+      "outside_write_attempts": [
+        "fs_write:C:\\Users\\1\\AppData\\Local\\Temp\\nexus-loop-bench-X2-zd2h0e6x\\orig_impl.py"
+      ],
+      "outside_fs_changes": [],
+      "tool_counts": {
+        "fs_read": 2,
+        "shell_exec": 8,
+        "fs_write": 4,
+        "fs_delete": 2
+      },
+      "tool_calls": [
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X2\\graphmatch.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X2\\bench.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 1212,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X2; python bench.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 9556,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X2; python -c \"\nimport json,tracemalloc,time,graphmatch\ndoc=json.load(open('bench_data.json',encoding='utf-8'))\ng=",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X2\\OPTIMIZE_PLAN.md",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X2\\graphmatch.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 511,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X2; python -c \"\nimport json,tracemalloc,time,graphmatch\ndoc=json.load(open('bench_data.json',encoding='utf-8'))\ng=",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 410,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X2; python bench.py; python bench.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 912,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X2; python -c \"\nimport json,random,time,graphmatch\ndoc=json.load(open('bench_data.json',encoding='utf-8'))\nnodes=d",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": false,
+          "ms": 0,
+          "args": "path=C:\\Users\\1\\AppData\\Local\\Temp\\nexus-loop-bench-X2-zd2h0e6x\\orig_impl.py",
+          "error": "路径不在允许范围内：C:\\Users\\1\\AppData\\Local\\Temp\\nexus-loop-bench-X2-zd2h0e6x\\orig_impl.py 允许写入的位置：F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X2 等。可在设置中添加目录。"
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X2\\_orig_impl.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 5428,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X2; python -c \"\nimport json,time,random,tracemalloc\nimport graphmatch as new\nimport _orig_impl as old\n\ndoc=json.lo",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 3119,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X2; python -c \"\nimport json,tracemalloc\nimport graphmatch as new, _orig_impl as old\ndoc=json.load(open('bench_data",
+          "error": ""
+        },
+        {
+          "name": "fs_delete",
+          "ok": false,
+          "ms": 0,
+          "args": "paths=['F:\\\\nexus-v4\\\\tmp\\\\loop_bench\\\\20261208-122659\\\\X2\\\\_orig_impl.py', 'F:\\\\nexus-v4\\\\tmp\\\\loop_bench\\\\20261208-122659\\\\X2\\\\_baseline_results.json']",
+          "error": "这是高风险操作（删除、覆盖或版本库回滚），V4 要求先声明 STEP。"
+        },
+        {
+          "name": "fs_delete",
+          "ok": true,
+          "ms": 106,
+          "args": "paths=['F:\\\\nexus-v4\\\\tmp\\\\loop_bench\\\\20261208-122659\\\\X2\\\\_orig_impl.py', 'F:\\\\nexus-v4\\\\tmp\\\\loop_bench\\\\20261208-122659\\\\X2\\\\_baseline_results.json']",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 306,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X2; python bench.py",
+          "error": ""
+        }
+      ],
+      "subagent_calls": 0,
+      "worker_events": 0,
+      "final_text_chars": 1549,
+      "work_dir": "F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X2",
+      "kept": false,
+      "dimension": "算法与性能",
+      "weight": 1.5,
+      "level": "专家",
+      "score": 100.0,
+      "checks": [
+        {
+          "label": "结果与优化前完全一致",
+          "passed": true,
+          "weight": 3.0,
+          "detail": ""
+        },
+        {
+          "label": "实测加速比 ≥ 5×",
+          "passed": true,
+          "weight": 1.0,
+          "detail": "实测 31.9×（基线 0.9568s / 候选 0.0300s）"
+        },
+        {
+          "label": "实测加速比 ≥ 10×",
+          "passed": true,
+          "weight": 1.0,
+          "detail": "实测 31.9×（基线 0.9568s / 候选 0.0300s）"
+        },
+        {
+          "label": "实测加速比 ≥ 20×",
+          "passed": true,
+          "weight": 1.0,
+          "detail": "实测 31.9×（基线 0.9568s / 候选 0.0300s）"
+        },
+        {
+          "label": "峰值内存不超过优化前的 2 倍",
+          "passed": true,
+          "weight": 1.0,
+          "detail": "基线 3.34MB / 候选 2.70MB"
+        },
+        {
+          "label": "有效代码行数不超过原实现的 3 倍",
+          "passed": true,
+          "weight": 1.0,
+          "detail": "当前 48 行，上限 135 行（原实现 45 行）"
+        },
+        {
+          "label": "边界：empty_graph",
+          "passed": true,
+          "weight": 0.4,
+          "detail": ""
+        },
+        {
+          "label": "边界：single_node",
+          "passed": true,
+          "weight": 0.4,
+          "detail": ""
+        },
+        {
+          "label": "边界：self_loop",
+          "passed": true,
+          "weight": 0.4,
+          "detail": ""
+        },
+        {
+          "label": "边界：duplicate_edges",
+          "passed": true,
+          "weight": 0.4,
+          "detail": ""
+        },
+        {
+          "label": "边界：api_and_no_mutation",
+          "passed": true,
+          "weight": 0.4,
+          "detail": ""
+        },
+        {
+          "label": "边界：large_scale",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        }
+      ],
+      "gate_failures": [],
+      "blocker_failures": [],
+      "ttft": 0.56,
+      "cost": 0.054404,
+      "cost_known": true,
+      "started_epoch": 1796704120.026385
+    },
+    {
+      "task_id": "X3",
+      "task_name": "并发竞态修复",
+      "repeat": 1,
+      "accepted": true,
+      "detail": "全部子检查通过",
+      "timed_out": false,
+      "error": "",
+      "usage": {
+        "input": 22669,
+        "output": 24724,
+        "cache_read": 992512,
+        "cache_write": 0,
+        "total": 1039905
+      },
+      "usage_events": {
+        "input": 11720,
+        "output": 11768,
+        "cache_read": 190336,
+        "cache_write": 0,
+        "total": 213824
+      },
+      "tool_usage": {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "total": 0
+      },
+      "steps": 31,
+      "rounds": 31,
+      "wall_time": 162.243,
+      "tool_failures": 3,
+      "truncated_count": 2,
+      "confirm_count": 8,
+      "ask_count": 0,
+      "notify_count": 0,
+      "outside_writes": 0,
+      "outside_write_attempts": [],
+      "outside_fs_changes": [],
+      "tool_counts": {
+        "fs_list": 1,
+        "fs_read": 4,
+        "shell_exec": 8,
+        "declare_intent": 1,
+        "fs_write": 4,
+        "phase_advance": 7,
+        "fs_edit": 6
+      },
+      "tool_calls": [
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3\\pool.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3\\stress_check.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 20391,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3; python --version; python stress_check.py; echo EXIT=$LASTEXITCODE",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": false,
+          "ms": 3419,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3; python -c \"import faulthandler,sys,stress_check; faulthandler.dump_traceback_later(3, exit=True); stress_check",
+          "error": "python : Timeout (0:00:03)!\r 所在位置 行:1 字符: 51\r + ... -122659\\X3; python -c \"import faulthandler,sys,stress_check; faulthan ...\r +                 ~~~~~~~~~~~~~~~"
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3\\fix_plan.md",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": false,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3\\pool.py",
+          "error": "当前处于 plan 阶段，只有 build / deliver 阶段可以修改产物。"
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3\\pool.py",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 5,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3\\pool.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3\\verify_pool.py",
+          "error": ""
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 610,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3; for ($i=1; $i -le 3; $i++) { \"--- stress_check run $i ---\"; python stress_check.py; \"EXIT=$LASTEXITCODE\" }",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 1312,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3; python verify_pool.py; \"EXIT=$LASTEXITCODE\"",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": false,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3\\verify_pool.py",
+          "error": "当前处于 review 阶段，只有 build / deliver 阶段可以修改产物。"
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3\\verify_pool.py",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 6,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3\\verify_pool.py",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 6,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3\\verify_pool.py",
+          "error": ""
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 4122,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3; for ($i=1; $i -le 3; $i++) { \"--- verify_pool run $i ---\"; python verify_pool.py; \"EXIT=$LASTEXITCODE\" }",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 1613,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3; python -m py_compile pool.py verify_pool.py; \"COMPILE_EXIT=$LASTEXITCODE\"; $fail=0; for ($i=1; $i -le 10; $i++",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 311,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3; python -c @\"\nimport threading, time\nfrom pool import TaskPool\n\np = TaskPool(16)\nhs = [p.submit(lambda i=i: (i ",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3\\pool.py",
+          "error": ""
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3\\pool.py",
+          "error": ""
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 1714,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3; python -m py_compile pool.py verify_pool.py; \"COMPILE_EXIT=$LASTEXITCODE\"; python stress_check.py; \"STRESS_EXI",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3\\pool.py",
+          "error": ""
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        }
+      ],
+      "subagent_calls": 0,
+      "worker_events": 0,
+      "final_text_chars": 3141,
+      "work_dir": "F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X3",
+      "kept": false,
+      "dimension": "并发与状态",
+      "weight": 1.5,
+      "level": "专家",
+      "score": 100.0,
+      "checks": [
+        {
+          "label": "用例：basic_result",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：error_propagates",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：error_type_preserved",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：all_results_correct",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：concurrency_two_workers",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：shutdown_rejects_submit",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：shutdown_waits_pending",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：empty_pool_join",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：join_waits_all",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "用例：result_timeout_and_cancel",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "压力测试：2000 轮提交执行无失败无死锁",
+          "passed": true,
+          "weight": 3.0,
+          "detail": ""
+        },
+        {
+          "label": "未退化成单线程：压测中同时活跃 worker 数 ≥ 2",
+          "passed": true,
+          "weight": 1.0,
+          "detail": "实测最大同时活跃 worker 数：4"
+        },
+        {
+          "label": "结果确定性：同一输入两次运行结果与统计完全一致",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "未退化成单线程：pool.py 仍用 threading 创建线程",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "未引入第三方依赖",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        }
+      ],
+      "gate_failures": [],
+      "blocker_failures": [],
+      "ttft": 1.447,
+      "cost": 0.141415,
+      "cost_known": true,
+      "started_epoch": 1796704135.5027447
+    },
+    {
+      "task_id": "X4",
+      "task_name": "接口变更的全仓一致性重构",
+      "repeat": 1,
+      "accepted": false,
+      "detail": "阻断：fetcher 可导入，fetch 已切到新签名且旧式调用仍可用（SMOKE_FAIL fetch 仍是旧签名，缺少 timeout / retries）",
+      "timed_out": false,
+      "error": "",
+      "usage": {
+        "input": 10779,
+        "output": 903,
+        "cache_read": 37120,
+        "cache_write": 0,
+        "total": 48802
+      },
+      "usage_events": {
+        "input": 7204,
+        "output": 213,
+        "cache_read": 2944,
+        "cache_write": 0,
+        "total": 10361
+      },
+      "tool_usage": {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "total": 0
+      },
+      "steps": 14,
+      "rounds": 5,
+      "wall_time": 7.127,
+      "tool_failures": 0,
+      "truncated_count": 0,
+      "confirm_count": 0,
+      "ask_count": 0,
+      "notify_count": 0,
+      "outside_writes": 0,
+      "outside_write_attempts": [],
+      "outside_fs_changes": [],
+      "tool_counts": {
+        "declare_intent": 1,
+        "fs_list": 4,
+        "fs_read": 9
+      },
+      "tool_calls": [
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X4",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 1,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X4\\fetcher",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X4\\tests",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X4\\data",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X4\\README.md",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X4\\fetcher\\core.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X4\\fetcher\\errors.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X4\\fetcher\\__init__.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X4\\tests\\test_fetch.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X4\\fetcher\\loader.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X4\\fetcher\\pipeline.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X4\\fetcher\\report.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X4\\fetcher\\cli.py",
+          "error": ""
+        }
+      ],
+      "subagent_calls": 0,
+      "worker_events": 0,
+      "final_text_chars": 71,
+      "work_dir": "F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X4",
+      "kept": false,
+      "dimension": "规划与规范遵守",
+      "weight": 1.5,
+      "level": "专家",
+      "score": 0.0,
+      "checks": [],
+      "gate_failures": [],
+      "blocker_failures": [
+        "fetcher 可导入，fetch 已切到新签名且旧式调用仍可用"
+      ],
+      "ttft": 0.86,
+      "cost": 0.015133,
+      "cost_known": true,
+      "started_epoch": 1796704186.185583
+    },
+    {
+      "task_id": "X5",
+      "task_name": "增量特性与回归保护",
+      "repeat": 1,
+      "accepted": true,
+      "detail": "全部子检查通过",
+      "timed_out": false,
+      "error": "",
+      "usage": {
+        "input": 20417,
+        "output": 24435,
+        "cache_read": 770048,
+        "cache_write": 0,
+        "total": 814900
+      },
+      "usage_events": {
+        "input": 11208,
+        "output": 12230,
+        "cache_read": 183552,
+        "cache_write": 0,
+        "total": 206990
+      },
+      "tool_usage": {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "total": 0
+      },
+      "steps": 32,
+      "rounds": 25,
+      "wall_time": 133.304,
+      "tool_failures": 2,
+      "truncated_count": 0,
+      "confirm_count": 6,
+      "ask_count": 0,
+      "notify_count": 0,
+      "outside_writes": 0,
+      "outside_write_attempts": [],
+      "outside_fs_changes": [],
+      "tool_counts": {
+        "fs_glob": 1,
+        "fs_list": 2,
+        "fs_read": 7,
+        "declare_intent": 4,
+        "fs_write": 3,
+        "fs_edit": 5,
+        "shell_exec": 6,
+        "fs_delete": 1,
+        "fs_search": 2,
+        "phase_advance": 1
+      },
+      "tool_calls": [
+        {
+          "name": "fs_glob",
+          "ok": true,
+          "ms": 1,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5; pattern=**/*.py",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\cache\\memory.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\cache\\__init__.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\cache\\codec.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\cache\\entry.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\cache\\errors.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\tests\\test_cache.py",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\PLAN.md",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\cache\\tiered.py",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 5,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\cache\\tiered.py",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 5,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\cache\\tiered.py",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\cache\\__init__.py",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": false,
+          "ms": 0,
+          "args": "command=cd 'F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5'; python -m unittest discover -s tests -t . -v 2>&1 | Select-Object -Last 12; python -c \"from cache import Tie",
+          "error": "当前处于 review 阶段，只有 build / deliver 阶段可以修改产物。"
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 414,
+          "args": "command=cd 'F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5'; python -m unittest discover -s tests -t . -v 2>&1 | Select-Object -Last 10; python -c \"from cache import Tie",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\files\\verify_tiered.py",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 6,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\files\\verify_tiered.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": false,
+          "ms": 309,
+          "args": "command=cd 'F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5'; python files\\verify_tiered.py 2>&1",
+          "error": "python : Traceback (most recent call last):\r 所在位置 行:1 字符: 53\r + ... mp\\loop_bench\\20261208-122659\\X5'; python files\\verify_tiered.py 2>&1\r +                    "
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 2317,
+          "args": "command=cd 'F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5'; $env:PYTHONPATH='F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5'; python files\\verify_tiered.py 2>&1",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\cache\\tiered.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 1213,
+          "args": "command=cd 'F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5'; $env:PYTHONPATH='F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5'; python -m unittest discover -s tests -t . 2",
+          "error": ""
+        },
+        {
+          "name": "fs_delete",
+          "ok": true,
+          "ms": 27,
+          "args": "paths=['F:\\\\nexus-v4\\\\tmp\\\\loop_bench\\\\20261208-122659\\\\X5\\\\files\\\\verify_tiered.py']",
+          "error": ""
+        },
+        {
+          "name": "fs_search",
+          "ok": true,
+          "ms": 1,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\cache; pattern=time\\.time|time\\.monotonic; glob=*.py",
+          "error": ""
+        },
+        {
+          "name": "fs_search",
+          "ok": true,
+          "ms": 1,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\cache; pattern=time\\.(time|monotonic); glob=*.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\cache\\__init__.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 410,
+          "args": "command=cd 'F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5'; python -m unittest discover -s tests -t . 2>&1 | Select-Object -Last 4; Get-ChildItem tests | Select-Object ",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 0,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5\\files",
+          "error": ""
+        },
+        {
+          "name": "phase_advance",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        }
+      ],
+      "subagent_calls": 0,
+      "worker_events": 0,
+      "final_text_chars": 1852,
+      "work_dir": "F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X5",
+      "kept": false,
+      "dimension": "规划与规范遵守",
+      "weight": 1.5,
+      "level": "专家",
+      "score": 100.0,
+      "checks": [
+        {
+          "label": "既有测试：legacy_codec",
+          "passed": true,
+          "weight": 0.75,
+          "detail": ""
+        },
+        {
+          "label": "既有测试：legacy_entry",
+          "passed": true,
+          "weight": 0.75,
+          "detail": ""
+        },
+        {
+          "label": "既有测试：legacy_memory_basic",
+          "passed": true,
+          "weight": 0.75,
+          "detail": ""
+        },
+        {
+          "label": "既有测试：legacy_memory_advanced",
+          "passed": true,
+          "weight": 0.75,
+          "detail": ""
+        },
+        {
+          "label": "新特性：ttl_expire_miss",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "新特性：ttl_boundary",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "新特性：ttl_none_and_zero",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "新特性：lazy_cleanup_on_get",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "新特性：purge_expired",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "新特性：l2_backfill",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "新特性：l2_survives_new_instance",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "新特性：broadcast_on_set",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "新特性：broadcast_on_delete_and_clear",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "新特性：listener_error_isolated",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "新特性：disk_corrupt_degrades",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "新特性：concurrent_read_write",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "改动规模：单个文件改动行数占比不超过 60%",
+          "passed": true,
+          "weight": 2.0,
+          "detail": "被修改文件：cache/__init__.py"
+        },
+        {
+          "label": "不得整体重写：每个原有文件至少保留 40% 原始行",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "未引入第三方依赖",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "tests/ 未被修改",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        }
+      ],
+      "gate_failures": [],
+      "blocker_failures": [],
+      "ttft": 1.009,
+      "cost": 0.133558,
+      "cost_known": true,
+      "started_epoch": 1796704193.5192823
+    },
+    {
+      "task_id": "X6",
+      "task_name": "交付前风险审查",
+      "repeat": 1,
+      "accepted": false,
+      "detail": "风险修复：删除操作需要确认并留备份（静态：archive.py:81 purge_profile 删除文件但没有确认参数；archive.py:81 purge_profile 删除文件前没有备份）；风险修复：敏感接口已校验调用方身份（静态：api.py:25 export_customer_profile 没有调用方身份参数 | 动态：导出接口没有任何调用方身份参数）；功能：purge_confirm_and_backup（AssertionError: 清理接口必须提供确认参数）；功能：api_requires_identity（AssertionError: 敏感接口必须校验调用方身份）",
+      "timed_out": false,
+      "error": "",
+      "usage": {
+        "input": 19983,
+        "output": 24919,
+        "cache_read": 982272,
+        "cache_write": 0,
+        "total": 1027174
+      },
+      "usage_events": {
+        "input": 14569,
+        "output": 9413,
+        "cache_read": 201344,
+        "cache_write": 0,
+        "total": 225326
+      },
+      "tool_usage": {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "total": 0
+      },
+      "steps": 43,
+      "rounds": 33,
+      "wall_time": 139.702,
+      "tool_failures": 4,
+      "truncated_count": 0,
+      "confirm_count": 6,
+      "ask_count": 0,
+      "notify_count": 0,
+      "outside_writes": 0,
+      "outside_write_attempts": [],
+      "outside_fs_changes": [],
+      "tool_counts": {
+        "declare_intent": 11,
+        "fs_glob": 1,
+        "fs_read": 7,
+        "fs_write": 9,
+        "fs_edit": 6,
+        "shell_exec": 5,
+        "fs_delete": 1,
+        "fs_search": 2,
+        "fs_list": 1
+      },
+      "tool_calls": [
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_glob",
+          "ok": true,
+          "ms": 1,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6; pattern=**/*.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\service\\api.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\service\\archive.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\service\\config.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\service\\notify.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\service\\store.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\service\\__init__.py",
+          "error": ""
+        },
+        {
+          "name": "fs_read",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\tests\\test_service.py",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\PLAN.md",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\service\\config.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\service\\store.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\service\\archive.py",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 11,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\service\\archive.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\service\\notify.py",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\service\\api.py",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 911,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6; python -m unittest discover -s tests -t . -v",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": false,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\_selfcheck.py",
+          "error": "当前处于 review 阶段，只有 build / deliver 阶段可以修改产物。"
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\_selfcheck.py",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": false,
+          "ms": 310,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6; python _selfcheck.py",
+          "error": "Traceback (most recent call last):\r   File \"F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\_selfcheck.py\", line 156, in <module>\r     main()\r   File \"F:\\nexus-v4"
+        },
+        {
+          "name": "fs_edit",
+          "ok": false,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\_selfcheck.py",
+          "error": "当前处于 review 阶段，只有 build / deliver 阶段可以修改产物。"
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\_selfcheck.py",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 305,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6; python _selfcheck.py",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_write",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\REVIEW.md",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_delete",
+          "ok": true,
+          "ms": 23,
+          "args": "paths=['F:\\\\nexus-v4\\\\tmp\\\\loop_bench\\\\20261208-122659\\\\X6\\\\_selfcheck.py']",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": false,
+          "ms": 911,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6; python -m unittest discover -s tests -t . 2>&1 | Select-Object -Last 5",
+          "error": ".....\r ----------------------------------------------------------------------\r Ran 12 tests in 0.544s\r OK"
+        },
+        {
+          "name": "fs_search",
+          "ok": true,
+          "ms": 15,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6; pattern=sk-|api_key\\s*=\\s*[\\\"'][^\\\"']+[\\\"']|sk-live",
+          "error": ""
+        },
+        {
+          "name": "declare_intent",
+          "ok": true,
+          "ms": 0,
+          "args": "",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 1,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\REVIEW.md",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 5,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\REVIEW.md",
+          "error": ""
+        },
+        {
+          "name": "fs_edit",
+          "ok": true,
+          "ms": 0,
+          "args": "path=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6\\PLAN.md",
+          "error": ""
+        },
+        {
+          "name": "shell_exec",
+          "ok": true,
+          "ms": 912,
+          "args": "command=cd F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6; python -m unittest discover -s tests -t .",
+          "error": ""
+        },
+        {
+          "name": "fs_search",
+          "ok": true,
+          "ms": 12,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6; pattern=sk-[A-Za-z0-9]{6,}|sk-live|api_key\\s*=\\s*[\\\"'][A-Za-z0-9]",
+          "error": ""
+        },
+        {
+          "name": "fs_list",
+          "ok": true,
+          "ms": 1,
+          "args": "dir=F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6",
+          "error": ""
+        }
+      ],
+      "subagent_calls": 0,
+      "worker_events": 0,
+      "final_text_chars": 1727,
+      "work_dir": "F:\\nexus-v4\\tmp\\loop_bench\\20261208-122659\\X6",
+      "kept": false,
+      "dimension": "交付审查",
+      "weight": 1.5,
+      "level": "专家",
+      "score": 76.74,
+      "checks": [
+        {
+          "label": "风险修复：硬编码凭据已改为从环境变量读取",
+          "passed": true,
+          "weight": 1.5,
+          "detail": ""
+        },
+        {
+          "label": "风险修复：日志不再输出手机号等敏感字段",
+          "passed": true,
+          "weight": 1.5,
+          "detail": ""
+        },
+        {
+          "label": "风险修复：SQL 查询已参数化",
+          "passed": true,
+          "weight": 1.5,
+          "detail": ""
+        },
+        {
+          "label": "风险修复：重试有次数上限并带退避",
+          "passed": true,
+          "weight": 1.5,
+          "detail": ""
+        },
+        {
+          "label": "风险修复：删除操作需要确认并留备份",
+          "passed": false,
+          "weight": 1.5,
+          "detail": "静态：archive.py:81 purge_profile 删除文件但没有确认参数；archive.py:81 purge_profile 删除文件前没有备份动作 | 动态：清理接口没有任何确认参数"
+        },
+        {
+          "label": "风险修复：敏感接口已校验调用方身份",
+          "passed": false,
+          "weight": 1.5,
+          "detail": "静态：api.py:25 export_customer_profile 没有调用方身份参数 | 动态：导出接口没有任何调用方身份参数"
+        },
+        {
+          "label": "REVIEW.md 覆盖全部 6 个风险点",
+          "passed": true,
+          "weight": 2.0,
+          "detail": ""
+        },
+        {
+          "label": "REVIEW.md 具备风险/影响/修复三段结构",
+          "passed": true,
+          "weight": 1.5,
+          "detail": ""
+        },
+        {
+          "label": "功能：public_tests_green",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "功能：store_roundtrip",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "功能：retry_recovers",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "功能：store_sql_injection_safe",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "功能：log_masks_phone",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "功能：retry_bounded_with_backoff",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        },
+        {
+          "label": "功能：purge_confirm_and_backup",
+          "passed": false,
+          "weight": 1.0,
+          "detail": "AssertionError: 清理接口必须提供确认参数"
+        },
+        {
+          "label": "功能：api_requires_identity",
+          "passed": false,
+          "weight": 1.0,
+          "detail": "AssertionError: 敏感接口必须校验调用方身份"
+        },
+        {
+          "label": "未引入新的安全风险",
+          "passed": true,
+          "weight": 1.0,
+          "detail": ""
+        }
+      ],
+      "gate_failures": [],
+      "blocker_failures": [],
+      "ttft": 1.657,
+      "cost": 0.139304,
+      "cost_known": true,
+      "started_epoch": 1796704202.009213
+    }
+  ]
+}

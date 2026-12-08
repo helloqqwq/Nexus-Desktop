@@ -89,11 +89,16 @@ def setup_plugin_creator(ctx):
 
 
 def setup_agent(ctx):
-    """Agent 级工具：只读调研子代理。"""
+    """Agent 级工具：V3 调研子代理；V4 额外支持并行派发与独立审查角色。"""
     from ..tools import agent_tools
     config, safety, store = _deps(ctx)
     agent_tools.register(ctx.registry_adapter(), config, safety,
                          ctx.manager.registry, store=store)
+    from ..loop_v4 import enabled as v4_enabled
+    if v4_enabled(config):
+        from ..loop_v4 import agents as v4_agents
+        v4_agents.register(ctx.registry_adapter(), config, safety,
+                           ctx.manager.registry, store=store)
 
 
 def setup_default(ctx):

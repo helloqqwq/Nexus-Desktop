@@ -33,22 +33,14 @@ MUTATING_TOOLS = frozenset({
     "shell_exec", "shell_run",
 })
 SHELL_TOOLS = frozenset({"shell_exec", "shell_run"})
-DELETE_TOOLS = frozenset({"fs_delete"})
 
 PLAN_AFTER_FILES = 2
-RENEW_AFTER_MUTATIONS = 8
 
 # plan 阶段通过 shell 改文件的特征
 _WRITE_CMD = re.compile(
     r"(^|[;&|]\s*)(sed\s+-i|tee\b|cp\b|mv\b|rm\b|rmdir\b|mkdir\b|touch\b|dd\b|"
     r"patch\b|git\s+(apply|commit|checkout|reset|clean)|truncate\b)|>>?\s*\S|"
     r"\bpython3?\s+-c\b.*open\(",
-    re.IGNORECASE,
-)
-
-# 高风险 shell 命令：删除、覆盖、版本库回滚
-_RISKY_CMD = re.compile(
-    r"(^|[;&|]\s*)(rm\b|rmdir\b|mv\b|git\s+(reset|clean|checkout)|truncate\b|dd\b)",
     re.IGNORECASE,
 )
 
@@ -84,6 +76,32 @@ def enabled(config) -> bool:
     return value != "v3"
 
 
+# 简单任务豁免：短请求且没有复杂工程量关键词时，直接进入构建流程，
+# 不强制声明阶段、计划文档、验证与独立审查。改动到 2 个文件后自动恢复正常门禁。
+SIMPLE_MAX_CHARS = 120
+_COMPLEX_WORDS = (
+    "重构", "整个", "全部", "所有", "批量", "迁移", "架构", "排查", "诊断",
+    "分析", "审查", "测试", "部署", "发布", "打包", "编译", "多文件", "跨文件",
+    "全仓", "项目", "模块", "系统", "性能", "并发", "安全", "兼容", "升级",
+    "方案", "计划", "refactor", "migrate", "architecture", "audit", "analysis",
+    "diagnose", "review", "deploy", "release", "multi-file", "repository",
+    "project", "module", "performance", "concurrency", "security", "compatibility",
+    "upgrade",
+)
+
+
+def is_simple_task(text: str) -> bool:
+    """粗粒度识别简单任务：短、单句、没有工程量关键词。
+
+    只是省掉流程开销，不降低安全底线：删除、覆盖与版本库回滚仍需声明。
+    """
+    body = " ".join(str(text or "").split())
+    if not body or len(body) > SIMPLE_MAX_CHARS:
+        return False
+    lowered = body.lower()
+    return not any(word in lowered for word in _COMPLEX_WORDS)
+
+
 def _is_plan_path(path: str) -> bool:
     suffix = PurePosixPath(str(path).replace("\\", "/")).suffix.lower()
     return suffix in (".md", ".markdown", ".txt")
@@ -110,7 +128,6 @@ class V4State:
         self.phase_log: list[dict] = []
         self.mutated: dict[str, int] = {}
         self.plan_written = False
-        self.blocked = 0
         self.steps = 0
         self.mutations_since_intent = 0
         self.mutations_total = 0
@@ -121,6 +138,14 @@ class V4State:
         self.zero_write_nudged = False
         # 文本内联声明计数：用于确认模型确实在按 STEP 声明推进。
         self.declared = 0
+        # 子代理产出的改动：只用于「零改动交付」与「独立审查」两个判断，
+        # 不计入主代理的写操作，避免把子代理的工作算到主循环账上。
+        self.agent_writes: dict[str, int] = {}
+        self.review_pending = False
+        self.review_nudged = False
+        self.review_done = False
+        # 简单任务豁免：由 run 入口按用户请求文本设置；改动变多会自动关闭。
+        self.simple = False
 
     # ---------------- 文本内联声明 ----------------
     def note_text(self, text: str) -> str | None:
@@ -150,68 +175,14 @@ class V4State:
         return phase
 
     # ---------------- 门禁 ----------------
-    def _is_high_risk(self, name: str, path: str, command: str) -> bool:
-        """高风险操作：删除、覆盖、版本库回滚。
-
-        改新文件不算高风险：改第 3 个新文件由"多文件需计划文档"门禁约束，
-        计划文档本身就是声明，不需要再单独拦一次。
-        """
-        if name in DELETE_TOOLS:
-            return True
-        if name in SHELL_TOOLS and _RISKY_CMD.search(command):
-            return True
-        return False
-
     def gate(self, name: str, args: dict) -> dict | None:
-        if name in ("declare_intent", "phase_advance") or name not in MUTATING_TOOLS:
-            return None
-        path = _path_of(args)
-        command = str(args.get("command") or "")
+        """代码层不再拒绝工具调用。
 
-        # 只读命令（ls/cat/grep/find/python -c 读取）不受任何门禁限制。
-        if name in SHELL_TOOLS and not _WRITE_CMD.search(command):
-            return None
-
-        # 计划文档随时可写：它本身就是解除规划门禁的手段。
-        if _is_plan_path(path) and name not in SHELL_TOOLS:
-            return None
-
-        high_risk = self._is_high_risk(name, path, command)
-
-        # 分级门禁：只有高风险操作才强制先声明，低风险写入零开销。
-        if high_risk and self.intent is None:
-            self.blocked += 1
-            return self._deny(
-                "这是高风险操作（删除、覆盖或版本库回滚），V4 要求先声明 STEP。",
-                "在回答开头加一行声明再重试，例如：[build] 清理旧产物 → 目录只剩新版文件")
-
-        # 阶段只是自我标签，不阻断写入：模型声明 think 排查完后常常忘记改成
-        # build，若因此拒绝写入会把正常的"先读后写"流程卡死。阶段由提示词引导，
-        # 代码层只在下面真正危险的地方拦截。
-        if name in SHELL_TOOLS and self.phase == "plan" and _WRITE_CMD.search(command):
-            self.blocked += 1
-            return self._deny(
-                "plan 阶段不允许通过命令改文件（重定向、sed -i、cp/mv/rm、git 写入等）。",
-                "计划阶段只写计划文档；要改产物请先把阶段声明成 build。")
-
-        if (self.intent is not None
-                and self.mutations_since_intent >= RENEW_AFTER_MUTATIONS):
-            self.blocked += 1
-            return self._deny(
-                f"已连续执行 {self.mutations_since_intent} 次写操作，V4 要求重新声明 STEP。",
-                "在回答里再写一行声明，说明接下来的目标与完成标准。")
-
-        if (len(self.mutated) >= PLAN_AFTER_FILES and not self.plan_written
-                and path not in self.mutated and not _is_plan_path(path)):
-            self.blocked += 1
-            return self._deny(
-                f"已修改 {len(self.mutated)} 个文件，V4 要求多文件改动先有书面计划。",
-                "先写计划文档（改哪些文件、每步做什么、怎么验证），再继续修改其他文件。")
-
+        V4 早期用 gate 直接拦下高风险写入与多文件改动，副作用是模型容易
+        卡在"什么都不执行"。现在流程改由提示词约束，代码只在交付时做提醒
+        （验证、独立审查、零改动）。保留该方法作为调用钩子。
+        """
         return None
-
-    def _deny(self, error: str, hint: str) -> dict:
-        return {"ok": False, "v4_blocked": True, "error": error, "hint": hint}
 
     # ---------------- 状态更新 ----------------
     def observe(self, name: str, args: dict, result: dict) -> None:
@@ -258,6 +229,8 @@ class V4State:
                 self.mutations_since_intent += 1
                 self.mutations_total += 1
                 self.verified = False
+                if self.mutations_total >= 3:
+                    self.simple = False
                 return
             path = _path_of(args)
             if path and len(path) < 400:
@@ -267,15 +240,76 @@ class V4State:
                 self.verified = False
                 if _is_plan_path(path):
                     self.plan_written = True
+                if len(self.mutated) >= PLAN_AFTER_FILES:
+                    # 简单任务一旦扩散到多文件，恢复完整门禁。
+                    self.simple = False
 
     # ---------------- 交付前验证 ----------------
     def verification_required(self) -> bool:
-        return self.mutations_total > 0 and not self.verified
+        return not self.simple and self.mutations_total > 0 and not self.verified
+
+    # ---------------- 子代理 ----------------
+    def note_subagent(self, result: dict) -> None:
+        """登记子代理产出：build 改过文件就要求独立审查，review 完成后解除。
+
+        review 若通过 `after` 依赖排在 build 之后，说明它看到的是改后产物，
+        同一批次即可视为已审查，不再重复打回。
+        """
+        if not isinstance(result, dict) or not result.get("ok"):
+            return
+        entries = result.get("agents")
+        if not isinstance(entries, list):
+            entries = [result]
+        kinds: set[str] = set()
+        build_indexes: set[int] = set()
+        review_after: set[int] = set()
+        for index, entry in enumerate(entries):
+            if not isinstance(entry, dict):
+                continue
+            kind = str(entry.get("agent") or "")
+            if kind:
+                kinds.add(kind)
+            after = entry.get("after")
+            if kind == "review" and isinstance(after, int):
+                review_after.add(after)
+            paths = [str(item.get("path")) for item in (entry.get("changes") or [])
+                     if isinstance(item, dict) and item.get("path")]
+            paths += [str(item.get("path")) for item in (entry.get("files") or [])
+                      if isinstance(item, dict) and item.get("path")]
+            if not paths:
+                continue
+            if kind == "build":
+                build_indexes.add(index)
+            for path in paths:
+                self.agent_writes[path] = self.agent_writes.get(path, 0) + 1
+        covered = review_after & build_indexes
+        separate_review = not build_indexes and "review" in kinds
+        if covered or separate_review:
+            self.review_pending = False
+            self.review_done = True
+        if build_indexes and not covered:
+            # 同一波次里的 review 看不到 build 的产出，必须另有依赖它的审查。
+            self.review_pending = True
+        if len(self.agent_writes) >= PLAN_AFTER_FILES:
+            self.simple = False
+
+    def review_required(self) -> bool:
+        """复杂任务改过产物就必须经过独立审查；简单任务豁免。"""
+        if self.simple or self.review_done or self.review_nudged:
+            return False
+        return self.review_pending or self.mutations_total > 0
 
 
 def register_tools(registry, state: V4State, emit=None) -> None:
-    """向注册表加入 V4 专属工具（重复注册无副作用）。"""
+    """向注册表加入 V4 专属工具。
+
+    每次 `Agent.run` 都会新建 V4State；工具闭包必须重新绑定到新状态，
+    否则第二轮对话的 declare_intent 仍会写第一轮的状态对象。
+    """
     from ..tools.registry import Tool
+
+    registry.remove("declare_intent")
+    registry.remove("phase_advance")
 
     if registry.get("declare_intent") is None:
         def declare_intent(args: dict) -> dict:
@@ -326,12 +360,6 @@ def register_tools(registry, state: V4State, emit=None) -> None:
             if phase in ("review", "deliver") and not evidence:
                 return {"ok": False,
                         "error": "进入 review/deliver 需要 evidence（验证命令与结果、产物路径）"}
-            if (phase == "build" and len(state.mutated) >= PLAN_AFTER_FILES
-                    and not state.plan_written):
-                return {"ok": False,
-                        "error": (f"已修改 {len(state.mutated)} 个文件但还没有计划文档，"
-                                  "不能继续 build"),
-                        "hint": "先写计划文档，再 phase_advance(phase='build')。"}
             state.phase = phase
             state.phase_log.append({"phase": phase,
                                     "reason": str(args.get("reason") or "")[:200],
@@ -358,21 +386,50 @@ def register_tools(registry, state: V4State, emit=None) -> None:
         ))
 
 
-def prompt_suffix() -> str:
+def prompt_suffix(simple: bool = False) -> str:
+    if simple:
+        return (
+            "\n\n## V4 执行协议（简单任务）\n"
+            "这次是简单任务：直接动手完成，不需要声明阶段、不需要先写计划文档、"
+            "不需要强制派审查子代理。\n"
+            "- 仍然先看真实现状再改，改完回读或运行一次检查；\n"
+            "- 删除文件、覆盖或回滚版本库之前，先用一句话说明。\n"
+        )
     return (
-        "\n\n## V4 执行协议（代码层会校验）\n"
-        "### 1. 每个 STEP 开头写一行声明（写在回答里，不要为此单独调工具）\n"
-        "格式：`[阶段] 目标 → 完成标准`\n"
-        "阶段用来理清思路，顺序建议：think（只读排查）→ plan（定方案）→ build（改产物）"
-        "→ review（实际运行验证）→ deliver（交付）。\n"
-        "**排查完要立刻把阶段写成 build 并动手改；阶段本身不限制你写文件。**\n"
-        "### 2. 会被直接拒绝的操作\n"
-        "- 删除文件、覆盖或回滚版本库，却没有任何声明；\n"
-        f"- 已修改 {PLAN_AFTER_FILES} 个文件后继续改新文件，却没有先写计划文档"
-        "（.md/.txt：改哪些文件、每步做什么、怎么验证）；\n"
-        "被拒绝时按提示在回答开头补一行声明再重试，不要重复同一个调用。\n"
-        "### 3. 交付前必须满足\n"
-        "- 改过产物就必须实际跑一次验证（pytest / unittest / 执行脚本 / diff 等），"
-        "把命令与结果写进回答；没验证就收尾会被打回。\n"
-        "- 只读了一堆文件却一行没改就收尾，也会被打回：要么动手，要么说明依据。\n"
+        "\n\n## V4 固定执行流程（优先级高于通用 Operating loop，代码层会校验）\n"
+        "整个任务按下面五个阶段推进，不要跳步。每个 STEP 在回答开头写一行声明："
+        "`[阶段] 目标 → 完成标准`（阶段：think / plan / build / review / deliver）。\n"
+        "### 1. 理解（think）\n"
+        "- 先深度理解用户需求：复述目标、约束和验收标准；不确定就查资料"
+        "（fs_* 看现状，web_search / web_fetch 查外部事实），查完再理解一次，"
+        "把\"用户说的\"和\"实际的代码与数据\"对齐。\n"
+        "- 有歧义、缺关键信息，或不同方案会明显改变结果时，先用 ask_user 提问，"
+        "不要没理清就动手；一次只问关键的一两个问题。\n"
+        "### 2. 规划（plan）\n"
+        "- 依据理解结果定方案：改哪些文件、每步做什么、怎么验证、风险在哪。\n"
+        "- 复杂任务（多文件、重构、跨模块）先把计划写进 .md（目标 / 步骤 / 文件清单 / "
+        "验证方式），并随进度更新，用它约束自己、明确进度；简单任务不需要。\n"
+        "### 3. 构建（build）\n"
+        "- 按计划动手；改前先读，改后回读或运行检查。在时间与范围允许内做到完整，"
+        "不留半成品。\n"
+        "- 复杂或长任务拆给子代理：subagent 的 tasks 一次派发多个，after 指定依赖，"
+        "各代理写入范围不要重叠。\n"
+        "- 选型：query 联网查资料；explore 只读调研；plan 出方案；build 改代码与产物。\n"
+        "### 4. 审查（review）\n"
+        "- 先自己初审一遍：对照用户需求逐条核对，跑测试或检查，确认没有遗漏。\n"
+        "- 改过文件就必须再派 agent=review 子代理深度审核；把它当独立审查者，"
+        "不要替它下结论，blocker/major 必须先修复并重新验证。\n"
+        "- 安全审查：凭据是否硬编码、路径是否越界、命令是否危险、依赖是否合规、"
+        "报错是否泄露敏感信息。\n"
+        "### 5. 交付（deliver）\n"
+        "- 按用户原始需求逐条确认是否全部达成；没达成的说明原因，不要假称完成。\n"
+        "- 只读了一堆东西、一行没改、也没有实际产出就结束，视为未完成；"
+        "要么继续做，要么给出明确依据。\n"
+        "- 需求仍不明确时，用 ask_user 问清楚再动手，不要空转结束对话。\n"
+        "### 流程要求（不遵守会被提醒或打回）\n"
+        "- 删除、覆盖或回滚版本库之前，先用一句话说明影响；\n"
+        f"- 复杂任务修改到 {PLAN_AFTER_FILES} 个文件后，先写计划文档并持续更新进度；\n"
+        "- 改过产物必须实际验证，并有独立审查，然后交付；\n"
+        "- 工具调用约 30 次时，先总结已完成、未完成与下一步，再继续；\n"
+        "- 单个工具结果超过 4000 字会被分页：用 result_ref 分段读，不要假设已看全文。\n"
     )

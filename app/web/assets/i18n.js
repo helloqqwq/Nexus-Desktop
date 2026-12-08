@@ -56,6 +56,10 @@
     '只读调研': 'Read-only research',
     '制定计划': 'Planning',
     '通用子代理': 'General sub-agent',
+    '联网查询': 'Web research',
+    '独立审查': 'Independent review',
+    '构建子代理': 'Build sub-agent',
+    '并行子代理': 'Parallel sub-agents',
     '子代理': 'Sub-agent',
     '屏幕截图': 'Screenshot',
     '查看窗口': 'Inspecting windows',
@@ -240,6 +244,10 @@
     '只读调研': 'Read-only research',
     '制定计划': 'Planning',
     '通用子代理': 'General sub-agent',
+    '联网查询': 'Web research',
+    '独立审查': 'Independent review',
+    '构建子代理': 'Build sub-agent',
+    '并行子代理': 'Parallel sub-agents',
     '子代理': 'Sub-agent',
     '向你提问': 'Ask you',
     '发送通知': 'Send notification',
@@ -822,27 +830,28 @@
     /* 新功能页 */
     '本次更新': 'What’s new',
     '查看本次更新': 'View what’s new',
-    '这次更新让 Nexus 变成可以自己长能力的地方：插件放进去就能用，AI 接管电脑时也能把控制权还给你。':
-      'This release turns Nexus into something that can grow its own capabilities: drop in a plugin and it works, and AI can hand control back to you while it drives the computer.',
-    '把插件文件夹或 ZIP 放进 Plugins 目录即可启用，约 4 秒热加载，无需重启；插件可以加工具、技能、命令、面板，也能修改主界面外观。':
-      'Drop a plugin folder or ZIP into the Plugins directory and it enables itself in about 4 seconds, no restart. Plugins can add tools, skills, commands, panels, and even restyle the main window.',
-    '插件创作工作台': 'Plugin Creator workbench',
-    '内置插件创作插件，按完整手册生成清单、工具与面板；写完立即出现在顶栏的 + 菜单里，可以边用边改。':
-      'The built-in Plugin Creator turns a description into a manifest, tools, and a panel. New plugins show up in the + menu immediately and can be edited while you use them.',
-    '电脑控制模式': 'Computer control mode',
-    'AI 接管电脑时只能使用电脑控制工具，不会在占用键鼠时改文件；按 ESC 随时拿回控制权，对话不中断，模型会收到接管通知。':
-      'While AI drives the computer it can only use desktop tools, so it never edits files while holding your keyboard and mouse. Press ESC to take back control; the conversation continues and the model is told you took over.',
-    '完整对话历史': 'Complete conversation history',
-    '长会话分段加载，工具调用参数、结果与模型思考全部加密保存；切换会话后可完整回放，不再丢消息。':
-      'Long conversations load in pages, and tool arguments, results, and model reasoning are all saved encrypted. Switch back and every message is still there.',
-    '工作区文件面板': 'Workspace file panel',
-    '选定工作区后，右侧文件树跟随当前会话；预览、编辑和拖入文件都在主界面完成，不用再开资源管理器。':
-      'Once a workspace is chosen, the file tree follows the current conversation. Preview, edit, and drop files right inside the main window.',
-    'Agent 循环 V3': 'Agent loop V3',
-    '重复调用、同一错误重试和长时间只读都会被识别并提醒，长任务收尾更果断，少走弯路、少烧 Token。':
-      'Repeated calls, retrying the same error, and long read-only stretches are detected and flagged, so long tasks wrap up sooner and burn fewer tokens.',
-    '插件目录：安装版在 %APPDATA%\\Nexus\\Plugins，绿色版在程序目录的 Plugins 文件夹；放入后自动启用。':
-      'Plugin folder: %APPDATA%\\Nexus\\Plugins for the installed build, or the Plugins folder next to Nexus.exe for the portable build. Plugins enable automatically.',
+    '这次重做了 Agent 的工作方式：先理解再动手，复杂任务拆给多个子代理并强制独立审查，简单任务直接做，长结果分段读。':
+      'This release rebuilds how the agent works: understand before acting, split complex work across several sub-agents with a mandatory independent review, handle simple tasks directly, and read long results in pages.',
+    'Agent 循环 V4': 'Agent loop V4',
+    '固定五阶段：理解 → 规划 → 构建 → 审查 → 交付。先查资料再动手，有歧义先提问；交付前按你的原始需求逐条核对，不假称完成。':
+      'Five fixed stages: understand, plan, build, review, deliver. Check facts before acting, ask when something is ambiguous, and verify every original requirement before you claim it is done.',
+    '多 Agent 协作': 'Multi-agent collaboration',
+    '五种角色：query 联网查资料、explore 只读调研、plan 出方案、build 改产物、review 独立审查。一次 tasks 并行派发，after 串依赖，同批次可以互发消息。':
+      'Five roles: query for web research, explore for read-only investigation, plan for a strategy, build for changes, and review for independent review. Dispatch several tasks in parallel, chain them with after, and let agents in one batch message each other.',
+    '独立审查与安全检查': 'Independent review and security checks',
+    '先自己初审，再派 review 子代理深度审核；同时检查凭据硬编码、路径越界、危险命令、依赖合规和报错泄露。blocker/major 修完并重新验证才交付。':
+      'Self-review first, then send a review sub-agent for a deep audit. It also checks hardcoded credentials, path escapes, dangerous commands, dependency compliance, and error leakage. Fix blockers and majors, re-verify, then deliver.',
+    '按需长期记忆': 'On-demand long-term memory',
+    '长期记忆不再每轮塞进上下文，需要时由模型调用 memory_read 读取，写入仍按整份文档保存。提示词分成工作、工具、用户、记忆四类，互不混写。':
+      'Long-term memory is no longer injected every turn. The model calls memory_read only when needed, and writes still save the complete document. Prompts are split into work, tool, user, and memory sections instead of being mixed together.',
+    '更省上下文的工具结果': 'Tool results that save context',
+    '超过 4000 字的工具结果只给首页，按 result_ref 分段继续读；同一错误出现两次就停用该调用；重复读取会回放原内容而不是直接拒绝。':
+      'Tool results over 4,000 characters return only the first page; keep reading by result_ref. The same error twice disables that call for the turn, and repeated reads replay the same content instead of being refused.',
+    '简单任务直接做': 'Simple tasks go straight to work',
+    '短请求不需要声明阶段或写计划，直接完成；一旦改动扩散到多个文件，完整流程会自动接管，兼顾速度与稳妥。':
+      'Short requests skip stage declarations and plan documents and are completed directly. Once changes spread across multiple files, the full process takes over automatically, balancing speed and safety.',
+    '提示：设置 → 文件与数据可以导出加密备份；模型、用量、插件与记忆都能在设置里调整。':
+      'Tip: Settings → Files and data can export an encrypted backup; models, usage, plugins, and memory are all adjustable in Settings.',
     '在 GitHub 查看完整更新日志': 'View the full changelog on GitHub',
     '更清爽的设置中心': 'A cleaner Settings center',
     '设置按账号、模型、上下文、外观、数据和更新重新分组，不再堆在一起。':

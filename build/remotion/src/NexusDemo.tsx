@@ -254,27 +254,25 @@ const Demo: React.FC<{
 };
 
 const ZH_CAPTIONS: Caption[] = [
-  { from: 0.3, to: 2.9, text: "插件系统：能力不再写死，可以自己长出来" },
-  { from: 2.9, to: 4.35, text: "问一句「我装了哪些插件」，答案就在左上角的 + 里" },
-  { from: 4.35, to: 5.4, text: "九个插件面板，点开就能用" },
-  { from: 5.4, to: 8.1, text: "用量、费用与缓存命中，一眼看清" },
-  { from: 8.1, to: 10.9, text: "插件创作：AI 按规范写文件，保存即热加载" },
-  { from: 10.9, to: 13.4, text: "系统监控：CPU、内存、磁盘与进程实时刷新" },
-  { from: 13.4, to: 15.8, text: "便签这类小工具，也可以做成插件" },
-  { from: 15.8, to: 19.4, text: "多个插件同时运行，标签切换、窗口缩放" },
-  { from: 19.4, to: 24, text: "插件文件夹或 ZIP 放进 Plugins，几秒内自动启用" },
+  { from: 0.3, to: 3.3, text: "一句需求：统一 fetch 签名、跑测试、独立审查" },
+  { from: 3.3, to: 3.9, text: "先规划，再动手" },
+  { from: 3.9, to: 6.3, text: "声明计划，再拆成可勾选的待办" },
+  { from: 6.3, to: 7.8, text: "搜索全部调用点，逐个改签名" },
+  { from: 7.8, to: 9.3, text: "并行派发两个子代理：审查 + 查资料" },
+  { from: 9.3, to: 11.0, text: "独立审查与测试一起过，阻塞项 0" },
+  { from: 11.0, to: 13.5, text: "按需求逐条核对，改动一目了然" },
+  { from: 13.5, to: 15.4, text: "Agent 循环 V4：会规划，也会独立审查" },
 ];
 
 const EN_CAPTIONS: Caption[] = [
-  { from: 0.3, to: 2.6, text: "The plugin system: capabilities are no longer hard-coded" },
-  { from: 2.6, to: 5.2, text: "Ask what plugins you have — they live under the + button" },
-  { from: 5.2, to: 6.2, text: "Nine plugin panels, ready to open" },
-  { from: 6.2, to: 9.0, text: "Usage, cost and cache hits at a glance" },
-  { from: 9.0, to: 11.8, text: "Plugin Creator: the AI writes the files and hot-loads them" },
-  { from: 11.8, to: 14.3, text: "System Monitor: CPU, memory, disk and processes live" },
-  { from: 14.3, to: 16.8, text: "Even a small notes tool can be a plugin" },
-  { from: 16.8, to: 20.4, text: "Run several plugins together; switch tabs, resize windows" },
-  { from: 20.4, to: 25, text: "Drop a folder or ZIP into Plugins — it loads in seconds" },
+  { from: 0.3, to: 3.7, text: "One ask: unify fetch calls, green tests, independent review" },
+  { from: 3.7, to: 4.2, text: "Plan first, then act" },
+  { from: 4.2, to: 7.7, text: "Declare the plan, then split it into todos" },
+  { from: 7.7, to: 9.2, text: "Find every call site, then update the signature" },
+  { from: 9.2, to: 10.8, text: "Two sub-agents in parallel: review + docs check" },
+  { from: 10.8, to: 12.4, text: "Review and tests pass with zero blockers" },
+  { from: 12.4, to: 15.5, text: "Check every requirement, then deliver with a change summary" },
+  { from: 15.5, to: 17.4, text: "Agent loop V4: plans ahead and reviews itself" },
 ];
 
 export const NexusDemo: React.FC = () => (
@@ -282,8 +280,8 @@ export const NexusDemo: React.FC = () => (
     meta={DEMO}
     video="demo.mp4"
     captions={ZH_CAPTIONS}
-    tagline="能力，可以自己长出来。"
-    footnote="WINDOWS · PLUGIN SYSTEM · LOCAL ENCRYPTION · MIT"
+    tagline="会规划，也会独立审查。"
+    footnote="WINDOWS · AGENT LOOP V4 · LOCAL ENCRYPTION · MIT"
   />
 );
 
@@ -292,8 +290,8 @@ export const NexusDemoEN: React.FC = () => (
     meta={DEMO_EN}
     video="demo-en.mp4"
     captions={EN_CAPTIONS}
-    tagline="Capabilities that grow."
-    footnote="WINDOWS · PLUGIN SYSTEM · LOCAL ENCRYPTION · MIT"
+    tagline="Plans ahead. Reviews itself."
+    footnote="WINDOWS · AGENT LOOP V4 · LOCAL ENCRYPTION · MIT"
   />
 );
 

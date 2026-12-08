@@ -67,6 +67,7 @@ DEFAULTS: dict = {
         "context_compress": True,   # 自动压缩（达到档位 50% 触发）
         "onboarded": False,
         "last_seen_version": "",
+        "whatsnew_seen_version": "",
     },
     "paths": {
         "output_dir": "",
@@ -388,6 +389,20 @@ class Config:
                 item.pop("key", None)
         return data
 
+    @staticmethod
+    def whatsnew_due(onboarded: bool, last_seen: str, notes_seen: str,
+                     version: str) -> bool:
+        """是否展示本次更新介绍。
+
+        - 未完成引导：不展示（引导优先）；
+        - 版本升级：展示；
+        - 首次引导完成后的第二次启动：展示；
+        - 已看过当前版本：不展示。
+        """
+        if not onboarded or not last_seen:
+            return False
+        return last_seen != version or notes_seen != version
+
     def reset_preferences(self) -> None:
         """恢复默认偏好，保留全部厂商 Key、账号资料、语言和引导状态。"""
         providers_data = copy.deepcopy(self.get("llm.providers") or {})
@@ -397,6 +412,7 @@ class Config:
         language = self.get("ui.language") or "zh"
         onboarded = bool(self.get("ui.onboarded"))
         last_seen = self.get("ui.last_seen_version") or ""
+        notes_seen = self.get("ui.whatsnew_seen_version") or ""
         self._data = copy.deepcopy(DEFAULTS)
         self._data["paths"]["output_dir"] = str(self.dir / "files")
         if providers_data:
@@ -409,6 +425,7 @@ class Config:
         self._data["ui"]["language"] = language
         self._data["ui"]["onboarded"] = onboarded
         self._data["ui"]["last_seen_version"] = last_seen
+        self._data["ui"]["whatsnew_seen_version"] = notes_seen
         self.save()
 
     # ---------- 路径 ----------

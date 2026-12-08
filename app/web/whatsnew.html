@@ -16,44 +16,44 @@
 
     <main class="content">
       <div class="kicker" data-i18n="本次更新">本次更新</div>
-      <h1 id="whatsnewTitle">Nexus：插件系统</h1>
+      <h1 id="whatsnewTitle">Nexus：Agent 循环 V4</h1>
       <div class="version-badge"><span data-i18n="版本">版本</span> <b id="versionText">-</b></div>
-      <p class="lead" data-i18n="这次更新让 Nexus 变成可以自己长能力的地方：插件放进去就能用，AI 接管电脑时也能把控制权还给你。">这次更新让 Nexus 变成可以自己长能力的地方：插件放进去就能用，AI 接管电脑时也能把控制权还给你。</p>
+      <p class="lead" data-i18n="这次重做了 Agent 的工作方式：先理解再动手，复杂任务拆给多个子代理并强制独立审查，简单任务直接做，长结果分段读。">这次重做了 Agent 的工作方式：先理解再动手，复杂任务拆给多个子代理并强制独立审查，简单任务直接做，长结果分段读。</p>
 
       <div class="feature-grid">
         <div class="feature">
           <div class="feature-icon">◈</div>
-          <h3 data-i18n="插件系统">插件系统</h3>
-          <p data-i18n="把插件文件夹或 ZIP 放进 Plugins 目录即可启用，约 4 秒热加载，无需重启；插件可以加工具、技能、命令、面板，也能修改主界面外观。">把插件文件夹或 ZIP 放进 Plugins 目录即可启用，约 4 秒热加载，无需重启；插件可以加工具、技能、命令、面板，也能修改主界面外观。</p>
+          <h3 data-i18n="Agent 循环 V4">Agent 循环 V4</h3>
+          <p data-i18n="固定五阶段：理解 → 规划 → 构建 → 审查 → 交付。先查资料再动手，有歧义先提问；交付前按你的原始需求逐条核对，不假称完成。">固定五阶段：理解 → 规划 → 构建 → 审查 → 交付。先查资料再动手，有歧义先提问；交付前按你的原始需求逐条核对，不假称完成。</p>
         </div>
         <div class="feature">
           <div class="feature-icon">◆</div>
-          <h3 data-i18n="插件创作工作台">插件创作工作台</h3>
-          <p data-i18n="内置插件创作插件，按完整手册生成清单、工具与面板；写完立即出现在顶栏的 + 菜单里，可以边用边改。">内置插件创作插件，按完整手册生成清单、工具与面板；写完立即出现在顶栏的 + 菜单里，可以边用边改。</p>
+          <h3 data-i18n="多 Agent 协作">多 Agent 协作</h3>
+          <p data-i18n="五种角色：query 联网查资料、explore 只读调研、plan 出方案、build 改产物、review 独立审查。一次 tasks 并行派发，after 串依赖，同批次可以互发消息。">五种角色：query 联网查资料、explore 只读调研、plan 出方案、build 改产物、review 独立审查。一次 tasks 并行派发，after 串依赖，同批次可以互发消息。</p>
         </div>
         <div class="feature">
           <div class="feature-icon">⌖</div>
-          <h3 data-i18n="电脑控制模式">电脑控制模式</h3>
-          <p data-i18n="AI 接管电脑时只能使用电脑控制工具，不会在占用键鼠时改文件；按 ESC 随时拿回控制权，对话不中断，模型会收到接管通知。">AI 接管电脑时只能使用电脑控制工具，不会在占用键鼠时改文件；按 ESC 随时拿回控制权，对话不中断，模型会收到接管通知。</p>
+          <h3 data-i18n="独立审查与安全检查">独立审查与安全检查</h3>
+          <p data-i18n="先自己初审，再派 review 子代理深度审核；同时检查凭据硬编码、路径越界、危险命令、依赖合规和报错泄露。blocker/major 修完并重新验证才交付。">先自己初审，再派 review 子代理深度审核；同时检查凭据硬编码、路径越界、危险命令、依赖合规和报错泄露。blocker/major 修完并重新验证才交付。</p>
         </div>
         <div class="feature">
           <div class="feature-icon">☰</div>
-          <h3 data-i18n="完整对话历史">完整对话历史</h3>
-          <p data-i18n="长会话分段加载，工具调用参数、结果与模型思考全部加密保存；切换会话后可完整回放，不再丢消息。">长会话分段加载，工具调用参数、结果与模型思考全部加密保存；切换会话后可完整回放，不再丢消息。</p>
+          <h3 data-i18n="按需长期记忆">按需长期记忆</h3>
+          <p data-i18n="长期记忆不再每轮塞进上下文，需要时由模型调用 memory_read 读取，写入仍按整份文档保存。提示词分成工作、工具、用户、记忆四类，互不混写。">长期记忆不再每轮塞进上下文，需要时由模型调用 memory_read 读取，写入仍按整份文档保存。提示词分成工作、工具、用户、记忆四类，互不混写。</p>
         </div>
         <div class="feature">
           <div class="feature-icon">▤</div>
-          <h3 data-i18n="工作区文件面板">工作区文件面板</h3>
-          <p data-i18n="选定工作区后，右侧文件树跟随当前会话；预览、编辑和拖入文件都在主界面完成，不用再开资源管理器。">选定工作区后，右侧文件树跟随当前会话；预览、编辑和拖入文件都在主界面完成，不用再开资源管理器。</p>
+          <h3 data-i18n="更省上下文的工具结果">更省上下文的工具结果</h3>
+          <p data-i18n="超过 4000 字的工具结果只给首页，按 result_ref 分段继续读；同一错误出现两次就停用该调用；重复读取会回放原内容而不是直接拒绝。">超过 4000 字的工具结果只给首页，按 result_ref 分段继续读；同一错误出现两次就停用该调用；重复读取会回放原内容而不是直接拒绝。</p>
         </div>
         <div class="feature">
           <div class="feature-icon">↻</div>
-          <h3 data-i18n="Agent 循环 V3">Agent 循环 V3</h3>
-          <p data-i18n="重复调用、同一错误重试和长时间只读都会被识别并提醒，长任务收尾更果断，少走弯路、少烧 Token。">重复调用、同一错误重试和长时间只读都会被识别并提醒，长任务收尾更果断，少走弯路、少烧 Token。</p>
+          <h3 data-i18n="简单任务直接做">简单任务直接做</h3>
+          <p data-i18n="短请求不需要声明阶段或写计划，直接完成；一旦改动扩散到多个文件，完整流程会自动接管，兼顾速度与稳妥。">短请求不需要声明阶段或写计划，直接完成；一旦改动扩散到多个文件，完整流程会自动接管，兼顾速度与稳妥。</p>
         </div>
       </div>
 
-      <p class="hint" style="margin-top:16px" data-i18n="插件目录：安装版在 %APPDATA%\Nexus\Plugins，绿色版在程序目录的 Plugins 文件夹；放入后自动启用。">插件目录：安装版在 %APPDATA%\Nexus\Plugins，绿色版在程序目录的 Plugins 文件夹；放入后自动启用。</p>
+      <p class="hint" style="margin-top:16px" data-i18n="提示：设置 → 文件与数据可以导出加密备份；模型、用量、插件与记忆都能在设置里调整。">提示：设置 → 文件与数据可以导出加密备份；模型、用量、插件与记忆都能在设置里调整。</p>
     </main>
 
     <footer class="footer">
@@ -93,7 +93,7 @@
         var en = !!(window.NexusI18n && window.NexusI18n.lang === 'en');
         var ver = (st && st.version) ? ' ' + st.version : '';
         document.getElementById('whatsnewTitle').textContent =
-          'Nexus' + ver + (en ? ': the plugin system' : '：插件系统');
+          'Nexus' + ver + (en ? ': Agent loop V4' : '：Agent 循环 V4');
         window.NexusI18n && window.NexusI18n.apply(document);
       }
       document.getElementById('doneBtn').addEventListener('click', function () { call('whatsnew_done'); });

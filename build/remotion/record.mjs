@@ -9,14 +9,39 @@ const TEXT = {
   zh: {
     profile: "东海",
     sessions: [
-      { id: 1, title: "插件系统演示", updated_at: "2026-11-28 14:02", msg_count: 2 },
-      { id: 2, title: "本周网络维护周报", updated_at: "2026-11-27 18:02", msg_count: 12 },
-      { id: 3, title: "读书清单网页", updated_at: "2026-11-26 21:37", msg_count: 6 },
+      { id: 1, title: "统一 fetch 签名", updated_at: "2026-12-08 22:10", msg_count: 14 },
+      { id: 2, title: "插件系统演示", updated_at: "2026-12-07 14:02", msg_count: 2 },
+      { id: 3, title: "本周网络维护周报", updated_at: "2026-12-06 18:02", msg_count: 12 },
     ],
-    prompt: "我装了哪些插件？",
-    first: "左上角的 + 里都是。插件可以带工具、命令，也可以有自己的面板。",
+    prompt: "把项目里的 fetch 调用统一改成新签名，跑通测试，再让子代理独立审查一遍。",
+    first: "先说结论：这是多文件改动，我会先规划，再改调用点，最后跑测试并做独立审查。\n\n[plan] 统一 fetch 签名 → 调用点全部通过测试，并完成独立审查\n\n1. 搜索所有 fetch( 调用\n2. 改签名并同步调用点\n3. 跑测试，再交给 review 子代理独立审查",
+    final: "12 处调用已统一，42 项测试通过。\n\n独立审查：0 个阻塞项，2 个小问题已记录。\n\n要我把这 2 个小问题也一并改掉吗？",
+    tool: {
+      search: ["12 处调用，分布在 6 个文件", "搜索 fetch 调用"],
+      edit: ["已更新 6 个文件，+64 −41", "统一 fetch 签名"],
+      agents: ["A1 独立审查：0 blocker · 2 minor；A2 已核对官方签名用法", "并行派发子代理"],
+      test: ["42 passed in 3.1s", "跑测试"],
+    },
+    todos: [
+      ["搜索 fetch 调用", "done"],
+      ["统一签名并改调用点", "doing"],
+      ["跑测试 + 独立审查", "pending"],
+    ],
+    todosDone: [
+      ["搜索 fetch 调用", "done"],
+      ["统一签名并改调用点", "done"],
+      ["跑测试 + 独立审查", "done"],
+    ],
+    changes: {
+      total: 6, added: 64, removed: 41,
+      items: [
+        { name: "client.ts", path: "src/api/client.ts" },
+        { name: "loader.ts", path: "src/api/loader.ts" },
+        { name: "sync.ts", path: "src/api/sync.ts" },
+      ],
+    },
     typeDelay: 46,
-    streamDelay: 44,
+    streamDelay: 40,
     chunk: 4,
     panels: {
       usage: {
@@ -107,14 +132,39 @@ const TEXT = {
   en: {
     profile: "Alex",
     sessions: [
-      { id: 1, title: "Plugin system demo", updated_at: "2026-11-28 14:02", msg_count: 2 },
-      { id: 2, title: "Weekly network report", updated_at: "2026-11-27 18:02", msg_count: 12 },
-      { id: 3, title: "Reading list page", updated_at: "2026-11-26 21:37", msg_count: 6 },
+      { id: 1, title: "Unify the fetch signature", updated_at: "2026-12-08 22:10", msg_count: 14 },
+      { id: 2, title: "Plugin system demo", updated_at: "2026-12-07 14:02", msg_count: 2 },
+      { id: 3, title: "Weekly network report", updated_at: "2026-12-06 18:02", msg_count: 12 },
     ],
-    prompt: "Which plugins do I have?",
-    first: "They live under the + button. A plugin can add tools, commands and its own panel.",
-    typeDelay: 34,
-    streamDelay: 34,
+    prompt: "Unify every fetch call, get tests green, then have a sub-agent review it independently.",
+    first: "Plan first: this touches several files, so I will map the changes, update every call site, then run tests and an independent review.\n\n[plan] Unify fetch signature → all call sites green, review passed\n\n1. Find every fetch( call\n2. Update the signature and call sites\n3. Run tests, then hand off to a review sub-agent",
+    final: "12 call sites unified, 42 tests passing.\n\nIndependent review: 0 blockers, 2 minor issues recorded.\n\nWant me to fix those 2 minor issues as well?",
+    tool: {
+      search: ["12 calls across 6 files", "Searching fetch calls"],
+      edit: ["Updated 6 files, +64 −41", "Unifying fetch signature"],
+      agents: ["A1 review: 0 blockers · 2 minor; A2 checked the official signature docs", "Dispatching sub-agents in parallel"],
+      test: ["42 passed in 3.1s", "Running tests"],
+    },
+    todos: [
+      ["Find fetch calls", "done"],
+      ["Update signature and call sites", "doing"],
+      ["Run tests + independent review", "pending"],
+    ],
+    todosDone: [
+      ["Find fetch calls", "done"],
+      ["Update signature and call sites", "done"],
+      ["Run tests + independent review", "done"],
+    ],
+    changes: {
+      total: 6, added: 64, removed: 41,
+      items: [
+        { name: "client.ts", path: "src/api/client.ts" },
+        { name: "loader.ts", path: "src/api/loader.ts" },
+        { name: "sync.ts", path: "src/api/sync.ts" },
+      ],
+    },
+    typeDelay: 24,
+    streamDelay: 32,
     chunk: 5,
     panels: {
       usage: {
@@ -206,9 +256,10 @@ const TEXT = {
 
 const T = TEXT[LANG];
 
-const SCENE = path.resolve("scene/v030");
+const SCENE = path.resolve("scene/v040");
 const INDEX = path.join(SCENE, "app/web/index.html");
-if (!fs.existsSync(INDEX)) {
+{
+  // 每次都从当前工作区复制最新前端，避免复用旧场景录出过期界面。
   const src = path.resolve("../../app/web");
   fs.rmSync(SCENE, { recursive: true, force: true });
   fs.mkdirSync(path.join(SCENE, "app"), { recursive: true });
@@ -443,7 +494,7 @@ await page.evaluateOnNewDocument(
         {
           get_state: async () => ({
             ok: true,
-            version: "0.3.0",
+            version: "0.4.0",
             data_dir: "C:\\Users\\donghai\\AppData\\Roaming\\Nexus",
             theme: "light",
             language: cfg.lang,
@@ -569,6 +620,16 @@ const stream = async (id, text, delay, step) => {
   }
 };
 
+const tool = async (id, name, args, activity, summary, hold) => {
+  await fire({ type: "tool_start", id, name, args, activity, origin: "" });
+  await wait(hold);
+  await fire({
+    type: "tool_end", id, name, ok: true, summary,
+    ms: Math.round(hold * 0.8),
+  });
+  await wait(200);
+};
+
 /* 1. 空状态 */
 await wait(700);
 mark("intro");
@@ -576,72 +637,70 @@ mark("intro");
 /* 2. 输入并发送 */
 await page.click("#input");
 await page.type("#input", T.prompt, { delay: T.typeDelay });
-await wait(260);
+await wait(220);
 mark("typing");
 await page.click("#sendBtn");
-await wait(520);
+await wait(480);
 mark("send");
 
-/* 3. 回答 */
+/* 3. 规划：先声明计划，再列待办 */
 await fire({ type: "state", status: "working", session_id: 1 });
-await stream("m2", T.first, T.streamDelay, T.chunk);
-await fire({ type: "assistant_done", id: "m2", text: T.first, session_id: 1 });
-await fire({ type: "run_end", session_id: 1 });
-await wait(520);
-mark("answer");
-
-/* 4. 打开插件菜单 */
-await page.click("#pluginMenuBtn");
-await wait(1400);
-mark("grid");
-
-/* 5. 用量面板 */
-await clickPlugin("core-usage");
-await wait(1000);
-mark("usage");
-await wait(1200);
-
-/* 6. 插件创作 */
-await page.click("#pluginMenuBtn");
-await wait(560);
-await clickPlugin("core-plugin-creator");
-await wait(1000);
-mark("creator");
-await wait(1200);
-
-/* 7. 系统监控 */
-await page.click("#pluginMenuBtn");
-await wait(520);
-await clickPlugin("demo.monitor");
-await wait(1000);
-mark("monitor");
-await wait(1000);
-
-/* 8. 便签 + 多窗口 */
-await page.click("#pluginMenuBtn");
-await wait(520);
-await clickPlugin("demo.notes");
-await wait(1000);
-mark("notes");
+await stream("m1", T.first, T.streamDelay, T.chunk);
+await fire({ type: "assistant_done", id: "m1", text: T.first, session_id: 1 });
+await fire({
+  type: "todo",
+  items: T.todos.map(([text, status]) => ({ text, status })),
+});
 await wait(900);
+mark("plan");
 
-/* 9. 标签切换：便签 -> 用量 */
-await page.evaluate(() => {
-  const tab = Array.from(document.querySelectorAll(".plugin-tab"))
-    .find((el) => el.dataset.key === "demo.notes:main");
-  if (tab) tab.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-});
-await wait(1500);
-mark("notes-tab");
-await page.evaluate(() => {
-  const tabs = Array.from(document.querySelectorAll(".plugin-tab"));
-  if (tabs[0]) tabs[0].dispatchEvent(new MouseEvent("click", { bubbles: true }));
-});
-await wait(1400);
+/* 4. 搜索全部 fetch 调用 */
+await tool("t1", "fs_search", { pattern: "fetch\\(", dir: "src" },
+  T.tool.search[1], T.tool.search[0], 520);
+mark("search");
 
-/* 10. 再展开插件菜单，展示全部插件 */
-await page.click("#pluginMenuBtn");
-await wait(2200);
+/* 5. 统一签名并改调用点 */
+await tool("t2", "fs_edit", { path: "src/api/client.ts" },
+  T.tool.edit[1], T.tool.edit[0], 560);
+mark("edit");
+
+/* 6. 并行子代理：审查 + 查资料 */
+await tool("t3", "subagent", {
+  tasks: [
+    { agent: "review", task: "审查本次改动" },
+    { agent: "query", task: "核对官方签名用法" },
+  ],
+}, T.tool.agents[1], T.tool.agents[0], 1300);
+mark("agents");
+
+/* 展开工具链，让并行子代理卡片露出来 */
+await page.evaluate(() => {
+  const head = document.querySelector(".tool-chain .fold-head");
+  if (head) head.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+});
+await wait(650);
+
+/* 7. 跑测试，待办全部完成 */
+await tool("t4", "shell_exec", { command: "python -m pytest -q" },
+  T.tool.test[1], T.tool.test[0], 780);
+await fire({
+  type: "todo",
+  items: T.todosDone.map(([text, status]) => ({ text, status })),
+});
+mark("test");
+
+/* 8. 交付：结论 + 改动汇总 */
+await fire({ type: "state", status: "working", session_id: 1 });
+await stream("m2", T.final, T.streamDelay, T.chunk);
+await fire({ type: "assistant_done", id: "m2", text: T.final, session_id: 1 });
+await fire({ type: "run_end", session_id: 1 });
+await wait(240);
+await fire({
+  type: "changes", run_id: "demo-run",
+  total: T.changes.total, added: T.changes.added, removed: T.changes.removed,
+  items: T.changes.items,
+});
+await wait(1600);
 mark("outro");
 
 await client.send("Page.stopScreencast");

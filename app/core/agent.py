@@ -34,10 +34,11 @@ from .safety import Safety, reset_workspace, set_workspace
 from .store import Store
 from .tools import CONTROL_TOOLS, Registry, exclude_for
 from .loop_v4 import V4State, enabled as v4_enabled, prompt_suffix as v4_prompt_suffix
+from .loop_v4.state import is_simple_task as v4_is_simple_task
 from .loop_v4.state import register_tools as v4_register_tools
 
-TOOL_RESULT_CHARS = 12000 # 普通工具结果首页字符数；全文可按 result_ref 回读
-DOC_RESULT_CHARS = 20000  # 技能正文、插件 API 等文档类结果的首页字符数
+TOOL_RESULT_CHARS = 4000  # 普通工具结果首页字符数；超过就分页，全文按 result_ref 回读
+DOC_RESULT_CHARS = 20000  # 技能正文、插件 API 等指令类文档保持整段，避免模型漏读步骤
 NET_KEYS = ("网", "wifi", "wlan", "dns", "ping", "路由器", "代理", "连不上",
             "打不开", "掉线", "延迟", "丢包", "宽带", "光猫")
 log = logging.getLogger("nexus.agent")
@@ -126,6 +127,20 @@ def _loop_nudge(info: dict) -> str:
     )
 
 
+def _loop_block(info: dict) -> str:
+    """同一个错误出现两次：停用这个调用，不再重试。"""
+    name = str(info.get("name") or "")
+    error = str(info.get("error") or "")[:160]
+    return t(
+        f"（系统提醒）「{name}」连续两次返回同样的错误：{error}。"
+        "本轮已停用这个调用，不要再原样重试。改参数、换工具，或换一种方式继续；"
+        "如果需要再次读取同一内容，可换 offset/范围，不要放弃任务。",
+        f"(System note.) {name} returned the same error twice: {error}. This call is "
+        "disabled for this turn. Change the arguments or tool instead of retrying "
+        "unchanged; re-read with a different offset or range if you need the same data.",
+    )
+
+
 def _v4_verify_notice(state) -> str:
     """V4 交付前验证门禁：把"没验证就想交付"的回答打回一次。"""
     files = "、".join(list(state.mutated)[:4]) or "产物"
@@ -149,6 +164,22 @@ def _v4_zero_write_notice(state) -> str:
         "without modifying any file, yet you are about to deliver. If the task requires "
         "changes, start making them now; if no change is truly needed, state the evidence "
         "explicitly.",
+    )
+
+
+def _v4_review_notice(state) -> str:
+    """V4 审查门禁：改过产物但没有独立审查（含安全审查）就交付。"""
+    files = "、".join(list(state.mutated)[:4] or list(state.agent_writes)[:4]) or "产物"
+    return t(
+        "（系统检查）本轮已经修改了产物（" + files + "），但还没有完成独立审查。"
+        "V4 固定流程要求：先自己初审（对照用户需求逐条核对、跑检查），"
+        "再调用 subagent 派一个 agent=review 子代理做深度审核，"
+        "并检查凭据硬编码、路径越界、危险命令等安全风险；"
+        "blocker/major 修完并重新验证后再交付。",
+        "(System check.) You changed artifacts (" + files + ") but no independent review "
+        "has completed. First self-review against the user's requirements, then spawn "
+        "agent=review for a deep and security review. Fix blocker/major findings and "
+        "re-verify before delivering.",
     )
 
 
@@ -245,6 +276,7 @@ class Agent:
         self._takeover_lock = False
         self._v4 = V4State(self.config) if v4_enabled(self.config) else None
         if self._v4 is not None:
+            self._v4.simple = v4_is_simple_task(text)
             v4_register_tools(self.registry, self._v4)
         started = time.perf_counter()
         runtime_audit.event("agent", "turn_begin", attachment_count=len(attachments or []),
@@ -297,10 +329,10 @@ class Agent:
             "control_released": True,
             "output": ("用户已主动接管电脑控制权（按下 ESC），屏幕接管结束，键盘鼠标已归还用户。"
                        "这不是停止回答或取消任务。"),
-            "hint": ("不要再尝试重新控制屏幕，也不要继续发送鼠标、键盘或界面点击操作；"
-                     "对话仍在继续。请告知用户电脑已由其接管，并继续完成不需要屏幕控制的"
-                     "分析、文件、命令或文字工作；如果任务确实依赖用户手动操作，再说明需要"
-                     "用户做什么。只有用户之后明确要求继续控制电脑时，才重新进入电脑操作。"),
+            "hint": ("用户现在要用电脑的控制功能，控制权已交给用户。不要再尝试重新控制屏幕，"
+                     "也不要继续发送鼠标、键盘或界面点击操作；改用文件读写、命令、网页、"
+                     "搜索等不占用屏幕的方式继续完成剩余任务，或先说明当前进度与需要用户"
+                     "手动完成的步骤。只有用户之后明确要求你再次接管电脑时才重新控制。"),
         }
 
     def _consume_takeover(self, messages: list[dict], session_id: int, emit) -> bool:
@@ -425,15 +457,14 @@ class Agent:
             self._offline(session_id, text, emit, cancel)
             return
 
-        memories = self._memory_text() if self.config.get("memory.enabled", True) else ""
         custom_prompts = PromptBook(self.config).enabled()
         plugin_prompts = plugins.prompts() if plugins is not None else []
         system_prompt = build_system_prompt(
-            self.config, catalog, memories, active_skill, custom_prompts,
+            self.config, catalog, None, active_skill, custom_prompts,
             plugin_prompts=plugin_prompts, workspace=workspace,
             allowed=self._allowed_paths(workspace))
         if self._v4 is not None:
-            system_prompt += v4_prompt_suffix()
+            system_prompt += v4_prompt_suffix(simple=self._v4.simple)
         messages = [{"role": "system", "content": system_prompt}]
         base_exclude = exclude_for(mode, self.registry)
         tools = self.registry.schemas(exclude=base_exclude)
@@ -451,7 +482,7 @@ class Agent:
 
         # 不设整轮工具调用上限；重复调用只提醒，同一工具连续 80 次才停止。
         guard = LoopGuard()
-        seen_observations: dict[str, tuple[int, str]] = {}
+        seen_observations: dict[str, tuple[int, str, str, str]] = {}
         force_final = False
         step_index = 0
         round_idx = 0
@@ -590,7 +621,9 @@ class Agent:
                           "goal": str((self._v4.intent or {}).get("goal") or "")[:300],
                           "done_when": str((self._v4.intent or {}).get("done_when") or "")[:300]})
             if not calls:
-                if (self._v4 is not None and self._v4.mutations_total == 0
+                if (self._v4 is not None and not self._v4.simple
+                        and self._v4.mutations_total == 0
+                        and not self._v4.agent_writes
                         and self._v4.observations > 0
                         and not self._v4.zero_write_nudged):
                     # 查了一堆文件却一行没改就交付：这是"没动手"最常见的形态，打回一次。
@@ -612,6 +645,16 @@ class Agent:
                     emit({"type": "state", "status": "working"})
                     emit({"type": "phase", "phase": self._v4.phase, "blocked": True,
                           "reason": "verify_required"})
+                    continue
+                if self._v4 is not None and self._v4.review_required():
+                    # build 子代理改过文件却没有独立审查：打回一次，要求派 review。
+                    self._v4.review_nudged = True
+                    if text_out:
+                        messages.append({"role": "assistant", "content": text_out})
+                    messages.append({"role": "user", "content": _v4_review_notice(self._v4)})
+                    emit({"type": "state", "status": "working"})
+                    emit({"type": "phase", "phase": self._v4.phase, "blocked": True,
+                          "reason": "review_required"})
                     continue
                 if text_out:
                     self.store.add_message(session_id, "assistant", text_out, final_meta)
@@ -647,9 +690,6 @@ class Agent:
                         }, ensure_ascii=False),
                     })
                     continue
-                tool_msg = self._exec_tool(session_id, tc, emit, confirm, cancel, ask, notify,
-                                           on_control, workspace)
-                step_index += 1
                 name = (tc.get("function") or {}).get("name") or ""
                 raw_args = (tc.get("function") or {}).get("arguments") or "{}"
                 try:
@@ -658,12 +698,31 @@ class Agent:
                         args = {}
                 except json.JSONDecodeError:
                     args = {}
+                blocked_call = guard.is_blocked(name, args)
+                if blocked_call:
+                    # 同一个调用已连续两次报同样的错：本轮不再执行，只提醒换方法。
+                    emit({"type": "tool_start", "id": call_id, "name": name,
+                          "args": args, "activity": "", "origin": ""})
+                    emit({"type": "tool_end", "id": call_id, "name": name,
+                          "ok": False, "summary": "已停用：连续两次相同错误", "ms": 0})
+                    tool_msg = {
+                        "role": "tool", "tool_call_id": call_id,
+                        "content": json.dumps({
+                            "ok": False, "blocked": True,
+                            "error": f"「{name}」连续两次相同错误，本轮已停用；请换参数或工具。",
+                        }, ensure_ascii=False),
+                    }
+                else:
+                    tool_msg = self._exec_tool(session_id, tc, emit, confirm, cancel, ask,
+                                               notify, on_control, workspace)
+                step_index += 1
                 image_observation = tool_msg.pop("_image_observation", None)
                 try:
                     tool_result = json.loads(tool_msg.get("content") or "{}")
                 except (TypeError, ValueError):
                     tool_result = {}
-                decision = guard.record(name, args, tool_result)
+                decision = ({"action": "continue"} if blocked_call
+                            else guard.record(name, args, tool_result))
 
                 # 只读工具：相同参数 + 完全相同的结果，引用上一条完整结果。
                 # 指纹排除每次不同的 result_ref，避免分页句柄破坏去重。
@@ -682,19 +741,31 @@ class Agent:
                     digest = hashlib.sha1(digest_source.encode("utf-8", "replace")).hexdigest()
                     previous = seen_observations.get(sig)
                     if previous and previous[1] == digest:
+                        # 重复读取不拒绝：回放上次内容，让模型可以回忆；
+                        # 需要更多内容仍可换 offset 分段读。
+                        previous_content = previous[3]
+                        try:
+                            replay = json.loads(previous_content)
+                        except (TypeError, ValueError):
+                            replay = None
+                        if isinstance(replay, dict):
+                            replay["deduplicated"] = True
+                            replay["repeated_of_call"] = previous[0]
+                            replay["note"] = (
+                                f"与第 {previous[0]} 次调用结果相同，已回放同一内容；"
+                                "需要更多内容请换 offset/范围分段读取。")
+                            content = json.dumps(replay, ensure_ascii=False)
+                        else:
+                            content = previous_content
                         tool_msg = {
                             "role": "tool",
                             "tool_call_id": tool_msg.get("tool_call_id") or call_id,
-                            "content": json.dumps({
-                                "ok": True, "deduplicated": True,
-                                "identical_to_result_ref": previous[2],
-                                "note": (f"与第 {previous[0]} 次调用结果完全相同；"
-                                         "不要重复读取。若需复查全文，可用 "
-                                         "tool_output_read 读取 identical_to_result_ref。"),
-                            }, ensure_ascii=False),
+                            "content": content,
                         }
                     else:
-                        seen_observations[sig] = (step_index, digest, current_ref)
+                        seen_observations[sig] = (
+                            step_index, digest, current_ref,
+                            str(tool_msg.get("content") or ""))
                 messages.append(tool_msg)
                 if image_observation is not None:
                     # 先收齐整批 tool 结果，再追加用户图像观察；并行工具调用时
@@ -704,6 +775,8 @@ class Agent:
                 action = decision.get("action")
                 if action == "nudge":
                     messages.append({"role": "user", "content": _loop_nudge(decision)})
+                elif action == "block":
+                    messages.append({"role": "user", "content": _loop_block(decision)})
                 elif action == "stop":
                     messages.append({"role": "user", "content": _loop_stop(decision)})
                     stopped = True
@@ -976,15 +1049,6 @@ class Agent:
     def _context_limit(self) -> int:
         return int(self.config.get("ui.context_limit") or 131072)
 
-    def _memory_text(self) -> str:
-        from .memory import MemoryBook
-
-        try:
-            return MemoryBook(self.config.dir, self.config.box).read()
-        except (OSError, ValueError):
-            log.warning("读取 Markdown 记忆失败", exc_info=True)
-            return ""
-
     @staticmethod
     def _percent(used: int, limit: int) -> float:
         return round(used / limit * 100, 1) if limit else 0.0
@@ -1026,11 +1090,10 @@ class Agent:
         mode = str(self.config.get("mode") or "supervised").lower()
         tools = self.registry.schemas(exclude=exclude_for(mode, self.registry))
         skills = Skills(self.config, plugins)
-        memories = self._memory_text() if self.config.get("memory.enabled", True) else ""
         prompts = PromptBook(self.config).enabled()
         plugin_prompts = plugins.prompts() if plugins is not None else []
         system_prompt = build_system_prompt(
-            self.config, skills.catalog(), memories, None, prompts,
+            self.config, skills.catalog(), None, None, prompts,
             plugin_prompts=plugin_prompts, workspace=workspace,
             allowed=self._allowed_paths(workspace))
         llm = LLMClient(self.config)
@@ -1243,10 +1306,6 @@ class Agent:
         emit({"type": "tool_start", "id": call_id, "name": name, "args": args,
               "activity": tool.activity if tool is not None else "",
               "origin": tool.origin if tool is not None else ""})
-        v4_block = self._v4.gate(name, args) if self._v4 is not None else None
-        if v4_block is not None:
-            emit({"type": "phase", "phase": self._v4.phase, "blocked": True,
-                  "reason": str(v4_block.get("error") or "")[:200]})
         runtime_audit.event("tool", "start", call_id=call_id, name=name,
                              arg_keys=sorted(args.keys()),
                              control=is_control, blocked=blocked is not None,
@@ -1278,8 +1337,6 @@ class Agent:
                           "error": str(verdict.get("reason") or "插件拒绝了这次调用")}
             elif blocked is not None:
                 result = blocked
-            elif v4_block is not None:
-                result = v4_block
             elif tool is None:
                 result = {"ok": False, "error": f"未知工具：{name}"}
             elif name == "ask_user":
@@ -1301,6 +1358,8 @@ class Agent:
                 result = post["result"]
             if self._v4 is not None:
                 self._v4.observe(name, args, result)
+                if name == "subagent":
+                    self._v4.note_subagent(result)
                 if name in ("declare_intent", "phase_advance") and result.get("ok"):
                     emit({"type": "step" if name == "declare_intent" else "phase",
                           "phase": self._v4.phase,
