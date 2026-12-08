@@ -34,7 +34,17 @@ from typing import Callable
 
 from scoring import ScoreResult
 
-LEVELS = ("进阶", "专家")
+LEVELS = ("进阶", "专家", "工程")
+
+# 统一附加在所有任务提示词前：评测环境没有人类在线，模型不应该停下来征询意见。
+# 实测 X4 在补上这段之前会读完 11 个文件就收尾（疑似在等用户确认），补上后正常走完
+# think→plan→build→review→deliver 并拿满分。
+STANDALONE_NOTE = """【执行方式】这是一个独立任务，没有人在线，也不会有任何人回答你的问题。
+- 不要询问、不要请求确认、不要列出几个方案让人选择、不要停下来等回复；
+- 不要只做调研就收尾：读完材料必须动手改，改完必须实际运行验证；
+- 遇到需要取舍的地方自己决定，把决定与理由写进最后的交付说明。
+
+"""
 
 # 能力维度固定用这一套，便于跨版本聚合对比。
 DIMENSIONS = (
@@ -65,7 +75,11 @@ class ScoredTask:
 
     def render_prompt(self, work_dir: Path) -> str:
         # 只替换 {work_dir}：提示词里的代码片段可能含字面花括号。
-        return self.prompt.replace("{work_dir}", str(work_dir))
+        body = self.prompt.replace("{work_dir}", str(work_dir))
+        # 任务自己已经写了执行方式说明时不重复追加。
+        if "独立任务" in body and "没有人在线" in body:
+            return body
+        return STANDALONE_NOTE + body
 
     def to_dict(self) -> dict:
         return {"id": self.id, "name": self.name, "dimension": self.dimension,
