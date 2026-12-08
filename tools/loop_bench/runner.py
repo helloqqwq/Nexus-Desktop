@@ -89,6 +89,9 @@ class Collector:
         # 卡死检测：进入"等模型输出"状态的时刻；None 表示当前不在等模型。
         # 工具执行期间不算等待，慢工具不会被误判为卡死。
         self.llm_wait_since: float | None = None
+        # 对话原文留存：每轮 assistant 文本与门禁拦截事件，便于事后复盘。
+        self.assistant_texts: list[str] = []
+        self.blocked_events: list[dict] = []
         self._secret = secret
 
     def on_event(self, payload) -> None:
@@ -104,6 +107,13 @@ class Collector:
             if self.first_token_at is None:
                 self.first_token_at = now
             return
+        if etype == "assistant_done":
+            self.assistant_texts.append(str(payload.get("text") or ""))
+        if etype == "phase" and payload.get("blocked"):
+            self.blocked_events.append({
+                "phase": str(payload.get("phase") or ""),
+                "reason": str(payload.get("reason") or "")[:200],
+            })
         if etype == "tool_start":
             self.llm_wait_since = None  # 工具执行期不计入等待
         elif etype in ("tool_end", "assistant_done"):
@@ -415,6 +425,8 @@ def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
     run.tool_counts = counts
     run.tool_calls = build_tool_calls(events)
     run.final_text_chars = len(bench_tasks.final_text(events))
+    run.assistant_texts = [bench_metrics.redact(t, secret) for t in collector.assistant_texts]
+    run.blocked_events = list(collector.blocked_events)
 
     for event in events:
         if event.get("type") == "assistant_done" and isinstance(event.get("usage"), dict):
