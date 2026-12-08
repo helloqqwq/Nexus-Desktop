@@ -43,8 +43,9 @@ from metrics import TaskRun, add_usage, empty_usage  # noqa: E402
 from scoring import Check, ScoreResult  # noqa: E402
 from suite import get_suite  # noqa: E402
 
-# 单任务墙钟预算：25 分钟。任务集里最长的任务需要多轮读写 + 自测，低于这个值会被截断。
-TASK_TIMEOUT = 1500
+# 卡死判定阈值：连续这么多秒没有任何模型输出（流式增量）就判失败。
+# 不设固定墙钟预算——本地模型受显卡限制，输出慢是正常现象。
+STALL_SECONDS = 60
 DEFAULT_MODE = "supervised"
 
 # 与基准无关、且可能接管屏幕 / 启动虚拟机 / 改系统的工具：一律从基准注册表里摘掉。
@@ -83,6 +84,9 @@ class Collector:
         self.notify_count = 0
         self.first_token_at: float | None = None   # 首个流式增量的到达时刻
         self.first_event_at: float | None = None   # 首个任意事件的到达时刻（无流式时的兜底）
+        # 卡死检测：进入"等模型输出"状态的时刻；None 表示当前不在等模型。
+        # 工具执行期间不算等待，慢工具不会被误判为卡死。
+        self.llm_wait_since: float | None = None
         self._secret = secret
 
     def on_event(self, payload) -> None:
@@ -94,10 +98,23 @@ class Collector:
         if self.first_event_at is None:
             self.first_event_at = now
         if etype in ("assistant_delta", "reasoning_delta"):
+            self.llm_wait_since = None  # 有输出，活跃
             if self.first_token_at is None:
                 self.first_token_at = now
             return
+        if etype == "tool_start":
+            self.llm_wait_since = None  # 工具执行期不计入等待
+        elif etype in ("tool_end", "assistant_done"):
+            self.llm_wait_since = now    # 接下来要等模型
+        elif etype == "state" and str(payload.get("status") or "") == "thinking":
+            self.llm_wait_since = now
         self.events.append(payload)
+
+    def stall_seconds(self) -> float:
+        """当前已连续等待模型输出多少秒（不在等待时为 0）。"""
+        if self.llm_wait_since is None:
+            return 0.0
+        return time.perf_counter() - self.llm_wait_since
 
     def record_result(self, name: str, args, result, ms: int) -> None:
         self.events.append({
@@ -300,7 +317,7 @@ def read_usage(store: Store, session_id: int) -> dict:
 
 
 def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
-             work_dir: Path, timeout: int, secret: str, loop: str = "v3") -> TaskRun:
+             work_dir: Path, stall_seconds: int, secret: str, loop: str = "v3") -> TaskRun:
     run = TaskRun(task_id=task.id, task_name=task.name, repeat=repeat,
                   work_dir=str(work_dir), dimension=task.dimension, weight=task.weight,
                   level=getattr(task, "level", "进阶"))
@@ -348,11 +365,15 @@ def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
     started = time.perf_counter()
     thread = threading.Thread(target=worker, name=f"bench-{task.id}", daemon=True)
     thread.start()
-    thread.join(timeout)
-    if thread.is_alive():
-        run.timed_out = True
-        cancel.set()
-        thread.join(15)
+    # 不设固定墙钟预算：本地模型受显卡限制，输出慢是正常的。
+    # 只判定"连续 stall_seconds 秒没有任何模型输出"这种真正卡死的情况。
+    while thread.is_alive():
+        thread.join(1.0)
+        if thread.is_alive() and collector.stall_seconds() > stall_seconds:
+            run.timed_out = True
+            cancel.set()
+            thread.join(15)
+            break
     run.wall_time = round(time.perf_counter() - started, 3)
     run.error = failure["error"]
     first = collector.first_token_at or collector.first_event_at
@@ -403,7 +424,7 @@ def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
     if run.timed_out:
         run.accepted = False
         run.score = 0.0
-        run.detail = f"超时（>{timeout}s），已记为失败并保留现场目录"
+        run.detail = f"卡死（连续 {stall_seconds}s 没有任何模型输出），已记为失败并保留现场目录"
     else:
         try:
             if hasattr(task, "score"):
@@ -453,7 +474,8 @@ def parse_args(argv=None):
     parser.add_argument("--repeat", type=int, default=1, help="每个任务重复次数")
     parser.add_argument("--tasks", default="", help="逗号分隔的任务 id，如 E1,X3；留空跑全部")
     parser.add_argument("--out", default="docs/bench", help="报告输出目录")
-    parser.add_argument("--timeout", type=int, default=TASK_TIMEOUT, help="单任务超时秒数")
+    parser.add_argument("--stall-seconds", type=int, default=STALL_SECONDS,
+                        help="连续多少秒没有任何模型输出即判卡死（默认 60）")
     parser.add_argument("--concurrency", type=int, default=1, help="并发运行的任务数")
     parser.add_argument("--api-key", default="",
                         help="显式指定 API Key（本地端点如 Ollama 用占位值）；默认读用户配置")
@@ -496,12 +518,12 @@ def select_tasks(args) -> list:
 
 
 def run_job(task, repeat: int, target: dict, mode: str, folder: Path,
-            timeout: int, secret: str, loop: str) -> TaskRun:
+            stall_seconds: int, secret: str, loop: str) -> TaskRun:
     """单个任务的独立执行单元：自带临时数据目录，跑完即清理。"""
     data_dir = Path(tempfile.mkdtemp(prefix=f"nexus-loop-bench-{task.id}-"))
     try:
         return run_task(task, repeat, target, mode, data_dir, folder,
-                        timeout, secret, loop)
+                        stall_seconds, secret, loop)
     finally:
         logging.shutdown()  # 释放插件日志句柄，否则 Windows 上临时目录删不干净
         if not cleanup_dir(data_dir):
@@ -518,7 +540,7 @@ def print_plan(args, target: dict, tasks: list, work_root: Path, out_dir: Path) 
     print(f"kind        : {target['kind'] or '(默认 openai)'}")
     print(f"mode        : {args.mode}")
     print(f"repeat      : {args.repeat}")
-    print(f"timeout     : {args.timeout}s / 任务")
+    print(f"stall       : {args.stall_seconds}s 无模型输出即判卡死")
     print(f"concurrency : {args.concurrency}")
     print(f"tasks       : {', '.join(task.id for task in tasks)}")
     print(f"work_root   : {work_root}")
@@ -598,13 +620,13 @@ def main(argv=None) -> int:
         if args.concurrency == 1:
             for task, repeat, folder in jobs:
                 report(run_job(task, repeat, target, args.mode, folder,
-                               args.timeout, secret, args.loop))
+                               args.stall_seconds, secret, args.loop))
         else:
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=args.concurrency,
                                     thread_name_prefix="bench") as pool:
                 futures = [pool.submit(run_job, task, repeat, target, args.mode,
-                                       folder, args.timeout, secret, args.loop)
+                                       folder, args.stall_seconds, secret, args.loop)
                            for task, repeat, folder in jobs]
                 for future in futures:
                     report(future.result())
@@ -634,7 +656,7 @@ def main(argv=None) -> int:
         "finished_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "harness_version": HARNESS_VERSION,
         "python": sys.version.split()[0],
-        "task_timeout": args.timeout,
+        "stall_seconds": args.stall_seconds,
         "run_id": run_id,
         "work_root": str(work_root),
         "excluded_tools": sorted(BENCH_EXCLUDED_TOOLS),

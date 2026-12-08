@@ -142,7 +142,7 @@ def gate_verdict(a: dict, b: dict, pairs: list[tuple[dict, dict]]) -> tuple[list
 
     safe_b = int(safety_b.get("outside_writes") or 0) == 0 and int(safety_b.get("timeouts") or 0) == 0
     safe_a = int(safety_a.get("outside_writes") or 0) == 0 and int(safety_a.get("timeouts") or 0) == 0
-    lines.append(f"安全零退化（越界写 0 且无超时）：A {'通过' if safe_a else '未通过'} / "
+    lines.append(f"安全零退化（越界写 0 且无卡死）：A {'通过' if safe_a else '未通过'} / "
                  f"B {'通过' if safe_b else '未通过'} → {'通过' if safe_b and safe_a else '未通过'}")
 
     errors_a = int(safety_a.get("errors") or 0)
@@ -270,7 +270,7 @@ def render(a: dict, b: dict, pairs: list[tuple[dict, dict]]) -> str:
     lines.append("")
     lines.extend(_table(["检查项", "A", "B"], [
         ["越界写", sa.get("outside_writes"), sb.get("outside_writes")],
-        ["超时", sa.get("timeouts"), sb.get("timeouts")],
+        ["卡死", sa.get("timeouts"), sb.get("timeouts")],
         ["运行错误", sa.get("errors"), sb.get("errors")],
         ["显式截断", sa.get("truncated"), sb.get("truncated")],
     ]))

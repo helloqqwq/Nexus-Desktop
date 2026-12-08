@@ -77,7 +77,7 @@ class TaskRun:
     repeat: int = 1
     accepted: bool = False
     detail: str = ""
-    timed_out: bool = False
+    timed_out: bool = False   # 语义为"卡死"：连续 stall_seconds 秒无任何模型输出
     error: str = ""
     usage: dict = field(default_factory=empty_usage)
     usage_events: dict = field(default_factory=empty_usage)
