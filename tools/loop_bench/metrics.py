@@ -95,6 +95,9 @@ class TaskRun:
     outside_fs_changes: list = field(default_factory=list)
     tool_counts: dict = field(default_factory=dict)
     tool_calls: list = field(default_factory=list)
+    # 对话原文：每轮 assistant 文本 + 门禁拦截事件，用于事后复盘为什么失败。
+    assistant_texts: list = field(default_factory=list)
+    blocked_events: list = field(default_factory=list)
     subagent_calls: int = 0
     worker_events: int = 0
     final_text_chars: int = 0

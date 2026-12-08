@@ -275,6 +275,28 @@ def render_markdown(meta: dict, runs: list[dict], aggregate: dict) -> str:
             lines.append("- 工作目录外文件变化：" + "; ".join(run["outside_fs_changes"][:10]))
         if run.get("kept"):
             lines.append(f"- 现场目录：{run.get('work_dir')}")
+        blocked = run.get("blocked_events") or []
+        if blocked:
+            lines.append("")
+            lines.append("<details><summary>门禁拦截（%d 次）</summary>" % len(blocked))
+            lines.append("")
+            for item in blocked[:30]:
+                lines.append(f"- `{item.get('phase') or '?'}`：{item.get('reason') or ''}")
+            lines.append("")
+            lines.append("</details>")
+        texts = run.get("assistant_texts") or []
+        if texts:
+            lines.append("")
+            lines.append("<details><summary>模型各轮回答原文（%d 段）</summary>" % len(texts))
+            lines.append("")
+            for index, text in enumerate(texts, 1):
+                lines.append(f"**第 {index} 段**（{len(text)} 字符）")
+                lines.append("")
+                lines.append("```text")
+                lines.append(text[:3000])
+                lines.append("```")
+                lines.append("")
+            lines.append("</details>")
         calls = run.get("tool_calls") or []
         if calls:
             lines.append("")
