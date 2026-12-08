@@ -61,13 +61,18 @@ _VERIFY_CMD = re.compile(
     re.IGNORECASE,
 )
 
-# 文本内联声明：`[build] 目标 → 完成标准` / `阶段：build`
+# 文本内联声明。模型实际会写出多种形式，全部要能识别：
+#   [build] 目标 → 完成标准
+#   【build】目标
+#   [阶段] think：只读排查
+#   阶段：build 开始改
+#   阶段=build
 _DECL_RE = re.compile(
-    r"[\[【(]\s*(think|plan|build|review|deliver)\s*[\]】)]\s*([^\n]{0,400})",
-    re.IGNORECASE,
-)
-_DECL_ALT_RE = re.compile(
-    r"(?:阶段|phase)\s*[=:：]\s*(think|plan|build|review|deliver)\b",
+    r"(?:"
+    r"[\[【(]\s*(?:阶段|phase)?\s*[\]】)]?\s*"   # [build] / 【build】 / [阶段] think
+    r"|(?:阶段|phase)\s*[：:=]\s*"              # 阶段：build / phase=build
+    r")"
+    r"(think|plan|build|review|deliver)\s*[\]】)]?[：:、\s]*(.*)",
     re.IGNORECASE,
 )
 _ARROW_RE = re.compile(r"\s*(?:→|->|=>|—>|：|:)\s*")
@@ -127,15 +132,10 @@ class V4State:
         if not text:
             return None
         match = _DECL_RE.search(text)
-        body = ""
-        if match:
-            phase = match.group(1).lower()
-            body = (match.group(2) or "").strip()
-        else:
-            alt = _DECL_ALT_RE.search(text)
-            if not alt:
-                return None
-            phase = alt.group(1).lower()
+        if not match:
+            return None
+        phase = match.group(1).lower()
+        body = (match.group(2) or "").strip()
         parts = _ARROW_RE.split(body, maxsplit=1)
         goal = parts[0].strip() if parts else ""
         done_when = parts[1].strip() if len(parts) > 1 else ""
