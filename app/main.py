@@ -646,15 +646,18 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         """V4 代码层门禁：内联声明、分级拦截、阶段、规划、验证、零改动交付。"""
         from app.core.loop_v4.state import V4State
 
-        # 分级门禁：低风险单文件写入零开销，高风险才强制声明。
+        # 分级门禁：低风险写入零开销，只有删除/覆盖/回滚才强制声明。
         low = V4State()
         assert low.gate("fs_write", {"path": "a.py"}) is None, "单文件写入未声明也应放行"
         assert low.gate("shell_exec", {"command": "ls -la"}) is None, "只读命令应放行"
         assert low.gate("fs_delete", {"path": "a.py"}) is not None, "删除未声明应被拒绝"
         assert low.gate("shell_exec", {"command": "rm -rf build"}) is not None, \
             "高风险命令未声明应被拒绝"
+        # 连续改两个文件都不该被打断（多文件由计划文档门禁约束，不是声明门禁）。
         low.observe("fs_write", {"path": "a.py"}, {"ok": True})
-        assert low.gate("fs_write", {"path": "b.py"}) is not None, "改新文件未声明应被拒绝"
+        assert low.gate("fs_write", {"path": "b.py"}) is None, "改第二个文件未声明也应放行"
+        low.observe("fs_write", {"path": "b.py"}, {"ok": True})
+        assert low.gate("fs_write", {"path": "c.py"}) is not None, "改第三个文件应要求计划文档"
 
         # 文本内联声明：零额外轮次。
         text = V4State()

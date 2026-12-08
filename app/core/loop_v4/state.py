@@ -151,13 +151,14 @@ class V4State:
 
     # ---------------- 门禁 ----------------
     def _is_high_risk(self, name: str, path: str, command: str) -> bool:
-        """高风险操作：删除、覆盖、版本库回滚、修改新文件。"""
+        """高风险操作：删除、覆盖、版本库回滚。
+
+        改新文件不算高风险：改第 3 个新文件由"多文件需计划文档"门禁约束，
+        计划文档本身就是声明，不需要再单独拦一次。
+        """
         if name in DELETE_TOOLS:
             return True
         if name in SHELL_TOOLS and _RISKY_CMD.search(command):
-            return True
-        if path and path not in self.mutated and len(self.mutated) >= 1:
-            # 已经在改文件了，又去动另一个新文件：属于扩面，需要声明。
             return True
         return False
 
@@ -177,12 +178,12 @@ class V4State:
 
         high_risk = self._is_high_risk(name, path, command)
 
-        # 分级门禁：只有高风险操作才强制先声明，低风险单文件写入零开销。
+        # 分级门禁：只有高风险操作才强制先声明，低风险写入零开销。
         if high_risk and self.intent is None:
             self.blocked += 1
             return self._deny(
-                "这是高风险操作（删除、覆盖、版本库回滚或改新文件），V4 要求先声明 STEP。",
-                "在回答里写一行声明再动手，例如：[build] 目标 → 完成标准。")
+                "这是高风险操作（删除、覆盖或版本库回滚），V4 要求先声明 STEP。",
+                "在回答开头加一行声明再重试，例如：[build] 清理旧产物 → 目录只剩新版文件")
 
         # 阶段约束只对"声明过阶段"的模型生效：从不声明时不打断低风险写入，
         # 避免把五步协议变成每个动作都要交税。
@@ -370,10 +371,11 @@ def prompt_suffix() -> str:
         "阶段顺序：think（只读排查）→ plan（写计划文档）→ build（改产物）"
         "→ review（实际运行验证）→ deliver（交付）。\n"
         "### 2. 会被直接拒绝的操作\n"
-        "- 删除文件、覆盖/回滚版本库、改第 2 个及以上新文件，却没有任何声明；\n"
+        "- 删除文件、覆盖或回滚版本库，却没有任何声明；\n"
         f"- 已修改 {PLAN_AFTER_FILES} 个文件后继续改新文件，却没有先写计划文档"
         "（.md/.txt：改哪些文件、每步做什么、怎么验证）；\n"
         "- 声明了 think/plan 阶段却去改产物。\n"
+        "被拒绝时按提示在回答开头补一行声明再重试，不要重复同一个调用。\n"
         "### 3. 交付前必须满足\n"
         "- 改过产物就必须实际跑一次验证（pytest / unittest / 执行脚本 / diff 等），"
         "把命令与结果写进回答；没验证就收尾会被打回。\n"
