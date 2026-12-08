@@ -667,8 +667,9 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         assert text.intent["done_when"] == "全部调用点显式传参"
         assert text.declared == 1 and text.steps == 1
         assert text.gate("fs_write", {"path": "a.py"}) is None, "声明 build 后应放行"
+        # 阶段是自我标签，不阻断写入：声明 think 排查完直接写也不会被拒。
         assert text.note_text("阶段：think 先排查") == "think"
-        assert text.gate("fs_write", {"path": "b.py"}) is not None, "声明 think 后应拒绝写"
+        assert text.gate("fs_write", {"path": "b.py"}) is None, "think 阶段写入不应被拒"
 
         plan = V4State()
         plan.note_text("[plan] 梳理改动范围 → 列出待改文件")

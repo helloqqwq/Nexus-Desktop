@@ -185,14 +185,9 @@ class V4State:
                 "这是高风险操作（删除、覆盖或版本库回滚），V4 要求先声明 STEP。",
                 "在回答开头加一行声明再重试，例如：[build] 清理旧产物 → 目录只剩新版文件")
 
-        # 阶段约束只对"声明过阶段"的模型生效：从不声明时不打断低风险写入，
-        # 避免把五步协议变成每个动作都要交税。
-        if self.intent is not None and self.phase not in MUTATION_PHASES:
-            self.blocked += 1
-            return self._deny(
-                f"当前处于 {self.phase} 阶段，只有 build / deliver 阶段可以修改产物。",
-                "在回答里把阶段改成 build 再写文件。")
-
+        # 阶段只是自我标签，不阻断写入：模型声明 think 排查完后常常忘记改成
+        # build，若因此拒绝写入会把正常的"先读后写"流程卡死。阶段由提示词引导，
+        # 代码层只在下面真正危险的地方拦截。
         if name in SHELL_TOOLS and self.phase == "plan" and _WRITE_CMD.search(command):
             self.blocked += 1
             return self._deny(
@@ -368,13 +363,13 @@ def prompt_suffix() -> str:
         "\n\n## V4 执行协议（代码层会校验）\n"
         "### 1. 每个 STEP 开头写一行声明（写在回答里，不要为此单独调工具）\n"
         "格式：`[阶段] 目标 → 完成标准`\n"
-        "阶段顺序：think（只读排查）→ plan（写计划文档）→ build（改产物）"
+        "阶段用来理清思路，顺序建议：think（只读排查）→ plan（定方案）→ build（改产物）"
         "→ review（实际运行验证）→ deliver（交付）。\n"
+        "**排查完要立刻把阶段写成 build 并动手改；阶段本身不限制你写文件。**\n"
         "### 2. 会被直接拒绝的操作\n"
         "- 删除文件、覆盖或回滚版本库，却没有任何声明；\n"
         f"- 已修改 {PLAN_AFTER_FILES} 个文件后继续改新文件，却没有先写计划文档"
         "（.md/.txt：改哪些文件、每步做什么、怎么验证）；\n"
-        "- 声明了 think/plan 阶段却去改产物。\n"
         "被拒绝时按提示在回答开头补一行声明再重试，不要重复同一个调用。\n"
         "### 3. 交付前必须满足\n"
         "- 改过产物就必须实际跑一次验证（pytest / unittest / 执行脚本 / diff 等），"
