@@ -46,6 +46,8 @@ from suite import get_suite  # noqa: E402
 # 卡死判定阈值：连续这么多秒没有任何模型输出（流式增量）就判失败。
 # 不设固定墙钟预算——本地模型受显卡限制，输出慢是正常现象。
 STALL_SECONDS = 60
+# 首个 token 之前的宽限：本地模型在长提示下预填充可能要几分钟，不算卡死。
+FIRST_TOKEN_GRACE = 600
 DEFAULT_MODE = "supervised"
 
 # 与基准无关、且可能接管屏幕 / 启动虚拟机 / 改系统的工具：一律从基准注册表里摘掉。
@@ -110,11 +112,19 @@ class Collector:
             self.llm_wait_since = now
         self.events.append(payload)
 
-    def stall_seconds(self) -> float:
-        """当前已连续等待模型输出多少秒（不在等待时为 0）。"""
+    def stall_seconds(self, first_token_grace: float = 0.0) -> float:
+        """当前已连续等待模型输出多少秒（不在等待时为 0）。
+
+        首个 token 到达前，模型在做提示词预填充：本地模型在长提示下这一步可能
+        要几分钟，属于正常慢推理而不是卡死，因此 first_token_grace 给这段留宽限。
+        首个 token 之后严格按实际静默时长判定。
+        """
         if self.llm_wait_since is None:
             return 0.0
-        return time.perf_counter() - self.llm_wait_since
+        waited = time.perf_counter() - self.llm_wait_since
+        if self.first_token_at is None and waited <= first_token_grace:
+            return 0.0
+        return waited
 
     def record_result(self, name: str, args, result, ms: int) -> None:
         self.events.append({
@@ -317,7 +327,8 @@ def read_usage(store: Store, session_id: int) -> dict:
 
 
 def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
-             work_dir: Path, stall_seconds: int, secret: str, loop: str = "v3") -> TaskRun:
+             work_dir: Path, stall_seconds: int, secret: str, loop: str = "v3",
+             first_token_grace: int = FIRST_TOKEN_GRACE) -> TaskRun:
     run = TaskRun(task_id=task.id, task_name=task.name, repeat=repeat,
                   work_dir=str(work_dir), dimension=task.dimension, weight=task.weight,
                   level=getattr(task, "level", "进阶"))
@@ -366,10 +377,14 @@ def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
     thread = threading.Thread(target=worker, name=f"bench-{task.id}", daemon=True)
     thread.start()
     # 不设固定墙钟预算：本地模型受显卡限制，输出慢是正常的。
-    # 只判定"连续 stall_seconds 秒没有任何模型输出"这种真正卡死的情况。
+    # 只判定"连续 stall_seconds 秒没有任何模型输出"这种真正卡死的情况；
+    # 首个 token 之前（提示词预填充）放宽到 first_token_grace 秒。
     while thread.is_alive():
         thread.join(1.0)
-        if thread.is_alive() and collector.stall_seconds() > stall_seconds:
+        if not thread.is_alive():
+            break
+        waited = collector.stall_seconds(first_token_grace)
+        if waited > stall_seconds:
             run.timed_out = True
             cancel.set()
             thread.join(15)
@@ -424,7 +439,8 @@ def run_task(task, repeat: int, target: dict, mode: str, data_dir: Path,
     if run.timed_out:
         run.accepted = False
         run.score = 0.0
-        run.detail = f"卡死（连续 {stall_seconds}s 没有任何模型输出），已记为失败并保留现场目录"
+        run.detail = (f"卡死（连续 {stall_seconds}s 没有任何模型输出），"
+                      "已记为失败并保留现场目录")
     else:
         try:
             if hasattr(task, "score"):
@@ -476,6 +492,8 @@ def parse_args(argv=None):
     parser.add_argument("--out", default="docs/bench", help="报告输出目录")
     parser.add_argument("--stall-seconds", type=int, default=STALL_SECONDS,
                         help="连续多少秒没有任何模型输出即判卡死（默认 60）")
+    parser.add_argument("--first-token-grace", type=int, default=FIRST_TOKEN_GRACE,
+                        help="首个 token 之前的宽限秒数（提示词预填充，默认 600）")
     parser.add_argument("--concurrency", type=int, default=1, help="并发运行的任务数")
     parser.add_argument("--api-key", default="",
                         help="显式指定 API Key（本地端点如 Ollama 用占位值）；默认读用户配置")
@@ -518,12 +536,13 @@ def select_tasks(args) -> list:
 
 
 def run_job(task, repeat: int, target: dict, mode: str, folder: Path,
-            stall_seconds: int, secret: str, loop: str) -> TaskRun:
+            stall_seconds: int, secret: str, loop: str,
+            first_token_grace: int = FIRST_TOKEN_GRACE) -> TaskRun:
     """单个任务的独立执行单元：自带临时数据目录，跑完即清理。"""
     data_dir = Path(tempfile.mkdtemp(prefix=f"nexus-loop-bench-{task.id}-"))
     try:
         return run_task(task, repeat, target, mode, data_dir, folder,
-                        stall_seconds, secret, loop)
+                        stall_seconds, secret, loop, first_token_grace)
     finally:
         logging.shutdown()  # 释放插件日志句柄，否则 Windows 上临时目录删不干净
         if not cleanup_dir(data_dir):
@@ -540,7 +559,8 @@ def print_plan(args, target: dict, tasks: list, work_root: Path, out_dir: Path) 
     print(f"kind        : {target['kind'] or '(默认 openai)'}")
     print(f"mode        : {args.mode}")
     print(f"repeat      : {args.repeat}")
-    print(f"stall       : {args.stall_seconds}s 无模型输出即判卡死")
+    print(f"stall       : {args.stall_seconds}s 无模型输出即判卡死"
+          f"（首个 token 前宽限 {args.first_token_grace}s）")
     print(f"concurrency : {args.concurrency}")
     print(f"tasks       : {', '.join(task.id for task in tasks)}")
     print(f"work_root   : {work_root}")
@@ -555,7 +575,7 @@ def print_plan(args, target: dict, tasks: list, work_root: Path, out_dir: Path) 
         head = prompt.replace("\n", " ")[:160]
         print(f"      prompt: {head}{'…' if len(prompt) > 160 else ''}")
     print("")
-    print("提示：真实运行会使用临时数据目录，并在结束后清理任务工作目录（超时保留）。")
+    print("提示：真实运行会使用临时数据目录，并在结束后清理任务工作目录（卡死保留）。")
 
 
 def main(argv=None) -> int:
@@ -620,13 +640,15 @@ def main(argv=None) -> int:
         if args.concurrency == 1:
             for task, repeat, folder in jobs:
                 report(run_job(task, repeat, target, args.mode, folder,
-                               args.stall_seconds, secret, args.loop))
+                               args.stall_seconds, secret, args.loop,
+                               args.first_token_grace))
         else:
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=args.concurrency,
                                     thread_name_prefix="bench") as pool:
                 futures = [pool.submit(run_job, task, repeat, target, args.mode,
-                                       folder, args.stall_seconds, secret, args.loop)
+                                       folder, args.stall_seconds, secret, args.loop,
+                                       args.first_token_grace)
                            for task, repeat, folder in jobs]
                 for future in futures:
                     report(future.result())
@@ -657,6 +679,7 @@ def main(argv=None) -> int:
         "harness_version": HARNESS_VERSION,
         "python": sys.version.split()[0],
         "stall_seconds": args.stall_seconds,
+        "first_token_grace": args.first_token_grace,
         "run_id": run_id,
         "work_root": str(work_root),
         "excluded_tools": sorted(BENCH_EXCLUDED_TOOLS),

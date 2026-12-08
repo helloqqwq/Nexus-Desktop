@@ -82,6 +82,7 @@ def render_markdown(meta: dict, runs: list[dict], aggregate: dict) -> str:
         ("harness", meta.get("harness_version")),
         ("python", meta.get("python")),
         ("卡死阈值(s)", meta.get("stall_seconds", 60)),
+        ("首 token 宽限(s)", meta.get("first_token_grace", 600)),
         ("禁用工具", ", ".join(meta.get("excluded_tools") or []) or "(无)"),
         ("价格表", _pricing_text(meta.get("pricing") or {})),
         ("凭据", "NEXUS_API_KEY 环境变量注入，未落盘、未记录"),
