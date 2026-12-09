@@ -30,6 +30,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from . import audit as runtime_audit
+from .computer_profiles import ComputerProfiles, agent_role
 from .sandbox_proto import append_jsonl, atomic_json, read_json, read_jsonl
 from .computer_runtime import GUEST_PATH as COMPUTER_PATH
 from .computer_runtime import GUEST_ROOT as COMPUTER_TOOLS
@@ -354,6 +355,8 @@ class SandboxManager:
         self.config = config
         self._emit = emit
         self.runtime = RuntimeManager(config)
+        # 多台可命名电脑的档案：关闭沙盒后工作区仍保留在宿主数据目录。
+        self.profiles = ComputerProfiles(config)
         self._lock = threading.RLock()
         self._queue_lock = threading.Lock()
         self._cap_cache: dict = {}
@@ -562,6 +565,19 @@ class SandboxManager:
         with self._lock:
             return dict(self._run or {})
 
+    def _profile_info(self, run: dict | None) -> dict:
+        ident = str((run or {}).get("profile_id") or "")
+        record = self.profiles.get(ident) if ident else None
+        if record is None:
+            return {}
+        return {
+            "id": record["id"], "name": record["name"],
+            "roles": record["roles"],
+            "saved_bytes": record["saved_bytes"],
+            "saved_files": record["saved_files"],
+            "last_saved_at": record["last_saved_at"],
+        }
+
     def status(self, lightweight: bool = False) -> dict:
         run = self._run_snapshot()
         with self._lock:
@@ -592,7 +608,7 @@ class SandboxManager:
             "runtime": runtime,
             "active": bool(run),
             "cleaning": cleaning,
-            "persistent_output": False,
+            "persistent_output": bool(run and run.get("profile_id")),
             "disk_budget_gb": 5,
             "disk_used_gb": disk.get("used_gb"),
             "disk_free_gb": disk.get("free_gb"),
@@ -604,6 +620,10 @@ class SandboxManager:
             "start_detail": start_detail,
             "start_elapsed": max(0, round(time.time() - start_at, 1)) if start_at else 0,
             "run_id": run.get("id", ""),
+            "profile": self._profile_info(run),
+            "profiles": self.profiles.list(),
+            "profile_saved": bool(run.get("saved")),
+            "profile_discard": bool(run.get("discard")),
             "network": bool(run.get("network")),
             "task": run.get("task", ""),
             "started_at": run.get("started_at", 0),
@@ -1114,6 +1134,12 @@ class SandboxManager:
             "network": False,
             "task": "",
         }
+        saved = read_json(root / "run.json") or {}
+        run["profile_id"] = str(saved.get("profile_id") or "")
+        run["profile_name"] = str(saved.get("profile_name") or "")
+        run["saved"] = False
+        run["saved_at"] = 0.0
+        run["discard"] = False
         with self._lock:
             self._run = run
             self._last_heartbeat = time.time()
@@ -1137,7 +1163,8 @@ class SandboxManager:
 
     def start(self, files: list | None = None, task: str = "",
               network: bool = False, explicit: bool = False,
-              directories: list | None = None, prepare_runtime: bool = True) -> dict:
+              directories: list | None = None, prepare_runtime: bool = True,
+              profile: str = "") -> dict:
         with self._lock:
             if self._cleaning:
                 return {"ok": False, "code": "cleaning", "cleaning": True,
@@ -1159,6 +1186,10 @@ class SandboxManager:
                     "error": "；".join(check["blockers"]),
                     "warnings": check.get("warnings") or [],
                     "files": check.get("files") or []}
+        try:
+            profile_rec = self.profiles.resolve(profile, role=agent_role())
+        except Exception as exc:
+            return {"ok": False, "error": f"无法准备电脑档案：{exc}"}
         baseline, baseline_complete = self._query_session_processes()
         with self._lock:
             self._session_baseline = set(baseline) if baseline_complete else set()
@@ -1183,6 +1214,11 @@ class SandboxManager:
             "network": bool(network),
             "started_at": time.time(),
             "memory_mb": cap.get("memory_mb") or 4096,
+            "profile_id": profile_rec["id"],
+            "profile_name": profile_rec["name"],
+            "saved": False,
+            "saved_at": 0.0,
+            "discard": False,
         }
         with self._lock:
             self._run = run
@@ -1192,7 +1228,14 @@ class SandboxManager:
         self._start_at = time.time()
         self._set_state("preparing", "正在准备独立运行环境…")
         try:
-            self._start_progress("copy_files", "正在复制本次选择的文件与项目…")
+            if profile_rec.get("saved_files"):
+                self._start_progress(
+                    "copy_files",
+                    f"正在导入电脑档案「{profile_rec['name']}」的工作区…")
+            else:
+                self._start_progress("copy_files", "正在复制本次选择的文件与项目…")
+            self.profiles.export_to_run(
+                profile_rec["id"], root / "work", root / "out")
             inputs = self._copy_inputs(files or [], root / "payload", explicit)
             directories_copied = self._copy_directories(
                 directories or [], root / "work", explicit)
@@ -1204,6 +1247,8 @@ class SandboxManager:
             atomic_json(root / "run.json", {
                 "id": run_id, "started_at": run["started_at"],
                 "network": run["network"], "task": run["task"],
+                "profile_id": run["profile_id"],
+                "profile_name": run["profile_name"],
                 "inputs": [{"name": item["name"], "size": item["size"],
                             "sandbox_path": item["sandbox_path"]}
                            for item in inputs],
@@ -1225,6 +1270,8 @@ class SandboxManager:
                 "inputs": [{"name": item["name"], "size": item["size"],
                             "path": item["sandbox_path"]} for item in inputs],
             })
+            self.profiles.log(profile_rec["id"], "start", run_id=run_id,
+                             network=bool(network))
         except Exception as exc:
             self._set_state("error", str(exc))
             return {"ok": False, "error": str(exc), "run_id": run_id,
@@ -1278,12 +1325,17 @@ class SandboxManager:
             "work_dir": f"{_EXCHANGE}\\work",
             "out_dir": f"{_EXCHANGE}\\out",
             "host_out": str(root / "out"),
-            "persistent_output": False,
+            "persistent_output": bool(profile_rec),
+            "profile": self._profile_info(run),
             "inputs": inputs,
             "directories": directories_copied,
             "runtime": self.runtime.status(),
             "network": run["network"],
-            "output": "模型电脑已就绪。项目位于 work/projects，输入文件可从 payload 复制到 work；Node.js/Python 位于 C:\\NexusTools。可在电脑内执行命令、管理文件、安装软件和操作界面。关闭电脑后系统改动与本次文件副本全部删除，只有显式导出的 out 副本会保留。",
+            "output": (
+                f"模型电脑「{profile_rec['name']}」已就绪，工作区已从档案导入。"
+                "项目位于 work/projects，输入文件可从 payload 复制到 work；"
+                "Node.js/Python 位于 C:\\NexusTools。完成后调用 computer_run_summary，"
+                "再用 ask_user 询问是否保存，保存后本次工作区会保留到下次启动。"),
         }
 
     def wait_ready(self, timeout: float = 90) -> dict:
@@ -1795,7 +1847,104 @@ class SandboxManager:
             self._session_pids = set(self._session_known_pids) & set(current)
         return sorted(self._session_pids)
 
-    def stop(self) -> dict:
+    # ---------------- 电脑档案 ----------------
+    def list_profiles(self) -> dict:
+        return {"ok": True, "items": self.profiles.list()}
+
+    def create_profile(self, name: str = "", roles: list | None = None) -> dict:
+        record = self.profiles.create(name, roles)
+        return {"ok": True, "profile": record, "items": self.profiles.list()}
+
+    def update_profile(self, ident: str, name: str | None = None,
+                       roles: list | None = None) -> dict:
+        if not str(ident or "").strip():
+            return {"ok": False, "error": "缺少电脑档案 ID 或名称。"}
+        record = self.profiles.update(ident, name, roles)
+        if not record:
+            return {"ok": False, "error": f"找不到电脑档案：{ident}"}
+        return {"ok": True, "profile": record, "items": self.profiles.list()}
+
+    def delete_profile(self, ident: str) -> dict:
+        record = self.profiles.get(ident)
+        if record is None:
+            return {"ok": False, "error": f"找不到电脑档案：{ident}"}
+        run = self._run_snapshot()
+        if run and run.get("profile_id") == record["id"]:
+            return {"ok": False, "error": "这台电脑正在运行，请先关闭再删除档案。"}
+        removed = self.profiles.delete(record["id"])
+        return {"ok": True, "deleted": removed, "items": self.profiles.list()}
+
+    def run_summary(self) -> dict:
+        run = self._run_snapshot()
+        if not run:
+            return {"ok": False, "error": "当前没有运行中的模型电脑。"}
+        ident = str(run.get("profile_id") or "")
+        if not ident:
+            return {"ok": False, "error": "当前电脑没有关联档案，无法保存。"}
+        data = self.profiles.summary(ident, Path(run["root"]),
+                                     float(run.get("started_at") or 0))
+        data.update({"run_id": run.get("id"), "saved": bool(run.get("saved")),
+                     "discarded": bool(run.get("discard"))})
+        return data
+
+    def save_run(self) -> dict:
+        """把本次工作的 work/out 保存回档案，不关闭电脑。"""
+        run = self._run_snapshot()
+        if not run:
+            return {"ok": False, "error": "当前没有运行中的模型电脑。"}
+        if run.get("discard"):
+            return {"ok": False, "error": "本次改动已被标记为丢弃；请重新启动电脑再保存。"}
+        ident = str(run.get("profile_id") or "")
+        if not ident:
+            return {"ok": False, "error": "当前电脑没有关联档案，无法保存。"}
+        result = self.profiles.import_run(ident, Path(run["root"]))
+        if result.get("ok"):
+            with self._lock:
+                current = self._run or {}
+                current["saved"] = True
+                current["saved_at"] = time.time()
+                current["discard"] = False
+            result["profile_name"] = run.get("profile_name") or ""
+            self._emit_state()
+        return result
+
+    def discard_run(self) -> dict:
+        """标记本次改动不保存；关闭后档案保持上一次保存的状态。"""
+        run = self._run_snapshot()
+        if not run:
+            return {"ok": False, "error": "当前没有运行中的模型电脑。"}
+        if not run.get("profile_id"):
+            return {"ok": False, "error": "当前电脑没有关联档案。"}
+        with self._lock:
+            current = self._run or {}
+            current["discard"] = True
+            current["saved"] = False
+        self.profiles.log(str(run.get("profile_id")), "discard",
+                          run_id=run.get("id"))
+        self._emit_state()
+        return {"ok": True, "discarded": True,
+                "profile_name": run.get("profile_name") or "",
+                "message": "已标记丢弃本次改动；关闭后档案保持上一次保存的内容。"}
+
+    def _save_before_close(self, run: dict) -> dict:
+        ident = str(run.get("profile_id") or "")
+        if not ident or run.get("discard"):
+            return {}
+        if run.get("saved") and not self.profiles.has_changes_since(
+                Path(run["root"]), float(run.get("saved_at") or 0)):
+            return {}
+        self._set_state(
+            "cleaning",
+            f"正在保存电脑档案「{run.get('profile_name') or ''}」…")
+        result = self.profiles.import_run(ident, Path(run["root"]))
+        if result.get("ok"):
+            with self._lock:
+                run["saved"] = True
+                run["saved_at"] = time.time()
+            result["profile_name"] = run.get("profile_name") or ""
+        return result
+
+    def stop(self, discard: bool = False) -> dict:
         """关闭模型电脑；目录仍被占用时转入后台自动清理，不要求用户再操作。"""
         run = self._run_snapshot()
         with self._lock:
@@ -1803,6 +1952,10 @@ class SandboxManager:
                 return {"ok": True, "cleaning": True, "state": "cleaning",
                         "message": "正在清理模型电脑的临时文件，无需手动操作。"}
             self._stop_requested = True
+            if run and discard:
+                current = self._run or {}
+                current["discard"] = True
+                current["saved"] = False
         if not run:
             stale = list(self.root.glob("20*"))
             for root in stale:
@@ -1828,10 +1981,28 @@ class SandboxManager:
             self._kill_pid(pid, timeout=6)
         with self._lock:
             self._proc = None
+        save_result: dict = {}
+        try:
+            save_result = self._save_before_close(run)
+        except Exception as exc:
+            log.warning("关闭前保存电脑档案失败：%s", exc)
+            save_result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        saved = bool(save_result.get("ok"))
+        profile_name = str(run.get("profile_name") or "")
+        if saved:
+            summary = f"模型电脑已关闭，电脑档案「{profile_name}」已保存。"
+        elif run.get("discard"):
+            summary = "模型电脑已关闭，本次改动已丢弃。"
+        elif save_result.get("error"):
+            summary = f"模型电脑已关闭，但保存失败：{save_result['error']}"
+        else:
+            summary = "模型电脑已关闭，本次临时文件已全部清除。"
         if self._cleanup_run(run):
             self._finish_cleanup(run)
-            return {"ok": True, "persistent_output": False, "state": "stopped",
-                    "output": "模型电脑已关闭，本次临时文件已全部清除。"}
+            return {"ok": True, "persistent_output": saved, "state": "stopped",
+                    "output": summary, "saved": saved, "save": save_result,
+                    "discarded": bool(run.get("discard")),
+                    "profile": self._profile_info(run)}
         # 系统释放映射目录通常需要几秒到几分钟；交给后台清理线程反复重试，
         # 期间界面保持“正在清理”，用户不需要再点任何按钮。
         self._set_state("cleaning", "模型电脑已关闭，正在自动清理临时文件…")
@@ -1841,7 +2012,10 @@ class SandboxManager:
             self._cleanup_thread = thread
         thread.start()
         return {"ok": True, "cleaning": True, "state": "cleaning",
-                "message": "模型电脑已关闭，临时文件正在后台自动清理，无需手动操作。"}
+                "message": summary + "临时文件正在后台自动清理，无需手动操作。",
+                "saved": saved, "save": save_result,
+                "discarded": bool(run.get("discard")),
+                "profile": self._profile_info(run)}
 
     @staticmethod
     def _sandbox_env_ids() -> list[str] | None:
@@ -1926,7 +2100,7 @@ class SandboxManager:
             self._cleaning = False
             self._cleanup_thread = None
             self._cleanup_started_at = 0.0
-        self._set_state("stopped", "模型电脑已关闭；本次全部临时文件已清除。")
+        self._set_state("stopped", "模型电脑已关闭；临时文件已清除，电脑档案仍保留。")
         log.info("模型电脑临时目录已清理：%s", run.get("root"))
 
     def _cleanup_janitor(self, run: dict, wsb: str) -> None:
