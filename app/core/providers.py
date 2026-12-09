@@ -19,12 +19,11 @@ BUILTIN_PROVIDERS: list[dict] = [
         "base_url": "https://api.xiaomimimo.com/v1",
         "key_url": "https://platform.xiaomimimo.com/#/console/api-keys",
         "docs_url": "https://mimo.mi.com/docs/zh-CN/quick-start/summary/model",
-        "note": "V2 Pro / Omni / V2.6",
+        "note": "V2.6 Pro / Flash / UltraSpeed",
         "models": [
-            {"id": "mimo-v2-pro", "label": "MiMo V2 Pro", "desc": "Agent 旗舰，1M 上下文"},
-            {"id": "mimo-v2-omni", "label": "MiMo V2 Omni", "desc": "全模态 Agent，256K 上下文"},
             {"id": "mimo-v2.6-pro", "label": "MiMo V2.6 Pro", "desc": "旗舰推理，全模态，1M 上下文"},
-            {"id": "mimo-v2.6-flash", "label": "MiMo V2.6 Flash", "desc": "高性价比，1M 上下文"},
+            {"id": "mimo-v2.6-flash", "label": "MiMo V2.6 Flash", "desc": "高性价比，全模态，1M 上下文"},
+            {"id": "mimo-v2.6-pro-ultraspeed", "label": "MiMo V2.6 Pro UltraSpeed", "desc": "旗舰性能，最高 20 倍输出（Token Plan）"},
         ],
     },
     {
