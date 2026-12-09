@@ -39,9 +39,11 @@ Windows 10 / 11 · 安装即用 · 数据本地加密 · MIT 开源
 
 ## 界面演示
 
-![Nexus 界面演示](docs/screenshots/nexus-demo.gif)
+[![Nexus 界面演示](docs/screenshots/nexus-demo.gif)](https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.4.0/Nexus-Demo-0.4.0-zh.mp4)
 
 40 秒实录：Agent 循环 V4、模型电脑与插件系统。一句需求先规划、并行子代理审查；切到模型电脑在一次性沙箱里跑命令、开浏览器；最后看插件面板、用量与系统监控。
+
+点击画面或访问 [MP4 演示视频（中文）](https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.4.0/Nexus-Demo-0.4.0-zh.mp4)。
 
 ## Agent 循环 V4 与模型电脑（0.4.0）
 
@@ -230,6 +232,8 @@ Windows 10 / 11 · Installer included · Local encryption · MIT licensed
 
 - **Your data stays here.** Conversations, settings, and API keys are encrypted on disk; the master key is bound to your Windows account via DPAPI. No cloud account, no telemetry.
 - **It really operates the PC.** Windows UI Automation reads the accessibility tree, finds controls, then clicks and types — no screenshot guessing, no blind coordinates.
+- **Complex work has a process.** Agent loop V4 uses five stages, with query / explore / plan / build / review sub-agents that can run in parallel. Any file change must pass an independent review and security check.
+- **Risky work goes into a sandbox.** Model computer is a separate Windows workspace, offline by default. Closing it erases installs, sign-ins, screenshots and temp files; only explicit exports are kept.
 - **It grows through plugins.** Drop a plugin folder or ZIP into `Plugins` and it hot-loads within seconds. Plugins can add tools, skills, commands, panels, and main-window UI. The built-in Plugin Creator lets the AI write a new plugin for you.
 
 ### How it differs
@@ -244,9 +248,20 @@ Windows 10 / 11 · Installer included · Local encryption · MIT licensed
 
 ### Demo
 
-![Nexus demo](docs/screenshots/nexus-demo-en.gif)
+[![Nexus demo](docs/screenshots/nexus-demo-en.gif)](https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.4.0/Nexus-Demo-0.4.0-en.mp4)
 
 A 40-second recording of Agent loop V4, the model computer and the plugin system: plan and review with sub-agents, run commands and a browser inside a disposable sandbox, then browse plugin panels, usage and system monitor.
+
+Click the preview or open the [MP4 demo (English)](https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.4.0/Nexus-Demo-0.4.0-en.mp4).
+
+### Agent loop V4 and Model computer (0.4.0)
+
+- **Five-stage delivery**: understand → plan → build → review → deliver. Check facts before acting, ask when something is ambiguous, write a plan for complex work, and verify every original requirement before delivery.
+- **Five sub-agents**: `query` / `explore` / `plan` / `build` / `review`, each with its own context, with parallel `tasks`, `after` dependencies, and in-batch `agent_message`.
+- **Independent review**: any file change must pass an independent review and security check before delivery. Simple requests can go straight to work; the full process takes over once changes spread across files.
+- **Model computer**: a dedicated Windows workspace in the right panel for commands, files, Node.js/Python, software installs, and window control, with live view and activity log.
+- **Disposable sandbox**: its own temporary filesystem and registry, no host mouse or keyboard capture, offline by default with clipboard, microphone, camera and printing off. Closing it erases installs, sign-ins, screenshots and temp files; only explicit exports are kept.
+- **Upgrade guide**: download, install and restart in one pass; the what's-new page follows the running version; the portable build upgrades in place and keeps data and plugins.
 
 ### Plugin system (0.3.0)
 
@@ -290,6 +305,9 @@ Installer plugin folder: `%APPDATA%\Nexus\Plugins`. Portable: `Plugins` next to 
 | Skills & prompts | Call reusable skills with `/`; multiple Markdown system prompts with live preview; stable preferences are remembered and editable |
 | Plugins | Drop-in `Plugins` folder: a folder or ZIP loads in about 4 seconds; plugins can add tools, skills, prompts, commands, panels, and main-window UI; panels support tabs, drag, resize, and minimize; Plugin Creator and a complete plugin API are built in |
 | Computer Control | Only desktop control tools are available while the screen is controlled; file edits and commands wait until control is returned; `Esc` takes the mouse and keyboard back without ending the chat |
+| Agent loop V4 | Five stages — understand / plan / build / review / deliver; query / explore / plan / build / review sub-agents, parallel `tasks`, `after` dependencies and in-batch `agent_message`; file changes require independent review and security checks |
+| Model computer | A separate Windows workspace in the right panel, a disposable sandbox for commands, files, Node / Python, software installs and UI control; offline by default, erased on close, only exports kept |
+| Desktop experience | Chat sidebar sorting and workspace grouping, settings search, narrow-window top bar, automatic game guard |
 | Full history | Every message is paged in with a progress indicator; tool arguments, results, and reasoning are stored encrypted and can be expanded in history |
 | Runtime permissions | Safe (read-only) / Supervised (commands and app launches need approval; file writes do not) / Full access (autonomous; you bear the risk) |
 | Auto update | Reads `update.json` from a self-hosted service first, or checks GitHub Releases for a configured `owner/repo`; SHA-256 verified before install |
