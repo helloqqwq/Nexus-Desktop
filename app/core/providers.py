@@ -1,7 +1,7 @@
 """模型厂商目录：内置 8 家常用服务商 + 自定义（OpenAI / Anthropic 兼容）。
 
-模型名称以各厂商 2026 年 11 月文档站与 /models 接口为准；厂商调整型号后，
-用户可在设置里点「刷新可用模型」直接从接口读取，不必等应用更新。
+模型名称以各厂商 2026 年 12 月官方文档站为准；厂商调整型号后，
+用户也可在设置里点「刷新可用模型」直接从接口读取，不必等应用更新。
 """
 from __future__ import annotations
 
@@ -38,10 +38,10 @@ BUILTIN_PROVIDERS: list[dict] = [
         "docs_url": "https://docs.volcengine.com/docs/ark/model-list?lang=zh",
         "note": "豆包 Seed 系列",
         "models": [
-            {"id": "doubao-seed-2-1-pro", "label": "Doubao Seed 2.1 Pro", "desc": "旗舰，256K 上下文"},
-            {"id": "doubao-seed-evolving", "label": "Doubao Seed Evolving", "desc": "Coding & Agent，1M 上下文"},
-            {"id": "doubao-seed-2-1-turbo", "label": "Doubao Seed 2.1 Turbo", "desc": "均衡速度与成本"},
-            {"id": "doubao-seed-2-1-lite", "label": "Doubao Seed 2.1 Lite", "desc": "轻量快速"},
+            {"id": "doubao-seed-evolving", "label": "Doubao Seed Evolving", "desc": "周级迭代，Coding 与 Agent，1M 上下文"},
+            {"id": "doubao-seed-2-1-pro-260915", "label": "Doubao Seed 2.1 Pro", "desc": "旗舰，1M 上下文，256K 输出"},
+            {"id": "doubao-seed-2-1-turbo-260628", "label": "Doubao Seed 2.1 Turbo", "desc": "均衡速度与成本，256K 上下文"},
+            {"id": "doubao-seed-2-1-lite-260915", "label": "Doubao Seed 2.1 Lite", "desc": "轻量高并发，1M 上下文"},
         ],
     },
     {
@@ -54,11 +54,11 @@ BUILTIN_PROVIDERS: list[dict] = [
         "kind": "openai",
         "base_url": "https://api.deepseek.com",
         "key_url": "https://platform.deepseek.com/api_keys",
-        "docs_url": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing",
-        "note": "V4.1 百万上下文",
+        "docs_url": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/?tool=deepseek",
+        "note": "V4.1 Flash / V4 Pro",
         "models": [
-            {"id": "deepseek-flash", "label": "DeepSeek V4.1 Flash", "desc": "日常主力，1M 上下文"},
-            {"id": "deepseek-v4-pro", "label": "DeepSeek V4 Pro", "desc": "旗舰推理，1M 上下文"},
+            {"id": "deepseek-flash", "label": "DeepSeek V4.1 Flash", "desc": "日常主力，1M 上下文，384K 输出"},
+            {"id": "deepseek-v4-pro", "label": "DeepSeek V4 Pro", "desc": "旗舰推理，1M 上下文，384K 输出"},
         ],
     },
     {
@@ -76,9 +76,12 @@ BUILTIN_PROVIDERS: list[dict] = [
         "models": [
             {"id": "deepseek-ai/DeepSeek-V4.1-Flash", "label": "DeepSeek V4.1 Flash"},
             {"id": "deepseek-ai/DeepSeek-V4-Pro", "label": "DeepSeek V4 Pro"},
+            {"id": "deepseek-ai/DeepSeek-V4-Flash", "label": "DeepSeek V4 Flash"},
             {"id": "Qwen/Qwen3.8-27B", "label": "Qwen3.8 27B"},
+            {"id": "Qwen/Qwen3.6-35B-A3B", "label": "Qwen3.6 35B A3B"},
             {"id": "zai-org/GLM-5.3", "label": "GLM-5.3"},
-            {"id": "moonshotai/Kimi-K2.6", "label": "Kimi K2.6"},
+            {"id": "zai-org/GLM-5.3-Flash", "label": "GLM-5.3 Flash"},
+            {"id": "moonshotai/Kimi-K2.7-Code", "label": "Kimi K2.7 Code"},
             {"id": "MiniMaxAI/MiniMax-M2.5", "label": "MiniMax M2.5"},
         ],
     },
@@ -111,13 +114,14 @@ BUILTIN_PROVIDERS: list[dict] = [
         "base_url": "https://open.bigmodel.cn/api/paas/v4",
         "key_url": "https://open.bigmodel.cn/usercenter/apikeys",
         "docs_url": "https://docs.bigmodel.cn/cn/guide/start/model-overview",
-        "note": "GLM-5.3 旗舰",
+        "note": "GLM-5.4 旗舰",
         "models": [
-            {"id": "glm-5.3", "label": "GLM-5.3", "desc": "旗舰，1M 上下文"},
-            {"id": "glm-5.3-flash", "label": "GLM-5.3 Flash", "desc": "多模态普惠"},
-            {"id": "glm-5.3-flashx", "label": "GLM-5.3 FlashX", "desc": "更快更流畅"},
-            {"id": "glm-4.7", "label": "GLM-4.7", "desc": "通用对话与智能体"},
-            {"id": "glm-4.7-flashx", "label": "GLM-4.7 FlashX", "desc": "轻量高速"},
+            {"id": "glm-5.4", "label": "GLM-5.4", "desc": "旗舰，原生视觉理解，1M 上下文"},
+            {"id": "glm-5.3", "label": "GLM-5.3", "desc": "编程与智能体，1M 上下文"},
+            {"id": "glm-5.3-flash", "label": "GLM-5.3 Flash", "desc": "多模态普惠，1M 上下文"},
+            {"id": "glm-5.3-flashx", "label": "GLM-5.3 FlashX", "desc": "更快更流畅，200 tokens/s"},
+            {"id": "glm-5.2", "label": "GLM-5.2", "desc": "长程任务稳定执行，1M 上下文"},
+            {"id": "glm-4.7", "label": "GLM-4.7", "desc": "通用对话与智能体，200K 上下文"},
         ],
     },
     {
@@ -134,9 +138,10 @@ BUILTIN_PROVIDERS: list[dict] = [
         "note": "M3 / M2.7 系列",
         "models": [
             {"id": "MiniMax-M3", "label": "MiniMax M3", "desc": "最新旗舰，1M 上下文"},
-            {"id": "MiniMax-M2.7", "label": "MiniMax M2.7"},
-            {"id": "MiniMax-M2.7-highspeed", "label": "MiniMax M2.7 高速版"},
-            {"id": "MiniMax-M2.5", "label": "MiniMax M2.5"},
+            {"id": "MiniMax-M2.7", "label": "MiniMax M2.7", "desc": "自我迭代，204K 上下文"},
+            {"id": "MiniMax-M2.7-highspeed", "label": "MiniMax M2.7 高速版", "desc": "约 100 tokens/s"},
+            {"id": "MiniMax-M2.5", "label": "MiniMax M2.5", "desc": "高性价比，204K 上下文"},
+            {"id": "MiniMax-M2.5-highspeed", "label": "MiniMax M2.5 高速版", "desc": "约 100 tokens/s"},
         ],
     },
     {
@@ -150,14 +155,13 @@ BUILTIN_PROVIDERS: list[dict] = [
         "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
         "key_url": "https://bailian.console.aliyun.com/?apiKey=1",
         "docs_url": "https://help.aliyun.com/zh/model-studio/text-generation-model/",
-        "note": "Qwen3.8 / 3.7",
+        "note": "Qwen4 Max / 3.8 Flash",
         "models": [
-            {"id": "qwen3.8-max", "label": "Qwen3.8 Max", "desc": "旗舰"},
-            {"id": "qwen3.8-flash", "label": "Qwen3.8 Flash", "desc": "成本优先"},
-            {"id": "qwen3.7-max", "label": "Qwen3.7 Max"},
-            {"id": "qwen3.7-plus", "label": "Qwen3.7 Plus", "desc": "均衡之选"},
-            {"id": "qwen3-coder-plus", "label": "Qwen3 Coder Plus"},
-            {"id": "qwen-max", "label": "Qwen Max（稳定版）"},
+            {"id": "qwen4-max", "label": "Qwen4 Max", "desc": "旗舰，1M 上下文，视觉与视频理解"},
+            {"id": "qwen4-35b-a3b", "label": "Qwen4 35B A3B", "desc": "高效 MoE，1M 上下文"},
+            {"id": "qwen3.8-flash", "label": "Qwen3.8 Flash", "desc": "成本优先，1M 上下文"},
+            {"id": "qwen3.7-plus", "label": "Qwen3.7 Plus", "desc": "均衡之选，1M 上下文"},
+            {"id": "qwen3-coder-flash", "label": "Qwen3 Coder Flash", "desc": "代码与智能体，1M 上下文"},
         ],
     },
 ]
