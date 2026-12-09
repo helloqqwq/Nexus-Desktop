@@ -81,8 +81,11 @@
           window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
       }
+      var booted = false;
       async function boot() {
-        if (!api()) { window.addEventListener('pywebviewready', boot, { once: true }); return; }
+        if (booted) return;
+        if (!api()) { startBoot(); return; }
+        booted = true;
         var st = await call('get_state');
         if (st && st.ok) {
           if (st.language && window.NexusI18n) window.NexusI18n.setLang(st.language);
@@ -104,8 +107,13 @@
       document.getElementById('changelogBtn').addEventListener('click', function () {
         call('open_release_page', CHANGELOG_URL);
       });
-      if (window.pywebview && window.pywebview.api) boot();
-      else window.addEventListener('pywebviewready', boot, { once: true });
+      function startBoot() {
+        if (booted) return;
+        if (api()) { boot(); return; }
+        setTimeout(startBoot, 120);
+      }
+      window.addEventListener('pywebviewready', startBoot, { once: true });
+      startBoot();
     })();
   </script>
 </body>

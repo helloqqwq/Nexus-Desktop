@@ -741,8 +741,11 @@
       document.getElementById('skipBtn').addEventListener('click', function () { call('onboarding_skip'); });
       document.getElementById('closeBtn').addEventListener('click', function () { call('onboarding_skip'); });
 
+      var booted = false;
       async function boot() {
-        if (!api()) { window.addEventListener('pywebviewready', boot, { once: true }); return; }
+        if (booted) return;
+        if (!api()) { startBoot(); return; }
+        booted = true;
         var st = null;
         for (var attempt = 0; attempt < 4 && !(st && st.ok); attempt++) {
           try { st = await call('get_state'); } catch (e) { st = null; }
@@ -774,8 +777,15 @@
         renderAvatarPreview();
         render();
       }
-      if (window.pywebview && window.pywebview.api) boot();
-      else window.addEventListener('pywebviewready', boot, { once: true });
+      // pywebview 的就绪事件可能在脚本执行前已经触发，必须同时轮询 api，
+      // 否则引导页会停在空厂商列表。
+      function startBoot() {
+        if (booted) return;
+        if (api()) { boot(); return; }
+        setTimeout(startBoot, 120);
+      }
+      window.addEventListener('pywebviewready', startBoot, { once: true });
+      startBoot();
     })();
   </script>
 </body>

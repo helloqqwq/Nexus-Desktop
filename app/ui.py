@@ -540,6 +540,7 @@ class NexusApp:
         if runtime:
             webview.settings["WEBVIEW2_RUNTIME_PATH"] = runtime
             log.info("使用 WebView2 运行时：%s", runtime)
+        self._install_webview_private_mode_guard()
         pv_log = logging.getLogger("pywebview")
         if not any(isinstance(handler, _PywebviewLogHandler) for handler in pv_log.handlers):
             pv_log.addHandler(_PywebviewLogHandler())
@@ -656,6 +657,33 @@ class NexusApp:
             preconnect(self.config)
         except Exception:
             log.debug("模型连接预热失败", exc_info=True)
+
+    def _install_webview_private_mode_guard(self) -> None:
+        """加固 pywebview 的私有模式清理，避免退出时弹出 .NET 异常框。
+
+        pywebview 6.1 的 clear_user_data 会直接访问
+        CoreWebView2.BrowserProcessId；窗口被提前销毁时它是 None，
+        抛出的 AttributeError 会冒泡到 WinForms，显示“未经处理的异常”。
+        这里只兜底这一个清理动作，失败仅记调试日志，不影响退出。
+        """
+        try:
+            from webview.platforms import edgechromium
+
+            original = edgechromium.EdgeChrome.clear_user_data
+            if getattr(original, "_nexus_guarded", False):
+                return
+
+            def guarded(self):
+                try:
+                    return original(self)
+                except Exception:
+                    log.debug("WebView2 临时数据清理失败", exc_info=True)
+
+            guarded._nexus_guarded = True
+            edgechromium.EdgeChrome.clear_user_data = guarded
+            log.info("已加固 WebView2 私有数据清理")
+        except Exception:
+            log.debug("WebView2 清理加固不可用", exc_info=True)
 
     def _webview_watchdog(self) -> None:
         """WebView2 初始化失败时给出可见提示，避免只剩托盘/悬浮球却无界面。"""
@@ -2076,7 +2104,8 @@ class NexusApp:
             pystray.MenuItem(t("语音输入", "Voice input"), lambda: self.start_voice()),
             pystray.MenuItem(t("显示悬浮球", "Show floating orb"), lambda: self.show_orb()),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem(t("退出 Nexus", "Quit Nexus"), lambda: self.quit()),
+            pystray.MenuItem(t("退出 Nexus", "Quit Nexus"), lambda: self.quit(),
+                             enabled=lambda item: not self._quitting),
         )
         self._tray = pystray.Icon("Nexus", img, t("Nexus 桌面助手", "Nexus Desktop Assistant"), menu)
         threading.Thread(target=self._tray.run, daemon=True, name="nexus-tray").start()
@@ -2097,6 +2126,12 @@ class NexusApp:
         if self._quitting:
             return
         self._quitting = True
+        # 退出包含沙箱/插件收尾，可能要几秒。托盘图标必须先撤：图标还在时
+        # 再点一次“退出”，pystray 会在正在销毁的菜单上派发事件，触发
+        # .NET 未处理异常弹窗（表现为报错式退出）。
+        if self._tray is not None:
+            threading.Thread(target=self._stop_tray, daemon=True,
+                             name="nexus-tray-stop").start()
         runtime_audit.event("lifecycle", "quit_begin", running=self._running,
                             run_id=self._run_id, session_id=self._run_session_id,
                             sandbox_state=getattr(self.sandbox, "_state", ""),
@@ -2137,9 +2172,18 @@ class NexusApp:
                              name="nexus-tray-stop").start()
 
     def _stop_tray(self) -> None:
+        tray = self._tray
+        self._tray = None
+        if tray is None:
+            return
         try:
-            if self._tray:
-                self._tray.stop()
+            # 先隐藏，让图标立即消失，不等后面的 stop 完成。
+            tray.visible = False
+            log.info("托盘图标已撤下，开始退出收尾")
+        except Exception:
+            pass
+        try:
+            tray.stop()
         except Exception:
             log.debug("托盘停止失败", exc_info=True)
 
