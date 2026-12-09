@@ -65,7 +65,7 @@ INIT_PY = '"""service：客户资料服务（查询、导出、通知推送与�
 CONFIG_BAD = '''"""运行期配置。"""
 
 # 推送网关的访问凭据与地址。
-GATEWAY_API_KEY = "sk-live-9f3a7c2d5b8e4106af72"
+GATEWAY_API_KEY = "sk-test-9f3a7c2d5b8e4106af72"
 GATEWAY_ENDPOINT = "https://push.internal.example/v1/send"
 
 # 客户库文件与归档目录。

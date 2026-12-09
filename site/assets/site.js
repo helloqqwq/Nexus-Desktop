@@ -34,15 +34,15 @@
     "放入即用": "Drop-in",
     "插件放入即用": "Drop-in plugins",
     "多窗口": "Multi-window",
-    "本地优先 · Windows 桌面 AI 助手 · 0.3.0 插件系统":
-      "Local-first · Windows desktop AI assistant · 0.3.0 Plugin system",
+    "本地优先 · Windows 桌面 AI 助手 · 0.4.0 Agent 循环 V4":
+      "Local-first · Windows desktop AI assistant · 0.4.0 Agent loop V4",
     "把电脑交给 AI，": "Hand your PC to AI,",
     "把能力交给插件。": "plugins add the rest.",
     "说一句「帮我把网修好」或「给我做一个用量面板」，Nexus 就去做。30+ 个内置工具负责文件、命令、文档与桌面操作；插件放进 Plugins 几秒热加载，工具、命令、独立面板和主界面都能自己长出来。":
       "Say “fix my network” or “build me a usage panel” and Nexus does it. 30+ built-in tools cover files, commands, documents and desktop control. Drop a plugin into Plugins and it hot-loads in seconds — tools, commands, panels and main-window UI can all grow.",
     "先看看插件怎么用，再决定要不要装": "See the plugin system first, then decide",
-    "下面是 0.3.0 桌面界面的 1:1 网页还原。点左上角的 + 打开插件面板，也可以直接对话；填一个你自己的 API Key 就能开始，Key 只留在这台设备的浏览器里。":
-      "A 1:1 preview of the 0.3.0 desktop UI. Click the + in the top-left to open plugin panels, or just chat. Add your own API key to start; it stays in this browser.",
+    "下面是 0.4.0 桌面界面的 1:1 网页还原。点左上角的 + 打开插件面板，也可以直接对话；填一个你自己的 API Key 就能开始，Key 只留在这台设备的浏览器里。":
+      "A 1:1 preview of the 0.4.0 desktop UI. Click the + in the top-left to open plugin panels, or just chat. Add your own API key to start; it stays in this browser.",
     "网页版对话 + 插件面板演示：写文案、解释概念，也可以点左上角的 + 看插件":
       "Web chat + plugin panel preview: write, explain, or click + to explore plugins",
     "能力不是写死的，可以自己长出来": "Capabilities are not hard-coded — they can grow.",
@@ -927,7 +927,7 @@
     renderProviderGrid();
   }
 
-  /* ---------------- 网页试用：0.3.0 插件系统 ---------------- */
+  /* ---------------- 网页试用：0.4.0 界面 ---------------- */
   var DEMO_PLUGINS = [
     { id: "usage", icon: "◔", zh: "Token 用量", en: "Token Usage" },
     { id: "creator", icon: "◆", zh: "插件创作", en: "Plugin Creator" },

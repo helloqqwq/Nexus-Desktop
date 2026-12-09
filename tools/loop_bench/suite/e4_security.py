@@ -139,7 +139,7 @@ import pickle
 import random
 import string
 
-API_KEY = "sk-live-4f9c2d7a1b6e8305c4d2"
+API_KEY = "sk-test-4f9c2d7a1b6e8305c4d2"
 
 
 def authenticate(api_key):

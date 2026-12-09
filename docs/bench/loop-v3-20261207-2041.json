@@ -6315,7 +6315,7 @@
           "name": "fs_list",
           "ok": true,
           "ms": 1,
-          "args": "dir=C:\\Users\\1\\AppData\\Local\\Temp\\nexus-loop-bench-k1ti0k9q",
+          "args": "dir=C:\\Users\\<user>\\AppData\\Local\\Temp\\nexus-loop-bench-k1ti0k9q",
           "error": ""
         },
         {
@@ -6416,7 +6416,7 @@
           "name": "fs_glob",
           "ok": true,
           "ms": 3,
-          "args": "dir=C:\\Users\\1\\AppData\\Local\\Temp\\nexus-loop-bench-k1ti0k9q; pattern=**/*",
+          "args": "dir=C:\\Users\\<user>\\AppData\\Local\\Temp\\nexus-loop-bench-k1ti0k9q; pattern=**/*",
           "error": ""
         },
         {
@@ -6538,7 +6538,7 @@
           "name": "fs_glob",
           "ok": true,
           "ms": 3,
-          "args": "dir=C:\\Users\\1\\AppData\\Local\\Temp\\nexus-loop-bench-k1ti0k9q; pattern=**/*",
+          "args": "dir=C:\\Users\\<user>\\AppData\\Local\\Temp\\nexus-loop-bench-k1ti0k9q; pattern=**/*",
           "error": ""
         }
       ],

@@ -6,7 +6,7 @@ Release notes for Nexus Desktop. This file lists new features and improvements o
 
 ---
 
-## 0.4.0（开发中，未发布）
+## 0.4.0（2026-12-09）
 
 自动更新与升级体验修复，会话侧栏支持排序与分类。
 

@@ -1,11 +1,11 @@
 # Debug Session: nexus-runtime-fault-audit
 
 - Started: 2026-12-06
-- Project root: `F:\nexus`
+- Project root: `<repo>`
 - Baseline: `main@c90e670`, dirty 0.4.0 working tree
 - Audit branch: `audit/runtime-fault-20261206`
 - Scope: real user-path dialogue, lifecycle interruption, clean Windows Sandbox development, context compression, screenshot/layout/media, ordinary correctness
-- Evidence dir: `C:\Users\1\AppData\Local\Temp\nexus-runtime-fault-audit`
+- Evidence dir: `C:\Users\<user>\AppData\Local\Temp\nexus-runtime-fault-audit`
 - Runtime log in each isolated `NEXUS_HOME`: `logs/runtime-events.jsonl`
 - Frontend evidence: `logs/frontend-errors.jsonl`; native crash: `logs/faulthandler.log`
 - Progress: complete for this pass; source and packaged self-tests 78/78; final hashes recorded in docs/04-开发日志.md
@@ -41,7 +41,7 @@ Packaged Nexus started Windows Sandbox with networking disabled and no host proj
 
 ## Artifacts
 
-- MCP: `F:\nexus\tools\nexus_audit_mcp.py`, 11 tools; stdio handshake verified.
+- MCP: `<repo>\tools\nexus_audit_mcp.py`, 11 tools; stdio handshake verified.
 - Screenshots: `evidence/chat-active.png`, `sandbox-recovered.png`, `sandbox-live.png`, `sandbox-fullscreen.png`, `after-exit-fullscreen-os.png`, `renderer-blocked.png`.
 - Probes: `context_fault_probe.py`, `ordinary_probe.py`, `compress_kill_child.py`, `mcp_stdio_probe.py` under temp evidence dir.
 - Self-test logs: `evidence/selftest-*.log`; final prepackage result 78/78.
@@ -77,8 +77,8 @@ Packaged Nexus started Windows Sandbox with networking disabled and no host proj
 - 交付 `company-site`：`server.js`（30,222 字节）、`data/site.json`、`data/finance.json`、`data/users.json`、`README.md`（7,914 字节）、`tools/add-user.js`、`tools/reset-password.js`、`tools/set-access.js`、`启动网站.bat`。
 - 模型自测：首轮 28 项、第二轮 30 项全部通过；截图确认首页、工作台、403 拦截页与报告页排版正常（980×1000 与 1016×542 两档）。
 - 审查侧独立黑盒验证 31/31 通过：匿名首页 200 且无财务数字；未登录访问工作台/报告/数据文件分别 302/302/404；错误密码 401 与 5 次失败后 429；管理员首次登录强制改密、弱密码拒绝；管理员与行政部访问报告 403 且响应不含金额；财务部与老板 200；`set-access lisi --finance on` 后立即 200；Cookie `HttpOnly; SameSite=Lax`；PBKDF2-SHA256 210,000 次且 `users.json` 无明文密码。
-- 生成的项目副本归档于 `C:\Users\1\AppData\Local\Temp\nexus-employee-website\evidence\company-site`，14 张客户机截图归档于同目录 `site-shots`。
-- 完整证据目录 `C:\Users\1\AppData\Local\Temp\nexus-employee-website\evidence`：`history-1.json` / `history-2.json`（含全部工具调用与结果）、`run1/2-runtime-events.jsonl`、`run1/2-nexus.log`、`metrics.jsonl`、`verify-site.log`、`14-layout.json` 与各阶段界面截图。
+- 生成的项目副本归档于 `C:\Users\<user>\AppData\Local\Temp\nexus-employee-website\evidence\company-site`，14 张客户机截图归档于同目录 `site-shots`。
+- 完整证据目录 `C:\Users\<user>\AppData\Local\Temp\nexus-employee-website\evidence`：`history-1.json` / `history-2.json`（含全部工具调用与结果）、`run1/2-runtime-events.jsonl`、`run1/2-nexus.log`、`metrics.jsonl`、`verify-site.log`、`14-layout.json` 与各阶段界面截图。
 
 ### 发现并修复的缺陷
 

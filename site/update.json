@@ -1,10 +1,10 @@
 {
-  "version": "0.3.0",
-  "notes": "插件系统：Plugins 文件夹或 ZIP 放入即用，约 4 秒热加载；插件可加工具、技能、命令、面板与主界面注入。新增插件创作工作台、Agent 循环 V3、电脑控制模式与完整历史记录。",
+  "version": "0.4.0",
+  "notes": "Agent 循环 V4：理解、规划、构建、审查、交付五阶段，支持并行子代理与独立审查；模型电脑：一次性 Windows 工作区，实时画面与操作记录；插件系统与插件创作；自动更新与升级引导；模型目录按官方文档更新至 2026 年 12 月。",
   "installer": {
-    "name": "Nexus-Setup-0.3.0.exe",
-    "url": "https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.3.0/Nexus-Setup-0.3.0.exe",
-    "size": 48548145,
-    "sha256": "c88da300de2824db015603a50e255190d55dc71041d84a7ae8131c5f2edca4ef"
+    "name": "Nexus-Setup-0.4.0.exe",
+    "url": "https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.4.0/Nexus-Setup-0.4.0.exe",
+    "size": 48994534,
+    "sha256": "5ad0f85cde115afa293eb6ae128a6f647a68917111587744db07fdddfd62b198"
   }
 }

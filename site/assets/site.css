@@ -417,7 +417,7 @@ html[data-theme="dark"] .msg .bubble code { background: rgba(255, 255, 255, .08)
 }
 .m-plugin-chips b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---------- 网页试用：0.3.0 插件 UI ---------- */
+/* ---------- 网页试用：0.4.0 界面 ---------- */
 .demo-plugin-bar {
   display: flex; align-items: center; gap: 4px; margin-left: 6px;
   padding-left: 8px; border-left: 1px solid var(--border-1); position: relative;
