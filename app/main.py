@@ -57,15 +57,62 @@ def setup_logging(config: Config) -> None:
     log.addHandler(console)
 
 
+_SINGLE_INSTANCE_NAME = "Local\\Nexus.Desktop.SingleInstance"
+# 进程存活期间必须一直持有，否则互斥体会被立刻释放，单实例失效。
+_instance_mutex_handle = None
+
+
 def single_instance() -> bool:
-    """返回 True 表示已有实例在运行。"""
+    """尝试获取单实例锁；返回 True 表示已有实例在运行。"""
+    global _instance_mutex_handle
     if sys.platform != "win32":
         return False
     try:
-        handle = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\Nexus.Desktop.SingleInstance")
+        kernel32 = ctypes.windll.kernel32
+        kernel32.SetLastError(0)
+        handle = kernel32.CreateMutexW(None, False, _SINGLE_INSTANCE_NAME)
         if not handle:
             return False
-        return ctypes.windll.kernel32.GetLastError() == 183
+        if kernel32.GetLastError() == 183:
+            # 已存在：探测用的句柄用完即关，不能影响旧实例持有的锁。
+            kernel32.CloseHandle(handle)
+            return True
+        _instance_mutex_handle = handle
+        return False
+    except OSError:
+        return False
+
+
+def instance_running() -> bool:
+    """只探测是否有实例活着，不占锁。"""
+    if sys.platform != "win32":
+        return False
+    try:
+        kernel32 = ctypes.windll.kernel32
+        kernel32.SetLastError(0)
+        handle = kernel32.CreateMutexW(None, False, _SINGLE_INSTANCE_NAME)
+        if not handle:
+            return False
+        try:
+            return kernel32.GetLastError() == 183
+        finally:
+            kernel32.CloseHandle(handle)
+    except OSError:
+        return False
+
+
+def focus_existing_window() -> bool:
+    """把已运行实例的主窗口带到前台；窗口不存在（正在退出）返回 False。"""
+    if sys.platform != "win32":
+        return False
+    try:
+        user32 = ctypes.windll.user32
+        hwnd = user32.FindWindowW(None, "Nexus")
+        if not hwnd:
+            return False
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        user32.SetForegroundWindow(hwnd)
+        return True
     except OSError:
         return False
 
@@ -3131,8 +3178,20 @@ def main() -> int:
 
     # 单实例检查必须早于待导入恢复，避免第二个进程在旧实例仍打开数据库时替换文件。
     if not args.selftest and single_instance():
-        print("Nexus 已经在运行了（请查看桌面右下角）。")
-        return 0
+        # 托盘退出包含沙盒与插件收尾，需要几秒。用户退出后立刻双击 exe 时，
+        # 旧实例还活着（窗口已销毁），此时既不能再起第二个实例，也不能报错退出：
+        # 先等旧实例释放锁，再以单实例身份正常启动。
+        if focus_existing_window():
+            log.info("检测到 Nexus 已在运行，已切换到现有窗口")
+            return 0
+        deadline = time.time() + 12
+        while time.time() < deadline and instance_running():
+            time.sleep(0.25)
+        if single_instance():
+            focus_existing_window()
+            log.info("旧实例仍在退出，本次启动已放弃，请稍后再试")
+            return 0
+        log.info("旧实例已退出，继续本次启动")
 
     # 导入必须在 Config 读取和 Store 打开之前替换数据库/配置。
     from app.core.config import resolve_data_dir
