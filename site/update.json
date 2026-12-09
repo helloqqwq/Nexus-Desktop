@@ -1,6 +1,6 @@
 {
   "version": "0.4.0",
-  "notes": "Agent 循环 V4：理解、规划、构建、审查、交付五阶段，支持并行子代理与独立审查；模型电脑：一次性 Windows 工作区，实时画面与操作记录；插件系统与插件创作；自动更新与升级引导；模型目录按官方文档更新至 2026 年 12 月。",
+  "notes": "Agent 循环 V4：理解、规划、构建、审查、交付五阶段，支持并行子代理与独立审查；模型电脑：一次性 Windows 工作区，实时画面与操作记录；插件系统与插件创作；桌面体验：会话排序、设置搜索、游戏守护；模型目录按官方文档更新至 2026 年 12 月。",
   "installer": {
     "name": "Nexus-Setup-0.4.0.exe",
     "url": "https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.4.0/Nexus-Setup-0.4.0.exe",

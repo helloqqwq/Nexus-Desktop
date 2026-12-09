@@ -8,7 +8,7 @@ Release notes for Nexus Desktop. This file lists new features and improvements o
 
 ## 0.4.0（2026-12-09）
 
-自动更新与升级体验修复，会话侧栏支持排序与分类。
+Agent 循环 V4：理解、规划、构建、审查、交付五阶段；模型电脑提供一次性 Windows 工作区；自动更新、桌面体验与模型目录同步升级。
 
 ### 新增与改进
 

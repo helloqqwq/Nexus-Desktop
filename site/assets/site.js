@@ -38,11 +38,22 @@
       "Local-first · Windows desktop AI assistant · 0.4.0 Agent loop V4",
     "把电脑交给 AI，": "Hand your PC to AI,",
     "把能力交给插件。": "plugins add the rest.",
-    "说一句「帮我把网修好」或「给我做一个用量面板」，Nexus 就去做。30+ 个内置工具负责文件、命令、文档与桌面操作；插件放进 Plugins 几秒热加载，工具、命令、独立面板和主界面都能自己长出来。":
-      "Say “fix my network” or “build me a usage panel” and Nexus does it. 30+ built-in tools cover files, commands, documents and desktop control. Drop a plugin into Plugins and it hot-loads in seconds — tools, commands, panels and main-window UI can all grow.",
+    "说一句「帮我把网修好」或「给我做一个用量面板」，Nexus 就去做。Agent 循环 V4 先理解、再规划，分头构建并独立审查；模型电脑在一次性 Windows 工作区里跑命令、开浏览器；30+ 个内置工具与可热加载的插件，把文件和桌面操作都接上。":
+      "Say “fix my network” or “build me a usage panel” and Nexus does it. Agent loop V4 understands, plans, builds in parallel and reviews independently; Model computer runs commands and browsers inside a disposable Windows workspace; 30+ built-in tools and hot-loadable plugins cover files and desktop control.",
+    "Agent V4 五阶段": "Agent V4 · 5 stages",
+    "8 家厂商 + 自定义": "8 providers + custom",
+    "五阶段": "5 stages",
+    "一次性": "Disposable",
+    "8 家 + 自定义": "8 + custom",
+    "实机演示": "Product demo",
+    "40 秒，看它把一件事做完": "40 seconds, one job done",
+    "Agent 循环 V4 先理解、再规划，分头构建并独立审查；模型电脑在一次性 Windows 工作区里执行；最后用插件面板查看结果。":
+      "Agent loop V4 understands, plans, builds in parallel and reviews independently; Model computer executes inside a disposable Windows workspace; plugin panels show the result.",
+    "中文界面 · Agent 循环 V4 / 模型电脑 / 插件面板": "Chinese UI · Agent loop V4 / Model computer / Plugin panels",
+    "不想看录屏？直接在浏览器里试用": "Skip the film? Try it in your browser",
     "先看看插件怎么用，再决定要不要装": "See the plugin system first, then decide",
-    "下面是 0.4.0 桌面界面的 1:1 网页还原。点左上角的 + 打开插件面板，也可以直接对话；填一个你自己的 API Key 就能开始，Key 只留在这台设备的浏览器里。":
-      "A 1:1 preview of the 0.4.0 desktop UI. Click the + in the top-left to open plugin panels, or just chat. Add your own API key to start; it stays in this browser.",
+    "下面是网页试用：对话与插件面板的界面演示，不是桌面版的完整复制。点左上角的 + 打开插件面板，也可以直接对话；填一个你自己的 API Key 就能开始，Key 只留在这台设备的浏览器里。":
+      "This is a web demo of the chat and plugin panels — not a full copy of the desktop app. Click the + in the top-left to open plugin panels, or just chat. Add your own API key to start; it stays in this browser.",
     "网页版对话 + 插件面板演示：写文案、解释概念，也可以点左上角的 + 看插件":
       "Web chat + plugin panel preview: write, explain, or click + to explore plugins",
     "能力不是写死的，可以自己长出来": "Capabilities are not hard-coded — they can grow.",
@@ -76,8 +87,6 @@
     "插件和技能有什么区别？": "How are plugins different from skills?",
     "技能是提示词与流程，适合复用做法；插件可以注册工具、斜杠命令、独立面板，甚至修改主界面，适合新增真正的能力。两者可以一起用。":
       "Skills are prompts and procedures for reusing a way of working. Plugins register tools, slash commands, standalone panels, or main-window UI for adding real capabilities. They work well together.",
-    "网页版是对话 + 插件面板演示；桌面版有 30+ 个真实工具、完整的插件系统、文件操作、历史与本地加密配置。":
-      "The web preview covers chat and plugin panels. The desktop app adds 30+ real tools, the full plugin system, file operations, history and local encrypted settings.",
     "从 GitHub 下载安装包": "Download from GitHub",
     "查看源代码": "View source",
     "版权所有 · MIT 开源": "All rights reserved · MIT licensed",
@@ -91,10 +100,8 @@
     "交给一句话。": "handled in one sentence.",
     "在浏览器里试用": "Try in your browser",
     "30+ 个工具": "30+ tools",
-    "9 家模型厂商": "9 model providers",
     "双击即用": "Double-click to run",
     "30+ 个": "30+",
-    "9 家": "9",
     "未配置": "Not set",
     "已配置": "Ready",
     "还没有配置厂商": "No provider configured yet",
@@ -124,8 +131,6 @@
     "删除配置": "Remove",
     "确定删除该厂商的配置吗？": "Remove this provider's configuration?",
     "先聊两句，再决定要不要装": "Try it before you install it",
-    "下面是桌面版界面的 1:1 网页还原，不用安装就能聊。填一个你自己的 API Key 就能开始——不用注册，Key 只留在这台设备的浏览器里。":
-      "A 1:1 web rebuild of the desktop app — no install needed. Add your own API key and start chatting; no sign-up, and the key stays in this browser.",
     "网页试用": "Web demo",
     "新对话": "New chat",
     "对话": "Chat",
@@ -152,6 +157,62 @@
     "接口地址": "Base URL",
     "保存并设为当前": "Save and use",
     "清除 Key": "Clear key",
+    "0.4.0 新能力": "New in 0.4.0",
+    "从会聊天，到能把事做完": "From chatting to getting it done",
+    "Agent 循环 V4 把复杂任务拆成五步；模型电脑给出一次性 Windows 工作区；桌面体验把日常摩擦一并处理。":
+      "Agent loop V4 breaks complex work into five stages; Model computer gives it a disposable Windows workspace; desktop polish removes everyday friction.",
+    "五阶段把事做完": "Five stages, one finished job",
+    "先查资料再动手，有歧义先提问，复杂任务先写计划；交付前按原始需求逐条核对。":
+      "Check facts before acting, ask when ambiguous, write a plan for complex work, and verify every original requirement before delivery.",
+    "query / explore / plan / build / review 五种子代理": "query / explore / plan / build / review sub-agents",
+    "tasks 并行派发，after 依赖与 agent_message 通信": "Parallel tasks, after dependencies and in-batch agent_message",
+    "改过文件后必须经过独立审查与安全检查": "File changes must pass an independent review and security check",
+    "模型电脑": "Model computer",
+    "右侧面板里的独立 Windows 工作区：跑命令、管理文件、开浏览器、操作窗口，实时看画面与操作记录。":
+      "A dedicated Windows workspace in the right panel for commands, files, browsers and windows, with live view and activity log.",
+    "一次性沙箱，关闭后安装、登录、截图与临时文件全部清除":
+      "Disposable sandbox; installs, sign-ins, screenshots and temp files are erased on close",
+    "默认断网，关闭剪贴板、麦克风、摄像头与打印机":
+      "Networking off by default; clipboard, microphone, camera and printing off",
+    "只有主动导出的产物会保留到本机": "Only files you export are kept on the host",
+    "桌面体验": "Desktop experience",
+    "0.4.0 把日常用起来的摩擦一并处理：会话、设置、窄窗和游戏场景都有对应改动。":
+      "0.4.0 smooths the everyday friction across chats, settings, narrow windows and games.",
+    "会话侧栏排序与按工作区分类": "Sort chats and group them by workspace",
+    "设置搜索，输入名称直接跳转并高亮": "Search settings by name, jump and highlight",
+    "游戏守护自动优化，退出游戏后恢复": "Game guard boosts automatically and restores after exit",
+    "核心能力": "Core capabilities",
+    "30+ 个内置工具": "30+ built-in tools",
+    "电脑诊断": "PC diagnostics",
+    "文件与文档": "Files & documents",
+    "单文件网页": "Single-file pages",
+    "截图提问": "Screenshot Q&A",
+    "语音输入": "Voice input",
+    "定时任务": "Scheduled tasks",
+    "联网搜索": "Web search",
+    "把危险操作放进一次性沙箱": "Put risky work in a disposable sandbox",
+    "模型电脑不是远程桌面，也不是把宿主键鼠交出去。它是右侧面板里的独立 Windows 工作区，模型在里面跑命令、装软件、开浏览器；关闭后一切归零。":
+      "Model computer is not remote desktop and does not take over your mouse and keyboard. It is a separate Windows workspace in the right panel for commands, installs and browsers; closing it resets everything.",
+    "一次性工作区": "Disposable workspace",
+    "独立、临时的文件系统与注册表；关闭后安装、登录状态、截图与临时文件全部清除。":
+      "A separate, temporary filesystem and registry; installs, sign-ins, screenshots and temp files are erased on close.",
+    "不接管宿主": "No host takeover",
+    "模型在沙箱里操作，不占用你的鼠标键盘；实时画面与操作记录在右侧面板查看。":
+      "The model works inside the sandbox without using your mouse or keyboard; live view and activity stay in the right panel.",
+    "默认断网": "Offline by default",
+    "网络、剪贴板、麦克风、摄像头与打印机默认关闭；需要时由你显式开启。":
+      "Networking, clipboard, microphone, camera and printing are off by default; enable them explicitly when needed.",
+    "只保留导出": "Exports only",
+    "文件与整个项目目录可按需复制进去；只有你主动导出的产物会回到本机。":
+      "Copy files or whole project folders in as needed; only what you explicitly export returns to the host.",
+    "沙箱隔离": "Sandbox isolation",
+    "模型电脑在一次性 Windows 沙箱里运行，默认断网；关闭后安装、登录与临时文件全部清除，不碰宿主系统。":
+      "Model computer runs in a disposable Windows sandbox with networking off by default; closing it erases installs, sign-ins and temp files without touching the host.",
+    "模型电脑会动到我的真实系统吗？": "Does Model computer touch my real system?",
+    "不会。模型电脑运行在一次性 Windows 沙箱里，拥有独立的临时文件系统与注册表，默认断网，也不接管宿主键鼠；关闭后安装、登录、截图与临时文件全部清除，只有你主动导出的产物会保留。":
+      "No. Model computer runs in a disposable Windows sandbox with its own temporary filesystem and registry, networking off by default, and no host mouse or keyboard capture. Closing it erases installs, sign-ins, screenshots and temp files; only files you export are kept.",
+    "网页试用是对话与插件面板的界面演示，不是桌面版的完整复制；桌面版有 30+ 个真实工具、模型电脑、文件操作、历史与本地加密配置。":
+      "The web demo previews the chat and plugin panels; it is not a full copy of the desktop app. The desktop app adds 30+ real tools, Model computer, file access, history and local encrypted settings.",
     "三件事，一句话就够了": "Three jobs, one sentence",
     "电脑管家": "PC care",
     "网断了、变慢了、某个端口不通，直接问。系统信息、进程、服务、ping / DNS / IP / 代理 / 端口一次查完，再给出能照着做的修复步骤。":
@@ -204,6 +265,9 @@
     "内置 WebView2": "WebView2 included",
     "支持离线诊断": "Offline diagnostics",
     "更新可断点续传": "Resumable updates",
+    "模型电脑 · Windows 沙盒": "Model computer · Windows Sandbox",
+    "插件系统与插件创作：Plugins 放入即用，插件可加工具、技能、命令、面板与主界面注入；AI 可以按规范写插件并热加载（继承 0.3.0）":
+      "Plugin system and Plugin Creator: drop-ins load from Plugins and can add tools, skills, commands, panels and main-window UI; the AI can write a plugin to spec and hot-load it (from 0.3.0)",
     "安装包": "Installer",
     "自动更新": "Auto-update",
     "内置": "Built in",
@@ -238,7 +302,22 @@
     "用一个比喻解释「本地优先」，控制在 80 字内。": "Explain “local-first” with one analogy, under 40 words.",
     "帮 Nexus 写一段 80 字以内的发布文案，语气克制。": "Write a restrained 80-word launch note for Nexus.",
     "把这句话改得更简洁：我们希望能够帮助用户在不需要了解命令行的情况下完成常见的电脑维护工作。":
-      "Tighten this sentence: We hope to help users complete common PC maintenance work without needing to understand the command line."
+      "Tighten this sentence: We hope to help users complete common PC maintenance work without needing to understand the command line.",
+    "插件文件夹或 ZIP 放进 Plugins，约 4 秒自动发现并启用；删除目录即停止并注销工具，不需要重启。":
+      "Drop a plugin folder or ZIP into Plugins; it is discovered and enabled in about 4 seconds. Delete the folder to stop and unregister its tools without a restart.",
+    "文件夹 / ZIP 直接放入": "Drop in a folder or ZIP",
+    "修改文件后自动热加载": "Hot-reloads when files change",
+    "旧 plugins / GameData 目录继续兼容": "Old plugins / GameData folders still work",
+    "Agent 循环 V4：理解、规划、构建、审查、交付五阶段；query / explore / plan / build / review 子代理，支持 tasks 并行、after 依赖与同批 agent_message 通信":
+      "Agent loop V4: five stages — understand, plan, build, review, deliver; query / explore / plan / build / review sub-agents with parallel tasks, after dependencies and in-batch agent_message",
+    "模型电脑：右侧独立 Windows 工作区，一次性沙箱，实时画面与操作记录；可带入文件和项目，关闭后不留痕迹，只有主动导出的产物保留":
+      "Model computer: a dedicated Windows workspace in the right panel, a disposable sandbox with live view and activity log; bring files or projects in, and closing leaves no trace except what you export",
+    "自动更新与升级引导：下载、安装、重启一次完成；新版介绍页按运行版本生成，升级后数据与插件保持":
+      "Auto-update and upgrade guide: download, install and restart in one pass; the what's-new page follows the running version, and data and plugins survive the upgrade",
+    "桌面体验：会话侧栏排序与分类、设置搜索、窄窗顶栏收纳、游戏守护自动优化":
+      "Desktop experience: chat sidebar sorting and grouping, settings search, narrow-window top bar, automatic game guard",
+    "模型接入：8 家厂商 + 自定义，模型目录按各家官方文档更新至 2026 年 12 月":
+      "Model access: 8 providers plus custom; catalogs updated from official docs through December 2026"
   };
 
   function lang() {
@@ -270,6 +349,14 @@
     }
     var langBtn = document.getElementById("langBtn");
     if (langBtn) langBtn.textContent = code === "en" ? "中文" : "EN";
+    var film = document.getElementById("filmGif");
+    if (film) {
+      var wantGif = code === "en" ? "assets/nexus-demo-en.gif" : "assets/nexus-demo.gif";
+      if (film.getAttribute("src") !== wantGif) film.setAttribute("src", wantGif);
+      film.setAttribute("alt", code === "en"
+        ? "Nexus 0.4.0 demo: Agent loop V4, Model computer and plugin panels"
+        : "Nexus 0.4.0 实机演示：Agent 循环 V4、模型电脑与插件面板");
+    }
     var title = document.getElementById("demoTitle");
     if (title) title.textContent = state.sessionTitle || T("新对话");
     renderChips();
