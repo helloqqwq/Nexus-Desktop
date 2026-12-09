@@ -2601,10 +2601,13 @@ class NexusApi:
                 "name": cfg.provider_name(pid),
                 "kind": cfg.provider_kind(pid),
             }
+        # 全新安装没有任何 Key 时，不要把默认厂商展示成“当前使用”。
+        active_ready = cfg.has_key()
+        active_id = cfg.active_provider() if active_ready else ""
         return {
             "ok": True,
             "version": __import__("app").__version__,
-            "has_key": cfg.has_key(),
+            "has_key": active_ready,
             "mode": cfg.get("mode") or "supervised",
             "assistant_name": assistant_name,
             "output_dir": str(cfg.output_dir),
@@ -2623,9 +2626,10 @@ class NexusApi:
             "settings": {
                 "base_url": cfg.get("llm.base_url"),
                 "model": cfg.get("llm.model"),
-                "provider": cfg.active_provider(),
-                "active_provider": cfg.active_provider(),
-                "active_model": cfg.active_model(),
+                "provider": active_id,
+                "active_provider": active_id,
+                "active_model": cfg.active_model() if active_ready else "",
+                "has_key": active_ready,
                 "provider_catalog": provider_catalog.catalog(),
                 "providers": provider_state,
                 "thinking": cfg.get("llm.thinking") or "auto",

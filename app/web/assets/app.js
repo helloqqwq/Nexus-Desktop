@@ -1564,7 +1564,8 @@
 
   function modelPillText() {
     const st = S.settings || {};
-    const pid = st.active_provider || st.provider || 'deepseek';
+    const pid = st.active_provider || st.provider || '';
+    if (!pid) return T('未配置模型');
     const model = st.active_model || st.model || '';
     const effort = st.reasoning_effort || 'high';
     const info = providerInfo(pid);
@@ -1583,7 +1584,7 @@
     const text = $('#modelPillText');
     if (text) text.textContent = modelPillText();
     const st = S.settings || {};
-    const activeProvider = st.active_provider || st.provider || 'deepseek';
+    const activeProvider = st.active_provider || st.provider || '';
     const pillIcon = $('#modelPillIcon');
     if (pillIcon) {
       const path = providerIconPath(activeProvider);

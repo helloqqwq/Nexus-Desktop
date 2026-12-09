@@ -354,6 +354,7 @@
     '确定清除这个厂商的 API Key 吗？': 'Clear the API key for this provider?',
     '已清除 Key': 'API key cleared',
     '还没有可用的模型，去配置': 'No model available yet. Configure one.',
+    '未配置模型': 'No model configured',
     '已切换到 {provider} · {name}': 'Switched to {provider} · {name}',
     '这个厂商还没有配置 API Key': 'This provider has no API key yet',
     '未知的模型厂商': 'Unknown model provider',
