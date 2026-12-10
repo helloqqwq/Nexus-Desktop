@@ -1,10 +1,10 @@
 {
-  "version": "0.4.0",
-  "notes": "Agent 循环 V4：理解、规划、构建、审查、交付五阶段，支持并行子代理与独立审查；模型电脑：一次性 Windows 工作区，实时画面与操作记录；插件系统与插件创作；桌面体验：会话排序、设置搜索、游戏守护；模型目录按官方文档更新至 2026 年 12 月。",
+  "version": "0.4.1",
+  "notes": "修复全新安装时误报“Nexus 仍在运行”的问题；修复新手引导中厂商九宫格显示空白的问题。",
   "installer": {
-    "name": "Nexus-Setup-0.4.0.exe",
-    "url": "https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.4.0/Nexus-Setup-0.4.0.exe",
-    "size": 48994534,
-    "sha256": "5ad0f85cde115afa293eb6ae128a6f647a68917111587744db07fdddfd62b198"
+    "name": "Nexus-Setup-0.4.1.exe",
+    "url": "https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.4.1/Nexus-Setup-0.4.1.exe",
+    "size": 49002880,
+    "sha256": "ff7a0656ea62000b1b5c73547ee3fb1bc84c17425c0a5f045b5fab8864873938"
   }
 }
