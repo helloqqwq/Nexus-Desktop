@@ -163,19 +163,32 @@ FunctionEnd
 
 Section "Nexus 主程序 / Nexus application" SecMain
   SectionIn RO
-  ; 已确认安装后才处理运行中的实例。先请求正常关闭，超时再由用户确认强退。
-  nsExec::ExecToStack 'taskkill /IM Nexus.exe'
+  ; 先确认 Nexus.exe 是否真的在运行。全新安装时 taskkill 也会返回非 0，
+  ; 直接看 taskkill 的返回值会误报“Nexus 仍在运行”，所以这里用
+  ; tasklist + findstr 判断；只有确实存在进程时才尝试关闭或提示。
+  nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq Nexus.exe" /FO CSV /NH | findstr /I /C:"Nexus.exe"'
   Pop $0
   Pop $1
-  ${If} $0 != 0
-    MessageBox MB_OKCANCEL|MB_ICONQUESTION \
-      "Nexus 仍在运行。$\r$\n$\r$\n强制结束可能中断当前回答、终端或尚未保存的工作。$\r$\n选择“确定”强制结束并继续安装，选择“取消”退出安装。" \
-      IDOK kill_nexus
-    Abort
-    kill_nexus:
-      nsExec::ExecToStack 'taskkill /IM Nexus.exe /F'
-      Pop $0
-      Pop $1
+  ${If} $0 == 0
+    ; 已确认有进程，先请求正常关闭。
+    nsExec::ExecToStack 'taskkill /IM Nexus.exe'
+    Pop $0
+    Pop $1
+    Sleep 800
+    ; 再确认一次；仍在运行才提示强制结束。
+    nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq Nexus.exe" /FO CSV /NH | findstr /I /C:"Nexus.exe"'
+    Pop $0
+    Pop $1
+    ${If} $0 == 0
+      MessageBox MB_OKCANCEL|MB_ICONQUESTION \
+        "Nexus 仍在运行。$\r$\n$\r$\n强制结束可能中断当前回答、终端或尚未保存的工作。$\r$\n选择“确定”强制结束并继续安装，选择“取消”退出安装。" \
+        IDOK kill_nexus
+      Abort
+      kill_nexus:
+        nsExec::ExecToStack 'taskkill /IM Nexus.exe /F'
+        Pop $0
+        Pop $1
+    ${EndIf}
   ${EndIf}
   SetOutPath "$INSTDIR"
   File /r "${STAGE}\Nexus\*.*"

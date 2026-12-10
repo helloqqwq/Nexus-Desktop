@@ -6,6 +6,18 @@ Release notes for Nexus Desktop. This file lists new features and improvements o
 
 ---
 
+## 0.4.1（2026-12-10）
+
+修复全新安装时安装包误报“Nexus 仍在运行”的问题。
+
+### 修复
+
+- **安装包进程检测**：安装前先用 `tasklist` 确认 `Nexus.exe` 是否真的在运行；只有确实存在进程时才尝试关闭或提示。全新安装不再弹出“Nexus 仍在运行，还要安装吗？”。
+
+### English
+
+- **Installer process check**: the installer now uses `tasklist` to confirm whether `Nexus.exe` is actually running before prompting. A fresh install no longer shows the "Nexus is still running" dialog.
+
 ## 0.4.0（2026-12-09）
 
 Agent 循环 V4：理解、规划、构建、审查、交付五阶段；模型电脑提供一次性 Windows 工作区；自动更新、桌面体验与模型目录同步升级。
