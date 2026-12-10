@@ -6,17 +6,19 @@ Release notes for Nexus Desktop. This file lists new features and improvements o
 
 ---
 
-## 0.4.1（2026-12-10）
+## 0.4.1（2026-12-11）
 
-修复全新安装时安装包误报“Nexus 仍在运行”的问题。
+修复全新安装误报“Nexus 仍在运行”和新手引导厂商九宫格空白的问题。
 
 ### 修复
 
 - **安装包进程检测**：安装前先用 `tasklist` 确认 `Nexus.exe` 是否真的在运行；只有确实存在进程时才尝试关闭或提示。全新安装不再弹出“Nexus 仍在运行，还要安装吗？”。
+- **新手引导厂商九宫格**：引导页改用专用的 `onboarding_state` 接口并加超时重试，避免与主窗口同时请求状态时回调串窗；进入“配置模型”步骤不再显示空白九宫格。
 
 ### English
 
 - **Installer process check**: the installer now uses `tasklist` to confirm whether `Nexus.exe` is actually running before prompting. A fresh install no longer shows the "Nexus is still running" dialog.
+- **Onboarding provider grid**: the setup window now uses a dedicated `onboarding_state` call with timeout and retry, so the provider grid no longer stays blank when the main window requests state at the same time.
 
 ## 0.4.0（2026-12-09）
 

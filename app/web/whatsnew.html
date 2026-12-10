@@ -76,23 +76,41 @@
         var args = Array.prototype.slice.call(arguments, 1);
         try { return a[name].apply(a, args); } catch (e) { return Promise.resolve(null); }
       }
+      function stateCall() {
+        // 与引导页相同：避免主窗口同时调用 get_state 时回调串窗。
+        return Promise.race([
+          call('onboarding_state'),
+          new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 3000); })
+        ]);
+      }
       function applyTheme(value) {
         var dark = value === 'dark' || (value === 'system' &&
           window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
       }
       var booted = false;
+      var booting = false;
       async function boot() {
-        if (booted) return;
+        if (booted || booting) return;
         if (!api()) { startBoot(); return; }
-        booted = true;
-        var st = await call('get_state');
-        if (st && st.ok) {
-          if (st.language && window.NexusI18n) window.NexusI18n.setLang(st.language);
-          applyTheme(st.theme || 'light');
-          document.documentElement.setAttribute('data-accent', st.accent || 'blue');
-          document.getElementById('versionText').textContent = 'v' + (st.version || '');
+        booting = true;
+        var st = null;
+        for (var attempt = 0; attempt < 80; attempt++) {
+          try { st = await stateCall(); } catch (e) { st = null; }
+          if (st && st.ok) break;
+          await new Promise(function (r) { setTimeout(r, 250); });
         }
+        if (!st || !st.ok) {
+          booting = false;
+          setTimeout(startBoot, 500);
+          return;
+        }
+        booted = true;
+        booting = false;
+        if (st.language && window.NexusI18n) window.NexusI18n.setLang(st.language);
+        applyTheme(st.theme || 'light');
+        document.documentElement.setAttribute('data-accent', st.accent || 'blue');
+        document.getElementById('versionText').textContent = 'v' + (st.version || '');
         var en = !!(window.NexusI18n && window.NexusI18n.lang === 'en');
         var ver = (st && st.version) ? ' ' + st.version : '';
         document.getElementById('whatsnewTitle').textContent =
@@ -108,7 +126,7 @@
         call('open_release_page', CHANGELOG_URL);
       });
       function startBoot() {
-        if (booted) return;
+        if (booted || booting) return;
         if (api()) { boot(); return; }
         setTimeout(startBoot, 120);
       }

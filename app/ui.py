@@ -2582,6 +2582,10 @@ class NexusApi:
             out.append(copy)
         return out
 
+    def onboarding_state(self) -> dict:
+        """引导页/新功能页专用：避免与主窗口同时调用 get_state 时回调串窗。"""
+        return self.get_state()
+
     def get_state(self) -> dict:
         app = self._app
         cfg = app.config

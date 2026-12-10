@@ -204,6 +204,7 @@
         accent: 'blue',
         providerCatalog: [],
         providers: {},
+        catalogLoading: false,
         providerId: '',
         draftModels: [],
         draftModel: '',
@@ -232,6 +233,14 @@
         if (!a || !a[name]) return Promise.resolve(null);
         var args = Array.prototype.slice.call(arguments, 1);
         try { return a[name].apply(a, args); } catch (e) { return Promise.resolve(null); }
+      }
+      function stateCall() {
+        // 主窗口与引导页同时调用 get_state 时，pywebview 可能把回调投递到
+        // 另一个窗口；改用专用的 onboarding_state，并加超时避免一直等下去。
+        return Promise.race([
+          call('onboarding_state'),
+          new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 3000); })
+        ]);
       }
       function esc(text) {
         return String(text == null ? '' : text)
@@ -344,6 +353,23 @@
       function renderSetupProviders() {
         var grid = document.getElementById('setupProviderGrid');
         if (!grid) return;
+        if (!state.providerCatalog.length) {
+          // 引导页可能比 pywebview 的 API 先就绪；拿到空目录时再补拉一次，
+          // 避免用户进入“配置模型”步骤后看到空白九宫格。
+          if (state.catalogLoading) return;
+          state.catalogLoading = true;
+          stateCall().then(function (st) {
+            state.catalogLoading = false;
+            if (st && st.ok && st.settings && st.settings.provider_catalog && st.settings.provider_catalog.length) {
+              state.providerCatalog = st.settings.provider_catalog;
+              state.providers = st.settings.providers || state.providers;
+              renderSetupProviders();
+            }
+          }).catch(function () {
+            state.catalogLoading = false;
+          });
+          return;
+        }
         grid.innerHTML = '';
         state.providerCatalog.forEach(function (info) {
           var st = providerState(info.id);
@@ -742,16 +768,28 @@
       document.getElementById('closeBtn').addEventListener('click', function () { call('onboarding_skip'); });
 
       var booted = false;
+      var booting = false;
       async function boot() {
-        if (booted) return;
+        if (booted || booting) return;
         if (!api()) { startBoot(); return; }
-        booted = true;
+        booting = true;
         var st = null;
-        for (var attempt = 0; attempt < 4 && !(st && st.ok); attempt++) {
-          try { st = await call('get_state'); } catch (e) { st = null; }
-          if (!st || !st.ok) await new Promise(function (r) { setTimeout(r, 300); });
+        // 首次启动时 API 可能已经挂上但 get_state 还没准备好；多等一段时间，
+        // 确认拿到厂商目录后再渲染，避免停在空九宫格。
+        for (var attempt = 0; attempt < 80; attempt++) {
+          try { st = await stateCall(); } catch (e) { st = null; }
+          if (st && st.ok && st.settings && st.settings.provider_catalog
+              && st.settings.provider_catalog.length) break;
+          await new Promise(function (r) { setTimeout(r, 250); });
         }
-        if (st && st.ok) {
+        if (!st || !st.ok) {
+          booting = false;
+          setTimeout(startBoot, 500);
+          return;
+        }
+        booted = true;
+        booting = false;
+        {
           state.language = (st.settings && st.settings.language) || 'zh';
           if (st.profile) {
             state.profile.name = st.profile.name || '';
@@ -780,7 +818,7 @@
       // pywebview 的就绪事件可能在脚本执行前已经触发，必须同时轮询 api，
       // 否则引导页会停在空厂商列表。
       function startBoot() {
-        if (booted) return;
+        if (booted || booting) return;
         if (api()) { boot(); return; }
         setTimeout(startBoot, 120);
       }
