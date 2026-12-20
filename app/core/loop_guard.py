@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
 READ_TOOLS = {
     "fs_read", "fs_list", "fs_search", "fs_glob",
-    "web_search", "web_fetch", "ui_tree", "ui_windows", "ui_find",
+    "web_search", "web_fetch", "ui_tree", "ui_windows", "ui_find", "ui_map", "ui_inspect",
     "proc_list", "service_list", "sys_info",
 }
 
@@ -19,6 +20,32 @@ NUDGE_REPEAT = 3       # 同一调用连续达到该次数时提醒
 NUDGE_SAME_ERROR = 2   # 同一调用连续报同样的错时提醒
 MAX_READ_STREAK = 10   # 连续只读调用，提醒动手
 MAX_FAILURES = 6       # 单轮失败总数，提醒检查
+SHELL_TOOLS = {"shell_exec", "shell_run"}
+# 命令里自带的超时参数也归一化，避免把 timeout 调大就当成新命令继续重试。
+_TIMEOUT_ARG_RE = re.compile(r"(?i)(-{0,2}timeout\s*[=: ]\s*)\d+")
+
+
+def timeout_signature(name: str, args) -> str:
+    """超时熔断签名：忽略 timeout 参数与命令中的超时数字，只保留命令本身。"""
+    if name not in SHELL_TOOLS:
+        return ""
+    try:
+        data = json.loads(json.dumps(args or {}, ensure_ascii=False, default=str))
+    except (TypeError, ValueError):
+        data = {"args": str(args)}
+    if isinstance(data, dict):
+        data.pop("timeout", None)
+        command = data.get("command")
+        if isinstance(command, str):
+            data["command"] = _TIMEOUT_ARG_RE.sub(r"\1<N>", command)
+        prog_args = data.get("args")
+        if isinstance(prog_args, list):
+            data["args"] = [_TIMEOUT_ARG_RE.sub(r"\1<N>", str(a)) for a in prog_args]
+    text = json.dumps(data, sort_keys=True, ensure_ascii=False, default=str)
+    if len(text) > 600:
+        digest = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:16]
+        text = text[:280] + "#" + digest
+    return "timeout|" + str(name) + "|" + text
 
 
 def tool_signature(name: str, args) -> str:
@@ -50,12 +77,17 @@ class LoopGuard:
         self.nudged: set[str] = set()
         # 连续两次同样错误的调用签名：本轮停用，模型必须换方法。
         self.blocked: set[str] = set()
+        # 已超时过的命令：本轮熔断，不允许调大 timeout 再试一次。
+        self.timeout_blocked: set[str] = set()
         self.failures = 0
         self.tool_name = ""
         self.tool_streak = 0
 
     def is_blocked(self, name: str, args) -> bool:
-        return tool_signature(name, args) in self.blocked
+        if tool_signature(name, args) in self.blocked:
+            return True
+        tkey = timeout_signature(name, args)
+        return bool(tkey and tkey in self.timeout_blocked)
 
     @property
     def steps(self) -> int:
@@ -77,6 +109,15 @@ class LoopGuard:
             self.tool_streak = 1
 
         repeat, same_error = self._streaks(sig, error)
+
+        # 超时熔断：同一命令第一次超时后立刻停用，禁止靠调大 timeout 重试。
+        tkey = timeout_signature(name, args)
+        if tkey and isinstance(result, dict) and result.get("timed_out"):
+            self.timeout_blocked.add(tkey)
+            if ("timeout:" + tkey) not in self.nudged:
+                self.nudged.add("timeout:" + tkey)
+                return {"action": "block", "reason": "timeout", "name": name,
+                        "error": error}
 
         if self.tool_streak >= self.max_tool_streak:
             return {"action": "stop", "reason": "tool_streak", "name": name,

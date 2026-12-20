@@ -27,6 +27,7 @@ from .manifest import (
     PluginError,
     PluginManifest,
     empty_manifest,
+    folder_id,
     load_manifest,
     version_satisfies,
 )
@@ -400,6 +401,203 @@ class PluginManager:
                     record.state = "failed"
                     record.error = f"{type(exc).__name__}: {exc}"
 
+    # ---------------- 依赖解析（0.5.0） ----------------
+    @staticmethod
+    def _version_ok(expr: str, version: str) -> bool:
+        if not expr:
+            return True
+        try:
+            return version_satisfies(expr, version)
+        except PluginError:
+            return False
+
+    def _dep_problems(self, pid: str) -> list[dict]:
+        """检查 pid 及其传递依赖：缺失、版本不满足、循环。"""
+        problems: list[dict] = []
+        seen: set[str] = set()
+
+        def walk(cur: str, chain: list[str]) -> bool:
+            rec = self._records.get(cur)
+            if rec is None:
+                return False
+            ok = True
+            for dep in rec.manifest.requires_plugins:
+                expr = rec.manifest.requires_plugin_versions.get(dep, "")
+                target = self._records.get(dep)
+                if target is None:
+                    problems.append({"id": dep, "plugin": cur, "code": "missing",
+                                     "version": expr,
+                                     "error": f"缺少依赖插件：{dep}"})
+                    ok = False
+                    continue
+                if expr and not self._version_ok(expr, target.manifest.version):
+                    problems.append({"id": dep, "plugin": cur, "code": "version",
+                                     "version": expr,
+                                     "error": (f"依赖插件 {dep} 版本不满足：需要 {expr}"
+                                               f"（当前 {target.manifest.version}）")})
+                    ok = False
+                if dep in chain:
+                    problems.append({"id": dep, "plugin": cur, "code": "cycle",
+                                     "version": expr,
+                                     "error": f"插件依赖存在循环：{dep}"})
+                    ok = False
+                    continue
+                if dep in seen:
+                    continue
+                seen.add(dep)
+                if not walk(dep, chain + [dep]):
+                    ok = False
+            return ok
+
+        walk(pid, [pid])
+        return problems
+
+    def _topo_deps(self, pid: str) -> list[str]:
+        """返回 pid 及全部传递依赖的启用顺序（依赖在前，自身在最后）。"""
+        out: list[str] = []
+        seen: set[str] = set()
+
+        def visit(cur: str) -> None:
+            rec = self._records.get(cur)
+            if rec is None or cur in seen:
+                return
+            seen.add(cur)
+            for dep in rec.manifest.requires_plugins:
+                visit(dep)
+            out.append(cur)
+
+        visit(pid)
+        return out
+
+    def _dependent_closure(self, pid: str) -> list[str]:
+        """所有（直接或间接）依赖 pid 的插件，最深层在前。"""
+        out: list[str] = []
+        seen: set[str] = set()
+
+        def walk(cur: str) -> None:
+            for rec in self._records.values():
+                if rec.id == pid or rec.id in seen:
+                    continue
+                if cur in rec.manifest.requires_plugins:
+                    seen.add(rec.id)
+                    walk(rec.id)
+                    out.append(rec.id)
+
+        walk(pid)
+        return out
+
+    def dependents(self, pid: str) -> list[str]:
+        """直接依赖 pid 的已安装插件 id 列表。"""
+        self.discover()
+        return sorted(r.id for r in self._records.values()
+                      if pid in r.manifest.requires_plugins)
+
+    def tree(self) -> dict:
+        """以「原版」为根的插件依赖树。"""
+        self.discover()
+        records = sorted(self._records.values(),
+                         key=lambda r: (0 if r.source == "builtin" else 1, r.id))
+        by_id = {r.id: r for r in records}
+        nodes: dict[str, dict] = {}
+        for r in records:
+            nodes[r.id] = {**self._summary(r), "kind": "plugin", "children": []}
+
+        def has_cycle(child_id: str, parent_id: str) -> bool:
+            cur = parent_id
+            seen = {child_id}
+            while cur and cur in by_id:
+                if cur in seen:
+                    return True
+                seen.add(cur)
+                nxt = None
+                for dep in by_id[cur].manifest.requires_plugins:
+                    if dep in by_id and dep != cur:
+                        nxt = dep
+                        break
+                cur = nxt
+            return False
+
+        root_children: list[dict] = []
+        missing_count = 0
+        for r in records:
+            parent = None
+            for dep in r.manifest.requires_plugins:
+                if dep in by_id and dep != r.id and not has_cycle(r.id, dep):
+                    parent = dep
+                    break
+            if parent:
+                nodes[parent]["children"].append(nodes[r.id])
+            else:
+                root_children.append(nodes[r.id])
+
+        for r in records:
+            for dep in r.manifest.requires_plugins:
+                if dep in by_id:
+                    continue
+                missing_count += 1
+                nodes[r.id]["children"].append({
+                    "id": dep,
+                    "name": dep,
+                    "version": r.manifest.requires_plugin_versions.get(dep, ""),
+                    "description": "缺少前置依赖插件，尚未安装",
+                    "source": "missing",
+                    "kind": "missing",
+                    "enabled": False,
+                    "protected": False,
+                    "state": "missing",
+                    "depends": [],
+                    "dependents": [r.id],
+                    "children": [],
+                })
+
+        def sort_children(items: list[dict]) -> None:
+            items.sort(key=lambda n: (1 if n.get("kind") == "missing" else 0,
+                                      0 if n.get("source") == "builtin" else 1,
+                                      str(n.get("id") or "")))
+            for n in items:
+                sort_children(n["children"])
+
+        sort_children(root_children)
+        return {
+            "ok": True,
+            "root": {
+                "id": "nexus",
+                "kind": "root",
+                "name": "原版",
+                "version": NEXUS_VERSION,
+                "description": "Nexus 内核与内置基础能力",
+                "children": root_children,
+            },
+            "counts": {
+                "total": len(records),
+                "builtin": sum(1 for r in records if r.source == "builtin"),
+                "user": sum(1 for r in records if r.source == "user"),
+                "missing": missing_count,
+            },
+            "dir": str(self.user_dir),
+        }
+
+    def _dep_info(self, record: PluginRecord) -> list[dict]:
+        out: list[dict] = []
+        for dep in record.manifest.requires_plugins:
+            expr = record.manifest.requires_plugin_versions.get(dep, "")
+            target = self._records.get(dep)
+            reason = ""
+            if target is None:
+                reason = "missing"
+            elif not self._version_ok(expr, target.manifest.version):
+                reason = "version"
+            out.append({
+                "id": dep,
+                "version": expr,
+                "name": target.manifest.name if target is not None else dep,
+                "installed": target is not None,
+                "enabled": bool(target is not None and target.enabled),
+                "satisfied": not reason,
+                "reason": reason,
+            })
+        return out
+
     def _dependency_order(self, records: list[PluginRecord]) -> list[PluginRecord]:
         by_id = {r.id: r for r in records}
         out: list[PluginRecord] = []
@@ -448,6 +646,12 @@ class PluginManager:
             if target is None:
                 record.state = "failed"
                 record.error = f"缺少依赖插件：{dep}"
+                return
+            expr = record.manifest.requires_plugin_versions.get(dep, "")
+            if expr and not self._version_ok(expr, target.manifest.version):
+                record.state = "failed"
+                record.error = (f"依赖插件 {dep} 版本不满足：需要 {expr}"
+                                f"（当前 {target.manifest.version}）")
                 return
             if not target.enabled:
                 record.state = "failed"
@@ -515,7 +719,7 @@ class PluginManager:
             sys.modules.pop(name, None)
 
     # ---------------- 启停 / 重载 ----------------
-    def enable(self, pid: str) -> dict:
+    def enable(self, pid: str, auto_deps: bool = True) -> dict:
         record = self._record(pid)
         if record is None:
             return {"ok": False, "error": "插件不存在"}
@@ -523,25 +727,62 @@ class PluginManager:
             return {"ok": False, "error": "第三方插件总开关已关闭，请先在设置中开启"}
         if not self.config.get("plugins.allow_user", True) and record.source == "user":
             return {"ok": False, "error": "设置中已禁止第三方插件"}
+        self.discover()
+        problems = self._dep_problems(pid)
+        hard = [p for p in problems if p.get("code") in ("missing", "version", "cycle")]
+        if hard:
+            return {"ok": False, "error": hard[0]["error"], "problems": problems}
+        auto: list[str] = []
+        if auto_deps:
+            for dep_id in self._topo_deps(pid):
+                if dep_id == pid:
+                    continue
+                dep_rec = self._records.get(dep_id)
+                if dep_rec is not None and not dep_rec.enabled:
+                    dep_rec.enabled = True
+                    state = self._state_item(dep_id)
+                    state["enabled"] = True
+                    state.pop("error", None)
+                    auto.append(dep_id)
         record.enabled = True
         self._state_item(pid)["enabled"] = True
         self._state_item(pid).pop("error", None)
         self._save_state()
         self.ensure_ready()
-        return {"ok": True, "plugin": self._summary(record)}
+        return {"ok": True, "plugin": self._summary(record), "auto_enabled": auto}
 
-    def disable(self, pid: str) -> dict:
+    def disable(self, pid: str, cascade: bool = False) -> dict:
         record = self._record(pid)
         if record is None:
             return {"ok": False, "error": "插件不存在"}
         if record.manifest.protected:
             return {"ok": False, "error": "默认插件不能停用"}
+        self.discover()
+        blocked = [d for d in self.dependents(pid)
+                   if d in self._records and self._records[d].enabled]
+        if blocked and not cascade:
+            names = [f"{self._records[d].manifest.name}（{d}）" for d in blocked]
+            return {"ok": False,
+                    "error": "以下插件依赖它，无法直接停用：" + "、".join(names),
+                    "dependents": blocked, "needs_cascade": True}
+        cascaded: list[str] = []
+        if cascade:
+            for other in self._dependent_closure(pid):
+                other_rec = self._records.get(other)
+                if other_rec is None or not other_rec.enabled or other_rec.manifest.protected:
+                    continue
+                other_rec.enabled = False
+                self._state_item(other)["enabled"] = False
+                self._deactivate(other_rec)
+                other_rec.state = "disabled"
+                cascaded.append(other)
         record.enabled = False
         self._state_item(pid)["enabled"] = False
         self._save_state()
         self._deactivate(record)
         record.state = "disabled"
-        return {"ok": True, "plugin": self._summary(record)}
+        return {"ok": True, "plugin": self._summary(record),
+                "disabled_dependents": cascaded}
 
     def reload(self, pid: str) -> dict:
         record = self._record(pid)
@@ -888,8 +1129,14 @@ class PluginManager:
             "requires": {
                 "nexus": record.manifest.requires_nexus,
                 "plugins": list(record.manifest.requires_plugins),
+                "plugin_versions": dict(record.manifest.requires_plugin_versions),
                 "services": list(record.manifest.requires_services),
             },
+            "depends": self._dep_info(record),
+            "dependents": sorted(
+                r.id for r in self._records.values()
+                if record.id in r.manifest.requires_plugins
+            ),
             "contributions": {
                 "tools": len(contrib["tools"]) or declared["tools"],
                 "skills": len(contrib["skills"]) or declared["skills"],
@@ -1411,9 +1658,30 @@ class PluginManager:
 
     # ---------------- 安装 / 卸载 ----------------
     def install(self, path: str | Path, enable: bool = False,
-                target_root: str | Path | None = None) -> dict:
+                target_root: str | Path | None = None,
+                resolve_deps: bool = True) -> dict:
         if not self.config.get("plugins.allow_user", True):
             return {"ok": False, "error": "设置中已禁止安装第三方插件"}
+        result = self._install_single(path, enable, target_root)
+        if not result.get("ok") or not resolve_deps:
+            return result
+        auto: list[str] = []
+        missing: list[str] = []
+        self._install_deps_for(Path(path), str(result.get("id") or ""), bool(enable),
+                               target_root, auto, missing, set())
+        result["auto_installed"] = auto
+        result["missing_dependencies"] = missing
+        if auto:
+            self.discover(force=True)
+            if enable:
+                self.ensure_ready()
+            record = self._records.get(str(result.get("id") or ""))
+            if record is not None:
+                result["plugin"] = self._summary(record)
+        return result
+
+    def _install_single(self, path: str | Path, enable: bool = False,
+                        target_root: str | Path | None = None) -> dict:
         self.discover()
         source = Path(path)
         if not source.exists():
@@ -1472,6 +1740,99 @@ class PluginManager:
             if tmp is not None:
                 shutil.rmtree(tmp, ignore_errors=True)
 
+    # ---------------- 依赖自动安装（同级下载目录 / 插件包目录） ----------------
+    def _peek_package_id(self, candidate: Path) -> str:
+        try:
+            if candidate.is_dir():
+                manifest_path = candidate / "plugin.json"
+                if not manifest_path.is_file():
+                    return ""
+                data = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+                folder = candidate.name
+            elif candidate.is_file() and candidate.suffix.lower() == ".zip":
+                data = None
+                folder = candidate.stem
+                names: list[str] = []
+                with zipfile.ZipFile(candidate) as zf:
+                    for name in zf.namelist():
+                        clean = name.replace("\\", "/")
+                        if clean.endswith("plugin.json") and clean.count("/") <= 3:
+                            names.append(clean)
+                    names.sort(key=lambda item: item.count("/"))
+                    for name in names:
+                        try:
+                            data = json.loads(zf.read(name).decode("utf-8-sig"))
+                        except Exception:
+                            continue
+                        parts = [p for p in name.split("/") if p]
+                        if len(parts) >= 2:
+                            folder = parts[-2] or folder
+                        break
+            else:
+                return ""
+            if not isinstance(data, dict):
+                return ""
+            raw_id = str(data.get("id") or "").strip().lower()
+            return raw_id or folder_id(folder)
+        except Exception:
+            return ""
+
+    def _dep_package_candidates(self, source: Path) -> list[Path]:
+        parent = source.parent
+        out: list[Path] = []
+        try:
+            for entry in sorted(parent.iterdir(), key=lambda p: p.name.lower()):
+                try:
+                    if entry.resolve() == source.resolve():
+                        continue
+                except OSError:
+                    continue
+                if entry.is_dir() and (entry / "plugin.json").is_file():
+                    out.append(entry)
+                elif entry.is_file() and entry.suffix.lower() == ".zip":
+                    out.append(entry)
+        except OSError:
+            return out
+        return out
+
+    def _install_deps_for(self, source: Path, pid: str, enable: bool,
+                          target_root: str | Path | None, auto: list[str],
+                          missing: list[str], visited: set[str]) -> None:
+        if pid in visited:
+            return
+        visited.add(pid)
+        self.discover()
+        record = self._records.get(pid)
+        if record is None:
+            return
+        wanted = list(record.manifest.requires_plugins)
+        if not wanted:
+            return
+        candidates = self._dep_package_candidates(source)
+        for dep in wanted:
+            if dep in self._records:
+                self._install_deps_for(source, dep, enable, target_root,
+                                       auto, missing, visited)
+                continue
+            found: Path | None = None
+            for cand in candidates:
+                if self._peek_package_id(cand) == dep:
+                    found = cand
+                    break
+            if found is None:
+                if dep not in missing:
+                    missing.append(dep)
+                continue
+            res = self._install_single(found, enable, target_root)
+            if res.get("ok"):
+                dep_id = str(res.get("id") or dep)
+                if dep_id not in auto:
+                    auto.append(dep_id)
+                self._install_deps_for(found, dep_id, enable, target_root,
+                                       auto, missing, visited)
+            elif dep not in missing:
+                missing.append(dep)
+
     def _find_plugin_root(self, root: Path) -> Path | None:
         if (root / "plugin.json").is_file():
             return root
@@ -1507,7 +1868,8 @@ class PluginManager:
                     shutil.copyfileobj(src, out, 1024 * 1024)
         return self._find_plugin_root(target)
 
-    def uninstall(self, pid: str, keep_data: bool = False) -> dict:
+    def uninstall(self, pid: str, keep_data: bool = False,
+                  cascade: bool = False) -> dict:
         record = self._record(pid)
         if record is None:
             return {"ok": False, "error": "插件不存在"}
@@ -1515,6 +1877,27 @@ class PluginManager:
             return {"ok": False, "error": "默认插件不能删除"}
         if record.source != "user":
             return {"ok": False, "error": "内置插件不能卸载，可以停用"}
+        self.discover()
+        users = self.dependents(pid)
+        if users and not cascade:
+            names = [
+                f"{self._records[d].manifest.name}（{d}）" if d in self._records else d
+                for d in users
+            ]
+            return {"ok": False,
+                    "error": "以下插件依赖它，请先卸载或停用：" + "、".join(names),
+                    "dependents": users, "needs_cascade": True}
+        cascaded: list[str] = []
+        if cascade:
+            for other in self._dependent_closure(pid):
+                other_rec = self._records.get(other)
+                if other_rec is None or not other_rec.enabled:
+                    continue
+                other_rec.enabled = False
+                self._state_item(other)["enabled"] = False
+                self._deactivate(other_rec)
+                other_rec.state = "disabled"
+                cascaded.append(other)
         record.enabled = False
         self._deactivate(record)
         try:
@@ -1527,7 +1910,7 @@ class PluginManager:
         self._save_state()
         self._records.pop(pid, None)
         self._sync_hot_sig()
-        return {"ok": True}
+        return {"ok": True, "disabled_dependents": cascaded}
 
     # ---------------- 面板 ----------------
     def panel(self, pid: str, panel_id: str) -> dict:

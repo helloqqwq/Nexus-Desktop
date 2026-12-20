@@ -37,8 +37,8 @@ DEFAULTS: dict = {
         "base_url": "https://api.deepseek.com",
         "model": "deepseek-flash",
         "providers": {},             # id -> {key, base_url, models, name, kind}
-        "thinking": "auto",          # auto | enabled | disabled
-        "reasoning_effort": "high",  # high | max
+        "thinking": "auto",          # 兼容旧开关：disabled 表示关闭思考
+        "reasoning_effort": "high",  # off | minimal | low | medium | high | xhigh | max | on
         "timeout": 90,
         "max_tokens": 65536,       # 输出上限：64K / 128K 两档
     },

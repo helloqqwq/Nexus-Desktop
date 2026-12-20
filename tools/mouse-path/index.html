@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>线头轨迹绘制板 · 1920×1080</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 16px;
+    background: #111c33;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    flex-wrap: wrap;
+  }
+  .title { font-size: 16px; font-weight: 700; letter-spacing: 0.02em; }
+  .hint { font-size: 13px; color: #94a3b8; }
+  .spacer { flex: 1; }
+  button {
+    border: 1px solid rgba(255,255,255,0.16);
+    background: #1b2b4b;
+    color: #e2e8f0;
+    border-radius: 8px;
+    padding: 7px 14px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover { background: #24385f; }
+  button.primary { background: #2563eb; border-color: #3b82f6; font-weight: 600; }
+  button.primary:hover { background: #1d4ed8; }
+  label.toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #cbd5e1; cursor: pointer; }
+  #status { font-size: 13px; color: #86efac; min-width: 140px; text-align: right; }
+  #status.err { color: #fca5a5; }
+  main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 12px; min-height: 0; }
+  .stage-wrap {
+    position: relative;
+    width: min(calc(100vw - 24px), calc((100vh - 96px) * 16 / 9));
+    aspect-ratio: 16 / 9;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 18px 60px rgba(0,0,0,0.45);
+    background: #f7faff;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+    cursor: crosshair;
+  }
+</style>
+</head>
+<body>
+<header>
+  <span class="title">线头轨迹绘制板</span>
+  <span class="hint">按住鼠标拖动绘制 = 线的头部轨迹（记录坐标与时间）；可画多笔</span>
+  <span class="spacer"></span>
+  <label class="toggle"><input type="checkbox" id="refToggle" checked /> 显示参考（线段 / 圆）</label>
+  <button id="undoBtn">撤销上一笔</button>
+  <button id="clearBtn">清空</button>
+  <button id="doneBtn" class="primary">完成并提交</button>
+  <span id="status"></span>
+</header>
+<main>
+  <div class="stage-wrap">
+    <canvas id="stage" width="1920" height="1080"></canvas>
+  </div>
+</main>
+
+<script>
+(() => {
+  const W = 1920, H = 1080;
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  const statusEl = document.getElementById('status');
+  const refToggle = document.getElementById('refToggle');
+
+  /** @type {{points:{x:number,y:number,t:number}[], duration:number, t0:number}[]} */
+  let strokes = [];
+  let drawing = null;
+
+  function setStatus(text, err) {
+    statusEl.textContent = text;
+    statusEl.className = err ? 'err' : '';
+  }
+
+  function toCanvas(e) {
+    const r = canvas.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(W, ((e.clientX - r.left) / r.width) * W)),
+      y: Math.max(0, Math.min(H, ((e.clientY - r.top) / r.height) * H)),
+    };
+  }
+
+  function paintBackground() {
+    ctx.clearRect(0, 0, W, H);
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#fbfdff');
+    g.addColorStop(1, '#eef4fd');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    const rg1 = ctx.createRadialGradient(W * 0.8, H * 0.04, 0, W * 0.8, H * 0.04, W * 0.5);
+    rg1.addColorStop(0, 'rgba(37,99,235,0.10)');
+    rg1.addColorStop(1, 'rgba(37,99,235,0)');
+    ctx.fillStyle = rg1;
+    ctx.fillRect(0, 0, W, H);
+
+    const rg2 = ctx.createRadialGradient(W * 0.06, H * 0.98, 0, W * 0.06, H * 0.98, W * 0.45);
+    rg2.addColorStop(0, 'rgba(120,170,255,0.14)');
+    rg2.addColorStop(1, 'rgba(120,170,255,0)');
+    ctx.fillStyle = rg2;
+    ctx.fillRect(0, 0, W, H);
+
+    /* 网格 */
+    ctx.save();
+    ctx.strokeStyle = 'rgba(15,23,42,0.05)';
+    ctx.lineWidth = 1.5;
+    for (let x = 0; x <= W; x += 120) {
+      ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); ctx.stroke();
+    }
+    for (let y = 0; y <= H; y += 120) {
+      ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(15,23,42,0.10)';
+    ctx.beginPath(); ctx.moveTo(960.5, 0); ctx.lineTo(960.5, H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, 540.5); ctx.lineTo(W, 540.5); ctx.stroke();
+    ctx.restore();
+  }
+
+  function paintReference() {
+    if (!refToggle.checked) return;
+    ctx.save();
+    /* 当前成片里：线段长 880、居中；最终圆半径 140、圆心 (960,540) */
+    ctx.strokeStyle = 'rgba(15,23,42,0.14)';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([14, 14]);
+    ctx.beginPath();
+    ctx.moveTo(960 - 440, 540);
+    ctx.lineTo(960 + 440, 540);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(960, 540, 140, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(15,23,42,0.35)';
+    ctx.font = '600 24px "Segoe UI", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('参考：居中线段 L=880 / 圆 R=140', 960, 1006);
+    ctx.restore();
+  }
+
+  function traceSmooth(pts) {
+    ctx.beginPath();
+    if (pts.length === 0) return;
+    if (pts.length === 1) {
+      ctx.moveTo(pts[0].x, pts[0].y);
+      return;
+    }
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const mx = (pts[i].x + pts[i + 1].x) / 2;
+      const my = (pts[i].y + pts[i + 1].y) / 2;
+      ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineTo(last.x, last.y);
+  }
+
+  function pillLabel(text, x, y, fg, bg) {
+    ctx.font = '600 26px "Segoe UI", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const w = ctx.measureText(text).width + 20;
+    const h = 38;
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.roundRect(x, y - h / 2, w, h, 10);
+    ctx.fill();
+    ctx.fillStyle = fg;
+    ctx.fillText(text, x + 10, y + 1);
+  }
+
+  function drawStrokes() {
+    strokes.forEach((s, idx) => {
+      const pts = s.points;
+      if (!pts.length) return;
+      const alive = s === drawing;
+
+      /* 主轨迹线 */
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = alive ? '#2563eb' : 'rgba(37,99,235,0.92)';
+      ctx.lineWidth = 7;
+      traceSmooth(pts);
+      ctx.stroke();
+      ctx.restore();
+
+      /* 每 100ms 一个小刻度点，便于看清速度/节奏 */
+      let nextTick = 100;
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        while (b.t >= nextTick) {
+          const span = b.t - a.t;
+          const u = span > 0.001 ? (nextTick - a.t) / span : 0;
+          const tx = a.x + (b.x - a.x) * u;
+          const ty = a.y + (b.y - a.y) * u;
+          ctx.beginPath();
+          ctx.arc(tx, ty, 5.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = '#1d4ed8';
+          ctx.stroke();
+          nextTick += 100;
+        }
+      }
+
+      /* 起点 */
+      const p0 = pts[0];
+      ctx.beginPath();
+      ctx.arc(p0.x, p0.y, 13, 0, Math.PI * 2);
+      ctx.fillStyle = '#16a34a';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      pillLabel('起点 ' + (idx + 1), p0.x + 20, p0.y - 30, '#15803d', 'rgba(255,255,255,0.88)');
+
+      /* 终点 / 当前线头 */
+      const p1 = pts[pts.length - 1];
+      if (alive) {
+        ctx.beginPath();
+        ctx.arc(p1.x, p1.y, 11, 0, Math.PI * 2);
+        ctx.fillStyle = '#ef4444';
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+      } else {
+        if (pts.length >= 2) {
+          const a = pts[pts.length - 2], b = p1;
+          const ang = Math.atan2(b.y - a.y, b.x - a.x);
+          const len = 30;
+          ctx.save();
+          ctx.translate(b.x, b.y);
+          ctx.rotate(ang);
+          ctx.beginPath();
+          ctx.moveTo(10, 0);
+          ctx.lineTo(-len * 0.62, -len * 0.42);
+          ctx.lineTo(-len * 0.62, len * 0.42);
+          ctx.closePath();
+          ctx.fillStyle = '#e11d48';
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.beginPath();
+        ctx.arc(p1.x, p1.y, 11, 0, Math.PI * 2);
+        ctx.fillStyle = '#e11d48';
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+        const secs = (s.duration / 1000).toFixed(2);
+        pillLabel('终点 ' + (idx + 1) + ' · ' + secs + 's', p1.x + 20, p1.y + 32, '#be123c', 'rgba(255,255,255,0.88)');
+      }
+    });
+  }
+
+  function render() {
+    paintBackground();
+    paintReference();
+    drawStrokes();
+  }
+
+  function payloadJSON() {
+    return {
+      canvas: { width: W, height: H },
+      strokes: strokes.map((s, i) => ({
+        index: i + 1,
+        durationMs: Math.round(s.duration || 0),
+        points: s.points.map((p) => [+p.x.toFixed(1), +p.y.toFixed(1), Math.round(p.t)]),
+      })),
+    };
+  }
+
+  async function save() {
+    try {
+      const r = await fetch('/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payloadJSON()),
+      });
+      const j = await r.json();
+      if (j.ok) {
+        const total = strokes.reduce((a, s) => a + (s.duration || 0), 0) / 1000;
+        setStatus('已自动保存 · ' + j.strokes + ' 笔 · 共 ' + total.toFixed(2) + 's', false);
+      } else {
+        setStatus('保存失败：' + j.error, true);
+      }
+    } catch (err) {
+      setStatus('保存失败（本地服务未启动？）', true);
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    canvas.setPointerCapture(e.pointerId);
+    const p = toCanvas(e);
+    const t0 = performance.now();
+    const s = { points: [{ x: p.x, y: p.y, t: 0 }], duration: 0, t0 };
+    strokes.push(s);
+    drawing = s;
+    setStatus('绘制中…', false);
+    render();
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drawing) return;
+    e.preventDefault();
+    const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
+    if (!events || !events.length) events.push(e);
+    for (const ev of events) {
+      const p = toCanvas(ev);
+      const last = drawing.points[drawing.points.length - 1];
+      const t = Math.max(0, ev.timeStamp - drawing.t0);
+      const dx = p.x - last.x, dy = p.y - last.y;
+      if (dx * dx + dy * dy < 2.2 && t - last.t < 10) continue;
+      drawing.points.push({ x: p.x, y: p.y, t });
+      drawing.duration = Math.max(drawing.duration, t);
+    }
+    render();
+  });
+
+  function endStroke(e) {
+    if (!drawing) return;
+    if (e) {
+      const p = toCanvas(e);
+      const last = drawing.points[drawing.points.length - 1];
+      const t = Math.max(0, e.timeStamp - drawing.t0);
+      if (Math.hypot(p.x - last.x, p.y - last.y) > 0.5) {
+        drawing.points.push({ x: p.x, y: p.y, t });
+      }
+      drawing.duration = Math.max(drawing.duration, t);
+    }
+    drawing = null;
+    render();
+    save();
+  }
+  canvas.addEventListener('pointerup', endStroke);
+  canvas.addEventListener('pointercancel', endStroke);
+
+  function undo() {
+    if (drawing) return;
+    if (!strokes.length) return;
+    strokes.pop();
+    render();
+    save();
+  }
+
+  function clearAll() {
+    if (drawing) return;
+    if (strokes.length && !confirm('确定清空全部轨迹？')) return;
+    strokes = [];
+    render();
+    save();
+  }
+
+  document.getElementById('undoBtn').addEventListener('click', () => { undo(); });
+  document.getElementById('clearBtn').addEventListener('click', () => { clearAll(); });
+  document.getElementById('doneBtn').addEventListener('click', async () => {
+    if (drawing) endStroke();
+    await save();
+    if (strokes.length) {
+      setStatus('已提交 ' + strokes.length + ' 笔 · 回到对话告诉 AI 你画好了', false);
+    } else {
+      setStatus('还没有轨迹哦，先画几笔再提交', true);
+    }
+  });
+  refToggle.addEventListener('change', render);
+
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      undo();
+    }
+  });
+
+  /* 启动时若已有保存过的轨迹，恢复显示 */
+  fetch('/head-path.json', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (data && Array.isArray(data.strokes) && data.strokes.length) {
+        strokes = data.strokes.map((s, i) => {
+          const pts = (s.points || []).map((p) => ({ x: p[0], y: p[1], t: p[2] || 0 }));
+          return {
+            points: pts,
+            duration: pts.length ? pts[pts.length - 1].t : 0,
+            t0: 0,
+            index: i + 1,
+          };
+        });
+        setStatus('已恢复上次保存的 ' + strokes.length + ' 笔', false);
+      }
+      render();
+    })
+    .catch(() => {
+      setStatus('', false);
+      render();
+    });
+
+  render();
+})();
+</script>
+</body>
+</html>

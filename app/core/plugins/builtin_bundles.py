@@ -99,6 +99,9 @@ def setup_agent(ctx):
         from ..loop_v4 import agents as v4_agents
         v4_agents.register(ctx.registry_adapter(), config, safety,
                            ctx.manager.registry, store=store)
+    from ..agent_team import register_tools as register_team_tools
+    register_team_tools(ctx.registry_adapter(), config, safety,
+                        ctx.manager.registry, store=store)
 
 
 def setup_default(ctx):

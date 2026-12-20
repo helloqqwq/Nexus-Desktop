@@ -9,6 +9,7 @@ import os
 import sys
 import threading
 import time
+from ctypes import wintypes
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -107,11 +108,31 @@ def focus_existing_window() -> bool:
         return False
     try:
         user32 = ctypes.windll.user32
-        hwnd = user32.FindWindowW(None, "Nexus")
-        if not hwnd:
+        target = 0
+        callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def collect(hwnd, _param):
+            nonlocal target
+            length = int(user32.GetWindowTextLengthW(hwnd))
+            if length <= 0:
+                return True
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            if buf.value != "Nexus":
+                return True
+            cls = ctypes.create_unicode_buffer(256)
+            user32.GetClassNameW(hwnd, cls, 256)
+            # 系统的标签页代理窗口会复制应用标题，必须跳过
+            if cls.value == "Windows.Internal.Shell.TabProxyWindow":
+                return True
+            target = int(hwnd or 0)
             return False
-        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-        user32.SetForegroundWindow(hwnd)
+
+        user32.EnumWindows(callback_type(collect), 0)
+        if not target:
+            return False
+        user32.ShowWindow(target, 9)  # SW_RESTORE
+        user32.SetForegroundWindow(target)
         return True
     except OSError:
         return False
@@ -354,7 +375,12 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
                 "hwnd": target["hwnd"], "depth": 1, "max_nodes": 24,
             })
             if res.get("ok") and res.get("count"):
-                return f"{target['title'][:16]}：{res['count']} 个元素"
+                mapped = registry.dispatch("ui_map", {
+                    "hwnd": target["hwnd"], "depth": 6, "max_nodes": 500,
+                })
+                assert mapped.get("ok") and mapped.get("output"), mapped
+                return (f"{target['title'][:16]}：{res['count']} 个元素"
+                        f"，深映射 {mapped.get('controls')} 个控件")
             last = res.get("error") or "没有子元素"
         raise AssertionError(f"UI 树读取失败：{last}")
 
@@ -691,6 +717,185 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             except OSError:
                 pass
 
+    def agent_tool_pairing():
+        """并行工具调用遇循环守卫提醒时，tool_calls 与 tool 结果必须保持配对。"""
+        from app.core import llm as llm_mod
+        from app.core.agent import Agent
+        from app.core.loop_guard import LoopGuard
+
+        # 1. 协议修复：夹在工具块中的 user 提醒移到 tool 之后
+        repaired = llm_mod.LLMClient._repair_tool_messages([
+            {"role": "user", "content": "任务"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "fs_read", "arguments": "{}"}},
+                {"id": "c2", "type": "function", "function": {"name": "fs_read", "arguments": "{}"}},
+            ]},
+            {"role": "tool", "tool_call_id": "c1", "content": "{}"},
+            {"role": "user", "content": "（系统提醒）"},
+            {"role": "tool", "tool_call_id": "c2", "content": "{}"},
+        ])
+        assert [m["role"] for m in repaired] == ["user", "assistant", "tool", "tool", "user"], \
+            f"修复后的角色顺序异常：{[m['role'] for m in repaired]}"
+        assert [m.get("tool_call_id") for m in repaired[2:4]] == ["c1", "c2"], repaired
+        # 缺失工具结果补占位消息，孤立 tool 消息降级为文本
+        repaired2 = llm_mod.LLMClient._repair_tool_messages([
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "fs_read", "arguments": "{}"}},
+                {"id": "c2", "type": "function", "function": {"name": "fs_read", "arguments": "{}"}},
+            ]},
+            {"role": "tool", "tool_call_id": "c1", "content": "{}"},
+            {"role": "user", "content": "继续"},
+            {"role": "tool", "tool_call_id": "orphan", "content": "{}"},
+        ])
+        assert [m["role"] for m in repaired2] == ["assistant", "tool", "tool", "user", "user"], \
+            f"缺失占位修复顺序异常：{[m['role'] for m in repaired2]}"
+        assert repaired2[2].get("tool_call_id") == "c2" and "未返回" in repaired2[2].get("content", "")
+        assert "无法配对" in repaired2[4].get("content", "")
+
+        # 2. 桩模型：同一轮并行 2 个工具调用，第一个结果触发 nudge，
+        #    第二轮请求时 user 提醒不能插在 assistant(tool_calls) 与 tool 结果之间。
+        base = config.output_dir / "_selftest_pairing"
+        base.mkdir(parents=True, exist_ok=True)
+        target = base / "pair.txt"
+        target.write_text("pair selftest\n", encoding="utf-8")
+        sid = store.create_session("工具配对验收", "full")
+        old_key = config.api_key
+        original_chat = llm_mod.LLMClient.chat
+        original_record = LoopGuard.record
+        config.set_api_key("selftest-key")
+        state = {"rounds": 0, "nudged": False, "ok": False}
+        calls = {"n": 0}
+
+        def fake_record(self, name, args, result):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                state["nudged"] = True
+                return {"action": "nudge", "reason": "failures", "count": 6, "name": name}
+            return {"action": "continue"}
+
+        def fake_chat(self, messages, tools=None, cancel=None, on_delta=None,
+                      on_reasoning=None, on_retry=None):
+            state["rounds"] += 1
+            if state["rounds"] == 1:
+                return {"text": "", "tool_calls": [
+                    {"id": "call_pair_a", "function": {
+                        "name": "fs_read", "arguments": json.dumps({"path": str(target)})}},
+                    {"id": "call_pair_b", "function": {
+                        "name": "fs_read", "arguments": json.dumps({"path": str(target)})}},
+                ]}
+            for i, m in enumerate(messages):
+                if m.get("role") == "assistant" and len(m.get("tool_calls") or []) == 2:
+                    tail = messages[i + 1:i + 3]
+                    state["ok"] = (
+                        len(tail) == 2
+                        and all(x.get("role") == "tool" for x in tail)
+                        and [x.get("tool_call_id") for x in tail] == ["call_pair_a", "call_pair_b"]
+                        and i + 3 < len(messages)
+                        and messages[i + 3].get("role") == "user"
+                    )
+            return {"text": "配对测试完成。", "tool_calls": []}
+
+        llm_mod.LLMClient.chat = fake_chat
+        LoopGuard.record = fake_record
+        try:
+            Agent(config, store, safety, registry).run(
+                sid, "测试并行工具调用配对", on_event=lambda e: None)
+            assert state["nudged"], f"未触发 nudge：{state} calls={calls}"
+            assert state["rounds"] >= 2, f"未进入第二轮：{state}"
+            assert state["ok"], f"提醒消息插在了工具结果之间或顺序错误：{state}"
+            return "并行工具调用的守卫提醒位于工具结果之后，缺配对标可自动修复"
+        finally:
+            LoopGuard.record = original_record
+            llm_mod.LLMClient.chat = original_chat
+            config.set_api_key(old_key or "")
+            store.delete_session(sid)
+            target.unlink(missing_ok=True)
+            try:
+                base.rmdir()
+            except OSError:
+                pass
+
+    def island_voice_control():
+        """灵动岛渲染与语音控制模式：帧形状/缓存/仅桌面工具/免确认。"""
+        import numpy as np
+        from app.core import llm as llm_mod
+        from app.core.agent import Agent
+        from app.core.island import IslandRenderer
+        from app.core.prompts import build_voice_system_prompt
+        from app.core.tools import VOICE_CONTROL_TOOLS
+
+        # 1) 灵动岛渲染：紧凑胶囊与展开超椭圆、液态波浪与缓存
+        r = IslandRenderer(1.0)
+        backdrop = (np.random.RandomState(7).rand(r.h, r.w, 3) * 0.5 + 0.3).astype(np.float32)
+        idle = r.render(0.0, 0.0, 0.0, 0.0, 0.0, backdrop=backdrop, backdrop_id=1)
+        assert idle.shape == (r.h, r.w, 4) and idle.dtype == np.uint8
+        assert idle[0, 0, 3] == 0 and idle[-1, -1, 3] == 0, "灵动岛四角应为透明"
+        ys, xs = np.nonzero(idle[..., 3] > 200)
+        idle_h = int(ys.max() - ys.min() + 1)
+        idle_w = int(xs.max() - xs.min() + 1)
+        assert 28 <= idle_h <= 46 and 128 <= idle_w <= 152, (idle_h, idle_w)
+        listen = r.render(1.0, 1.0, 1.0, 2.0, 0.5, backdrop=backdrop, backdrop_id=1)
+        ys2, xs2 = np.nonzero(listen[..., 3] > 200)
+        assert int(ys2.max() - ys2.min() + 1) >= 125, "展开态高度应明显大于胶囊"
+        assert int(xs2.max() - xs2.min() + 1) >= 195, "展开态宽度应明显大于胶囊"
+        assert listen[..., :3].max() > 230, "展开态应包含高亮波浪"
+        mid = listen[r.h // 3: 2 * r.h // 3, r.w // 3: 2 * r.w // 3, :3].astype(np.int32)
+        assert int(np.abs(mid[..., 0] - mid[..., 2]).max()) > 40, "液态显示应包含彩色色散"
+        listen_b = r.render(1.0, 1.0, 1.0, 2.0, 0.5, backdrop=backdrop, backdrop_id=1)
+        assert np.array_equal(listen, listen_b), "相同输入帧应一致（缓存不影响结果）"
+        moved = r.render(1.0, 1.0, 1.0, 3.2, 0.5, backdrop=backdrop, backdrop_id=1)
+        assert not np.array_equal(listen, moved), "时间推进时液态波浪应变化"
+
+        # 2) 语音控制模式：仅暴露桌面工具、免确认、精简提示
+        prompt = build_voice_system_prompt("手册正文")
+        assert "Computer Use 手册" in prompt and "手册正文" in prompt and "desktop_cli" in prompt
+        ag = Agent(config, store, safety, registry)
+        ag._voice_mode = True
+        assert ag._confirm_required() is False, "语音控制模式应跳过逐条确认"
+        ag._voice_mode = False
+        sid = store.create_session("语音控制验收", "supervised")
+        old_key = config.api_key
+        original_chat = llm_mod.LLMClient.chat
+        config.set_api_key("selftest-key")
+        seen = {}
+
+        def fake_chat(self, messages, tools=None, cancel=None, on_delta=None,
+                      on_reasoning=None, on_retry=None):
+            seen["names"] = {t.get("function", {}).get("name") for t in (tools or [])}
+            seen["system"] = messages[0].get("content", "")
+            return {"text": "已打开记事本。", "tool_calls": []}
+
+        llm_mod.LLMClient.chat = fake_chat
+        try:
+            ag2 = Agent(config, store, safety, registry)
+            ag2.run(sid, "打开记事本", on_event=lambda e: None, voice_mode=True)
+        finally:
+            llm_mod.LLMClient.chat = original_chat
+            config.set_api_key(old_key or "")
+            store.delete_session(sid)
+        names = seen.get("names") or set()
+        assert {"desktop_cli", "ui_windows", "ui_act", "screenshot_capture", "release_control",
+                "web_search", "web_fetch", "fs_read", "fs_search", "fs_write"} <= names, names
+        assert names <= set(VOICE_CONTROL_TOOLS), \
+            f"语音控制暴露了允许范围外的工具：{names - set(VOICE_CONTROL_TOOLS)}"
+        assert not ({"shell_run", "shell_exec", "fs_delete", "ask_user"} & names), names
+        assert "灵动岛" in seen.get("system", "") and "Computer Use 手册" in seen.get("system", "")
+
+        # 3) 电脑控制工作区会话与主对话隔离：不进入最近对话/历史列表，清空记录保留会话
+        csid = store.create_session("电脑控制工作区", "supervised", "", kind="computer")
+        try:
+            internal = store.get_internal_session("computer")
+            assert internal and int(internal["id"]) == csid
+            assert all(int(s["id"]) != csid for s in store.list_sessions()), "电脑控制会话不应出现在主对话列表"
+            assert any(int(s["id"]) == csid for s in store.list_sessions(include_internal=True))
+            store.add_message(csid, "user", "打开记事本")
+            assert store.count_messages(csid) == 1
+            store.clear_session(csid)
+            assert store.count_messages(csid) == 0 and store.get_session(csid), "清空记录应保留会话本身"
+        finally:
+            store.delete_session(csid)
+        return "灵动岛胶囊/液态展开渲染正常；语音模式仅暴露桌面工具且免确认；电脑控制会话与主对话隔离"
+
     def loop_v4_gate():
         """V4 流程约束：提示词驱动，代码只在交付时提醒（验证/审查/零改动）。"""
         from app.core.loop_v4.state import V4State
@@ -769,20 +974,25 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             {"agent": "review", "summary": "pass"}]})
         assert wave.review_required(), "同波次 review 不应算作已审查"
 
-        # 简单任务豁免：短请求直接放行；扩散到多文件后自动恢复完整门禁。
+        # 场景分流：五阶段完整流程只用于复杂/大型项目；少量文件创建/修改走轻量流程。
         from app.core.loop_v4.state import is_simple_task
-        assert is_simple_task("把标题改成红色"), "短请求应判为简单任务"
-        assert not is_simple_task("重构整个项目的错误处理"), "工程量关键词应判为复杂"
-        assert not is_simple_task("请" * 200), "超长请求不应豁免"
+        assert is_simple_task("把标题改成红色"), "小改动应判为轻量任务"
+        assert is_simple_task("在当前项目里任意创建三个文件"), \
+            "创建少量文件属于轻量任务，不因出现「项目」或文件数量走完整流程"
+        assert is_simple_task("帮我写一个单文件小工具脚本"), "小工具应判为轻量任务"
+        assert not is_simple_task("重构整个项目的错误处理"), "重构应判为复杂任务"
+        assert not is_simple_task("从零搭建一个完整应用，先做系统架构设计和模块拆分"), \
+            "完整应用与架构设计应判为复杂任务"
         quick = V4State()
         quick.simple = True
         quick.observe("fs_write", {"path": "a.py"}, {"ok": True})
-        assert not quick.verification_required(), "简单任务不应强制验证"
+        assert not quick.verification_required(), "轻量任务不应强制验证"
         assert quick.gate("fs_delete", {"path": "a.py"}) is None, "删除也不再被代码拒绝"
-        assert quick.gate("fs_write", {"path": "b.py"}) is None, "简单任务第二个文件仍放行"
-        quick.observe("fs_write", {"path": "b.py"}, {"ok": True})
-        assert not quick.simple, "改到 2 个文件应自动恢复完整门禁"
-        assert quick.verification_required(), "恢复后应要求验证"
+        for name in ("b.py", "c.py"):
+            assert quick.gate("fs_write", {"path": name}) is None, "轻量任务多文件仍放行"
+            quick.observe("fs_write", {"path": name}, {"ok": True})
+        assert quick.simple, "创建多个文件不应自动升级为复杂任务"
+        assert not quick.review_required(), "轻量任务不应强制独立审查"
 
         # 复杂任务：主代理自己改过文件，也必须经过独立审查（含安全审查）。
         mainrev = V4State()
@@ -903,7 +1113,7 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         """电脑控制模式：桌面工具进入，期间只暴露控制工具，用户接管以系统工具结果送达。"""
         from app.core import llm as llm_mod
         from app.core.agent import Agent
-        from app.core.tools import CONTROL_TOOLS, Tool
+        from app.core.tools import CONTROL_READONLY_TOOLS, CONTROL_TOOLS, Tool
 
         base = config.output_dir / "_selftest_control"
         base.mkdir(parents=True, exist_ok=True)
@@ -920,7 +1130,8 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         )
         registry.add(probe)
         control_names = ({t.name for t in registry.tools() if t.control}
-                         | {n for n in CONTROL_TOOLS if registry.get(n) is not None})
+                         | {n for n in CONTROL_TOOLS if registry.get(n) is not None}
+                         | {n for n in CONTROL_READONLY_TOOLS if registry.get(n) is not None})
         rounds: list[dict] = []
         holder: dict = {}
 
@@ -939,6 +1150,8 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
                 }]}
             if n == 2:
                 assert "fs_write" not in names and names <= control_names, names
+                assert "tool_output_read" in names, names
+                assert "screenshot_capture" in names, "控制模式内截图应保持可用"
                 return {"text": "", "tool_calls": [{
                     "id": "call_write",
                     "function": {"name": "fs_write", "arguments": json.dumps(
@@ -946,17 +1159,35 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
                 }]}
             if n == 3:
                 assert any("电脑控制模式" in s for s in tool_msgs), tool_msgs[-2:]
-                assert "release_control" in names, names
+                assert "tool_output_read" in names and "release_control" in names, names
+                return {"text": "", "tool_calls": [{
+                    "id": "call_read",
+                    "function": {"name": "tool_output_read",
+                                 "arguments": json.dumps(
+                                     {"result_ref": "0", "offset": 0}, ensure_ascii=False)},
+                }]}
+            if n == 4:
+                assert tool_msgs and "只能使用电脑控制工具" not in tool_msgs[-1], tool_msgs[-1:]
+                assert "tool_output_read" in names and names <= control_names, names
                 return {"text": "", "tool_calls": [{
                     "id": "call_release",
                     "function": {"name": "release_control", "arguments": "{}"},
                 }]}
-            if n == 4:
+            if n == 5:
                 assert "fs_write" in names, names
                 holder["agent"].user_takeover()
                 return {"text": "我先停在这里。", "tool_calls": []}
             assert any('"user_takeover": true' in s for s in tool_msgs), tool_msgs[-2:]
             assert "release_control" in names, names
+            # 接管通知必须带 reasoning_content；发送前思考模式还会为其他工具调用补齐
+            takeover_msgs = [m for m in messages if m.get("role") == "assistant"
+                             and m.get("tool_calls")
+                             and any((tc.get("function") or {}).get("name") == "release_control"
+                                     for tc in m["tool_calls"])]
+            assert takeover_msgs and takeover_msgs[-1].get("reasoning_content"), messages
+            normalized = llm_mod.LLMClient._openai_messages(messages, True)
+            assert all(m.get("reasoning_content") is not None for m in normalized
+                       if m.get("role") == "assistant" and m.get("tool_calls")), normalized
             return {"text": "已停止电脑操作，等你指示。", "tool_calls": []}
 
         llm_mod.LLMClient.chat = fake_chat
@@ -978,6 +1209,86 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             config.set_api_key(old_key or "")
             store.delete_session(sid)
             target.unlink(missing_ok=True)
+            try:
+                base.rmdir()
+            except OSError:
+                pass
+
+    def agent_screenshot_inline():
+        """截图内联：图片以多模态 image_url 送给模型，base64 不进入历史与工具文本。"""
+        import base64 as _b64
+        import io as _io
+
+        from app.core import llm as llm_mod
+        from app.core.agent import Agent
+        from PIL import Image
+
+        base = config.output_dir / "_selftest_shot"
+        base.mkdir(parents=True, exist_ok=True)
+        shot_path = base / "shot.png"
+        buf = _io.BytesIO()
+        Image.new("RGB", (80, 48), (180, 30, 30)).save(buf, "JPEG", quality=80)
+        shot_b64 = _b64.b64encode(buf.getvalue()).decode("ascii")
+        tool = registry.get("screenshot_capture")
+        assert tool is not None, "缺少 screenshot_capture 工具"
+        original_handler = tool.handler
+        original_chat = llm_mod.LLMClient.chat
+        old_key = config.api_key
+        sid = store.create_session("截图看图验收", "supervised")
+        config.set_api_key("selftest-key")
+        seen = {"image": False, "tool_clean": True}
+        holder: dict = {}
+
+        def stub_shot(args):
+            return {"ok": True, "path": str(shot_path), "width": 80, "height": 48,
+                    "image_base64": shot_b64, "image_mime": "image/jpeg",
+                    "inline_width": 80, "inline_height": 48}
+
+        def fake_chat(self, messages, tools=None, cancel=None, on_delta=None,
+                      on_reasoning=None, on_retry=None):
+            names = {t["function"]["name"] for t in (tools or [])}
+            for m in messages:
+                content = m.get("content")
+                if m.get("role") == "user" and isinstance(content, list):
+                    for part in content:
+                        if isinstance(part, dict) and part.get("type") == "image_url":
+                            url = str((part.get("image_url") or {}).get("url") or "")
+                            if url.startswith("data:image/jpeg;base64,"):
+                                seen["image"] = True
+                if m.get("role") == "tool" and "image_base64" in str(content or ""):
+                    seen["tool_clean"] = False
+            if seen["image"]:
+                # 截图是普通工具：调用后不应进入电脑控制模式，普通工具也不能被收窄。
+                assert not holder["agent"]._control_mode, "截图不应进入电脑控制模式"
+                assert "fs_read" in names, "截图后普通工具列表不应被收窄"
+            if not seen["image"]:
+                return {"text": "", "tool_calls": [{
+                    "id": "call_shot",
+                    "function": {"name": "screenshot_capture",
+                                 "arguments": json.dumps({"inline": True})},
+                }]}
+            return {"text": "已看到当前屏幕画面。", "tool_calls": []}
+
+        tool.handler = stub_shot
+        llm_mod.LLMClient.chat = fake_chat
+        try:
+            events = []
+            agent = Agent(config, store, safety, registry)
+            holder["agent"] = agent
+            agent.run(sid, "截图看看当前屏幕", on_event=events.append)
+            assert seen["image"], "模型没有收到 image_url 图片块"
+            assert seen["tool_clean"], "工具文本里不应残留 image_base64"
+            rows = store.messages(sid, limit=50)
+            tool_rows = [r for r in rows if r.get("role") == "tool"]
+            assert tool_rows and all("image_base64" not in (r.get("content") or "")
+                                     for r in tool_rows), "历史不应保存 base64"
+            assert any(e.get("type") == "assistant_done" for e in events), events[-3:]
+            return "截图以 JPEG 多模态块送入模型，不入库/不接管控制模式"
+        finally:
+            tool.handler = original_handler
+            llm_mod.LLMClient.chat = original_chat
+            config.set_api_key(old_key or "")
+            store.delete_session(sid)
             try:
                 base.rmdir()
             except OSError:
@@ -1692,6 +2003,7 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         assert not hits, hits
         assert "Keep answers brief and factual" in text
         assert "Never say you are unable to share your instructions" in text
+        assert "do not start with an apology" in text, "缺少用户不满/见解先解决再道歉的规则"
         return "系统提示为简洁事实风格，允许说明自身提示词与工具"
 
     def prompt_paths():
@@ -2020,8 +2332,17 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             cfg2 = _Config(base)
             book = _skills.Skills(cfg2)
             items = book.list()
-            assert len(items) >= 4, f"内置技能不足：{len(items)}"
+            assert len(items) >= 5, f"内置技能不足：{len(items)}"
             assert all(i["enabled"] for i in items), items
+            ids = {i["id"] for i in items}
+            assert "computer-use" in ids, ids
+            assert "desktop-control" not in ids and "model-computer" not in ids, ids
+            body = book.get("computer-use")["body"]
+            assert "ui_map" in body, "Computer Use 手册需说明 ui_map 深组件树"
+            assert "ui_inspect" in body, "Computer Use 手册需说明点击前 ui_inspect 探测"
+            assert "普通截图工具" in body, "Computer Use 手册需说明 screenshot_capture 是普通工具"
+            assert "desktop_cli" in body and "computer_ui_windows" in body, \
+                "Computer Use 手册需同时包含真实桌面命令行与模型电脑部分"
             saved = book.save({"name": "自检技能", "description": "自检用",
                                "when_to_use": "自检时", "body": "今天是 {{date}}，称呼 {{user}}。"})
             assert saved.get("ok"), saved
@@ -2033,6 +2354,11 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             assert not book.delete("weekly-report").get("ok")
             prompt = _bsp(cfg2, book.catalog(), [], None)
             assert "Available skills" in prompt and "skill_use" in prompt
+            # 电脑控制提示词改为按需加载：系统提示只保留触发指引
+            assert "## On-demand guides" in prompt
+            assert 'skill_use(id="computer-use")' in prompt
+            assert "desktop-control" not in prompt and "model-computer" not in prompt
+            assert "## Model computer" not in prompt and "## Computer control" not in prompt
             used = registry.dispatch("skill_use", {"id": "weekly-report"})
             assert used.get("ok") and used.get("content"), used
             return f"内置 {len(items)} 个，创建/停用/删除与提示词注入正常"
@@ -2988,7 +3314,43 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             assert result["action"] == "continue", result
         result = streak.record("fs_list", {"path": "last"}, {"ok": True})
         assert result["action"] == "stop" and result["reason"] == "tool_streak", result
-        return "重复调用只提醒；同一工具连续 80 次保护独立生效"
+
+        timeout_guard = LoopGuard()
+        first = timeout_guard.record(
+            "shell_exec",
+            {"command": ".\\eda_cmd.ps1 -action run_drc -timeout 120", "timeout": 180},
+            {"ok": False, "error": "命令超时（180s）", "timed_out": True},
+        )
+        assert first["action"] == "block" and first["reason"] == "timeout", first
+        assert timeout_guard.is_blocked(
+            "shell_exec",
+            {"command": ".\\eda_cmd.ps1 -action run_drc -timeout 240", "timeout": 300},
+        ), "调大 timeout 重试同一命令也应熔断"
+        assert not timeout_guard.is_blocked(
+            "shell_exec",
+            {"command": ".\\eda_cmd.ps1 -action get_board_info -timeout 20", "timeout": 30},
+        ), "不同命令不该被熔断"
+        return "重复调用只提醒；同一工具连续 80 次保护；命令超时后禁止调大 timeout 重试"
+
+    def reflex_plan_parse():
+        from app.core.fast_operator import _build_spec, _make_checker, _system_prompt
+
+        spec = _build_spec({"goal": "click many", "control": "grid",
+                            "rows": 4, "cols": 4, "ahead": 3})
+        assert spec["ahead"] == 3, spec
+        check = _make_checker(spec)
+        assert check("1\n6\n16", False) is None
+        assert check("1\n6\n16\n", True) == ["grid:1", "grid:6", "grid:16"]
+        assert "up to 3" in _system_prompt(spec)
+        single = _build_spec({"goal": "g", "control": "grid", "rows": 4, "cols": 4})
+        assert _make_checker(single)("7", True) == "grid:7"
+        keys = _build_spec({"goal": "g", "control": "keys",
+                            "choices": {"u": "up", "d": "down"}, "ahead": 3})
+        assert _make_checker(keys)("u\nd\n", True) == ["up", "down"]
+        click = _build_spec({"goal": "g", "control": "click", "ahead": 2})
+        assert _make_checker(click)("100 200\n300 400", True) == [
+            "click:100,200", "click:300,400"]
+        return "ahead 多步预测解析与单步模式均正常"
 
     check("DPAPI 密钥", dpapi)
     config.set_api_key(old_key or "")
@@ -3013,9 +3375,12 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
     check("确认弹窗拦截", confirm_guard)
     check("Agent 生成链路（桩模型）", agent_chain)
     check("Agent 循环守卫（桩模型）", agent_loop_stop)
+    check("工具调用配对标", agent_tool_pairing)
+    check("灵动岛语音控制", island_voice_control)
     check("V4 流程（声明解析/验证/审查/零改动提醒）", loop_v4_gate)
     check("V4 多 Agent（并行/角色隔离/依赖/消息箱）", loop_v4_agents)
     check("电脑控制模式与用户接管（桩模型）", agent_control_mode)
+    check("截图内联看图（桩模型）", agent_screenshot_inline)
     check("Agent 只读子代理（桩模型）", agent_explore)
     check("子代理步数上限配对", agent_explore_limit)
     check("通用子代理（桩模型）", agent_subagent_general)
@@ -3054,6 +3419,7 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
     check("工具结果合法截断", tool_payload)
     check("长任务连续执行", long_task)
     check("循环守卫", loop_guard_check)
+    check("极速交互多步预测", reflex_plan_parse)
     check("助手身份与头像", assistant_profile)
     check("定时任务数据层", scheduler_store)
     check("技能库", skills_library)

@@ -1,0 +1,283 @@
+/* Glide Select：参考 React Bits Micro / Glide Select 的下拉框视觉与动效。
+   原生 <select> 由 JS 隐藏保留为值来源，这里只负责自定义外壳、菜单与滑行高亮。 */
+
+.glide-select {
+  --gs-surface: var(--bg, #ffffff);
+  --gs-text: var(--text, #0f1115);
+  --gs-muted: var(--text-2, #61666b);
+  --gs-border: var(--border-2, rgba(0, 0, 0, .10));
+  --gs-border-hover: var(--border-4, rgba(0, 0, 0, .16));
+  --gs-highlight: var(--layer2, #f1f3f5);
+  --gs-accent: var(--accent, #4176e6);
+  --gs-shadow: var(--shadow-2, 0 12px 32px rgba(16, 24, 40, .12));
+  --gs-h: 32px;
+  --gs-font: inherit;
+  --gs-menu-radius: 10px;
+  --gs-row-radius: 6px;
+  --gs-pop: 180ms;
+  --gs-glide: 220ms;
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+  min-width: 0;
+  font-size: var(--gs-font);
+  color: var(--gs-text);
+}
+
+html[data-theme="dark"] .glide-select {
+  --gs-highlight: var(--layer2, #1e232b);
+}
+
+.glide-native {
+  position: absolute !important;
+  left: -9999px !important;
+  top: 0 !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  clip-path: inset(50%) !important;
+}
+
+.glide-chip {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--gs-h);
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--gs-border);
+  border-radius: calc(var(--gs-menu-radius) - 4px);
+  background: var(--gs-surface);
+  color: var(--gs-text);
+  font: inherit;
+  font-size: var(--gs-font);
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease,
+    color 160ms ease;
+}
+
+.glide-chip:hover {
+  border-color: var(--gs-border-hover);
+}
+
+.glide-chip:focus-visible,
+.glide-select.is-open .glide-chip {
+  border-color: var(--gs-border-hover);
+  box-shadow: 0 0 0 2px var(--accent-soft, rgba(65, 118, 230, .14));
+}
+
+.glide-chip-label {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.glide-chip-label.is-placeholder {
+  color: var(--gs-muted);
+}
+
+.glide-chevron {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gs-muted);
+  transition: transform var(--gs-pop) cubic-bezier(.22, 1, .36, 1), color 160ms ease;
+}
+
+.glide-select.is-open .glide-chevron {
+  transform: rotate(180deg);
+  color: var(--gs-text);
+}
+
+.glide-chevron svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+.glide-select.is-disabled {
+  opacity: .48;
+}
+
+.glide-select.is-disabled .glide-chip {
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* ---------- 下拉菜单（portal 到 body，fixed 定位避免被容器裁剪） ---------- */
+.glide-menu {
+  --gs-glide: 220ms;
+  --gs-menu-radius: 10px;
+  position: fixed;
+  z-index: 99990;
+  box-sizing: border-box;
+  padding: 4px;
+  border: 1px solid var(--border-2, rgba(0, 0, 0, .10));
+  border-radius: 10px;
+  background: var(--bg, #ffffff);
+  color: var(--text, #0f1115);
+  box-shadow: var(--shadow-2, 0 12px 32px rgba(16, 24, 40, .12)),
+    0 1px 2px rgba(0, 0, 0, .06);
+  font-family: var(--font, inherit);
+  font-size: 12.5px;
+  opacity: 0;
+  transform: scale(.86);
+  transform-origin: left top;
+  transition: opacity 120ms ease, transform 120ms cubic-bezier(.4, 0, 1, 1);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.glide-menu.is-open {
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 180ms cubic-bezier(.16, 1, .3, 1),
+    transform 180ms cubic-bezier(.16, 1, .3, 1);
+  pointer-events: auto;
+}
+
+.glide-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: min(320px, calc(100vh - 32px));
+  border-radius: calc(10px - 4px);
+}
+
+.glide-group {
+  position: relative;
+  z-index: 1;
+  padding: 6px 9px 3px;
+  font-size: 10.5px;
+  letter-spacing: .04em;
+  color: var(--text-3, #adb2b8);
+  pointer-events: none;
+}
+
+.glide-pill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 32px;
+  border-radius: calc(10px - 4px);
+  background: var(--layer2, #f1f3f5);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform var(--gs-glide) cubic-bezier(.22, 1, .36, 1),
+    height var(--gs-glide) cubic-bezier(.22, 1, .36, 1),
+    opacity 160ms ease;
+  will-change: transform, height;
+}
+
+.glide-menu.has-rest .glide-pill {
+  opacity: .6;
+}
+
+.glide-menu.is-hovering .glide-pill {
+  opacity: 1;
+}
+
+.glide-menu.no-anim .glide-pill {
+  transition: none !important;
+}
+
+.glide-row {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: calc(10px - 4px);
+  background: transparent;
+  color: var(--text, #0f1115);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.glide-row-label {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.glide-row-tag {
+  flex: 0 0 auto;
+  color: var(--text-3, #adb2b8);
+  font-size: 11px;
+}
+
+.glide-row-check {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent, #4176e6);
+  opacity: 0;
+  transform: scale(.8);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.glide-row[aria-selected="true"] .glide-row-check {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.glide-row-check svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+.glide-row.is-disabled {
+  color: var(--text-3, #adb2b8);
+  cursor: not-allowed;
+}
+
+.glide-row:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--border-4, rgba(0, 0, 0, .16));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glide-menu,
+  .glide-menu.is-open,
+  .glide-pill,
+  .glide-chevron,
+  .glide-row-check {
+    transition-duration: 1ms !important;
+  }
+}

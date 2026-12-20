@@ -132,27 +132,71 @@ class SpeechRecognizer:
         finally:
             self._downloading = False
 
+    def _ensure_recognizer(self):
+        """按需加载 SenseVoice 模型（调用方需持有 self._lock）。"""
+        if self._recognizer is None:
+            import sherpa_onnx
+
+            self._recognizer = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+                model=str(self.root / "model.int8.onnx"),
+                tokens=str(self.root / "tokens.txt"),
+                num_threads=2,
+                use_itn=True,
+                language="auto",
+                debug=False,
+            )
+        return self._recognizer
+
+    def warmup(self) -> bool:
+        """后台预热识别模型，避免首次唤醒/首次语音识别时卡顿 1 秒以上。"""
+        if not self.ready():
+            return False
+        try:
+            with self._lock:
+                self._ensure_recognizer()
+            return True
+        except Exception:
+            log.debug("语音模型预热失败", exc_info=True)
+            return False
+
     def recognize(self, samples) -> str:
         """samples: 16kHz 单声道 float32（-1~1）。"""
         if not self.ready():
             return ""
         try:
-            import sherpa_onnx
+            import sherpa_onnx  # noqa: F401
         except ImportError:
             log.warning("未安装 sherpa-onnx，无法本地识别")
             return ""
+        samples = self._amplify_quiet(samples)
         with self._lock:
-            if self._recognizer is None:
-                self._recognizer = sherpa_onnx.OfflineRecognizer.from_sense_voice(
-                    model=str(self.root / "model.int8.onnx"),
-                    tokens=str(self.root / "tokens.txt"),
-                    num_threads=2,
-                    use_itn=True,
-                    language="auto",
-                    debug=False,
-                )
-            stream = self._recognizer.create_stream()
+            recognizer = self._ensure_recognizer()
+            stream = recognizer.create_stream()
             stream.accept_waveform(16000, samples)
-            self._recognizer.decode_stream(stream)
+            recognizer.decode_stream(stream)
             text = (stream.result.text or "").strip()
         return TAG_RE.sub("", text).strip()
+
+    @staticmethod
+    def _amplify_quiet(samples):
+        """远场/小声语音增益归一：把偏小的音量抬到识别模型舒适区，已足够响的音频保持不变。"""
+        try:
+            import numpy as np
+
+            arr = np.asarray(samples, dtype=np.float32).reshape(-1)
+            if arr.size == 0:
+                return samples
+            rms = float(np.sqrt(np.mean(arr * arr)))
+            if rms <= 1e-4:
+                return samples
+            gain = min(6.0, 0.06 / rms)
+            if gain <= 1.2:
+                return samples
+            peak = float(np.max(np.abs(arr)))
+            if peak > 0:
+                gain = min(gain, 0.92 / peak)
+            if gain <= 1.0:
+                return samples
+            return np.clip(arr * gain, -1.0, 1.0).astype(np.float32)
+        except Exception:
+            return samples

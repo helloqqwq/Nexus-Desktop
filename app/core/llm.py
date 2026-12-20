@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 from .config import Config
 from .i18n import t
+from . import thinking
 
 
 class LLMError(Exception):
@@ -165,11 +166,22 @@ class LLMClient:
         }
 
     def _settings(self) -> tuple[str, str, int, int]:
-        thinking = str(self.config.get("llm.thinking") or "auto").lower()
+        thinking_cfg = str(self.config.get("llm.thinking") or "auto").lower()
         effort = str(self.config.get("llm.reasoning_effort") or "high").lower()
         timeout = int(self.config.get("llm.timeout") or 90)
+        # 允许轻量辅助调用（如语音意图判别）单独指定短超时，不继承主对话的长超时
+        if self.override.get("timeout"):
+            timeout = int(self.override["timeout"])
         max_tokens = int(self.config.get("llm.max_tokens") or 65536)
-        return thinking, effort, timeout, max_tokens
+        return thinking_cfg, effort, timeout, max_tokens
+
+    def _level(self, target: dict) -> str:
+        forced = str(self.override.get("level") or "").strip().lower()
+        if forced:
+            return thinking.normalize(target["provider"], target["model"],
+                                      target["kind"], forced)
+        return thinking.current_level(self.config, target["provider"],
+                                      target["model"], target["kind"])
 
     def envelope(self, tools: list[dict] | None = None) -> str:
         """请求信封指纹：只有它一致时，上一轮的 usage 才能复用为锚点。"""
@@ -178,15 +190,16 @@ class LLMClient:
         if cached is not None and cached[0] is tools:
             return cached[1]
         target = self.target()
-        thinking, effort, _, max_tokens = self._settings()
+        level = self._level(target)
+        _, _, _, max_tokens = self._settings()
         tools_digest = hashlib.sha256(
             json.dumps(tools or [], ensure_ascii=False, sort_keys=True).encode("utf-8")
         ).hexdigest()
         payload = {
             "provider": target["provider"],
             "model": target["model"],
-            "thinking": thinking,
-            "effort": effort,
+            "thinking": "disabled" if level == "off" else "enabled",
+            "effort": level,
             "max_tokens": max_tokens,
             "tools": tools_digest,
         }
@@ -244,6 +257,7 @@ class LLMClient:
              on_reasoning=None, on_retry=None) -> dict:
         target = self.target()
         self._require_key(target)
+        messages = self._repair_tool_messages(messages)
         if target["kind"] == "anthropic":
             return self._chat_anthropic(messages, tools, on_delta, cancel, temperature,
                                         on_reasoning, on_retry, target)
@@ -260,16 +274,132 @@ class LLMClient:
         return self._complete_openai(messages, max_tokens, temperature, target,
                                      with_usage=with_usage)
 
+    @staticmethod
+    def _repair_tool_messages(messages: list[dict]) -> list[dict]:
+        """修正 assistant(tool_calls) 与 tool 结果的配对标，确保满足接口协议。
+
+        OpenAI/DeepSeek 要求带 tool_calls 的 assistant 后紧跟每个 tool_call_id 的
+        tool 消息。上下文压缩、取消或插入提示可能破坏配对，导致
+        ``insufficient tool messages following tool_calls message`` 导致整轮中断：
+        这里为缺失的结果补占位 tool 消息，夹在工具块中的其它消息移到工具结果之后，
+        没有对应调用的孤立 tool 消息降级为普通文本，保证请求始终合法。
+        """
+        src = list(messages or [])
+        out: list[dict] = []
+        i = 0
+        total = len(src)
+        while i < total:
+            msg = src[i]
+            if not isinstance(msg, dict):
+                i += 1
+                continue
+            role = msg.get("role")
+            if role == "assistant" and msg.get("tool_calls"):
+                raw_calls = [c for c in (msg.get("tool_calls") or []) if isinstance(c, dict)]
+                if not raw_calls:
+                    out.append(msg)
+                    i += 1
+                    continue
+                calls = [dict(c) for c in raw_calls]
+                ids: list[str] = []
+                for idx, call in enumerate(calls):
+                    cid = str(call.get("id") or "")
+                    if not cid:
+                        cid = f"call_repair_{len(out)}_{idx}"
+                        call["id"] = cid
+                    ids.append(cid)
+                out.append(dict(msg, tool_calls=calls))
+                # 收集该 assistant 之后的工具结果与夹带的其它消息，直到下一条
+                # assistant/system 开始新的回合。
+                j = i + 1
+                collected: list[dict] = []
+                while j < total and isinstance(src[j], dict) and src[j].get("role") not in ("assistant", "system"):
+                    collected.append(src[j])
+                    j += 1
+                queue: dict[str, list[dict]] = {}
+                others: list[dict] = []
+                extras: list[dict] = []
+                for item in collected:
+                    if item.get("role") == "tool":
+                        tid = str(item.get("tool_call_id") or "")
+                        if tid in ids:
+                            queue.setdefault(tid, []).append(item)
+                        else:
+                            extras.append(item)
+                    else:
+                        others.append(item)
+                for cid in ids:
+                    found = queue.get(cid) or []
+                    if found:
+                        out.append(found.pop(0))
+                        if found:
+                            extras.extend(found)
+                    else:
+                        out.append({
+                            "role": "tool", "tool_call_id": cid,
+                            "content": json.dumps({
+                                "ok": False, "interrupted": True,
+                                "error": "该工具调用的结果未返回（上下文曾中断或被截断），已按未执行处理。",
+                            }, ensure_ascii=False),
+                        })
+                out.extend(others)
+                for extra in extras:
+                    out.append({
+                        "role": "user",
+                        "content": "[已省略一条无法配对的工具结果] "
+                                   + str(extra.get("content") or "")[:400],
+                    })
+                i = j
+                continue
+            if role == "tool":
+                # 没有前置 assistant(tool_calls) 的孤立工具消息：转为普通文本。
+                out.append({
+                    "role": "user",
+                    "content": "[已省略一条无对应调用的工具结果] "
+                               + str(msg.get("content") or "")[:400],
+                })
+                i += 1
+                continue
+            out.append(msg)
+            i += 1
+        return out
+
     # ---------- OpenAI 兼容 ----------
+    @staticmethod
+    def _openai_messages(messages: list[dict], thinking_on: bool) -> list[dict]:
+        """思考模式下带 tool_calls 的 assistant 消息必须回传 reasoning_content。
+
+        模型正常返回的调用会由调用方带上真实思考内容；系统注入或子代理循环漏传时，
+        这里补上空字段，避免接口报 invalid_request_error 中断整轮对话。
+        """
+        if not thinking_on:
+            return messages
+        out = []
+        patched = False
+        for msg in messages or []:
+            if (isinstance(msg, dict) and msg.get("role") == "assistant"
+                    and msg.get("tool_calls") and msg.get("reasoning_content") is None):
+                copied = dict(msg)
+                copied["reasoning_content"] = ""
+                out.append(copied)
+                patched = True
+            else:
+                out.append(msg)
+        return out if patched else messages
+
     def _chat_openai(self, messages, tools, on_delta, cancel, temperature,
                      on_reasoning, on_retry, target) -> dict:
-        thinking, effort, timeout, max_tokens = self._settings()
-        if thinking == "enabled":
-            # 强制思考时给推理留足输出空间：高 8K，最高 16K
-            max_tokens = max(max_tokens, 16384 if effort == "max" else 8192)
+        _, _, timeout, max_tokens = self._settings()
+        level = self._level(target)
+        think_params = thinking.build_params(target["provider"], target["model"],
+                                             target["kind"], level)
+        thinking_on = thinking.thinking_active(think_params)
+        if thinking_on:
+            # 开启思考时给推理留足输出空间：最高两档 16K，其余档位 8K。
+            max_tokens = max(max_tokens, 16384 if level in ("xhigh", "max") else 8192)
         payload: dict = {
             "model": target["model"],
-            "messages": messages,
+            "messages": self._openai_messages(messages, thinking_on),
             "stream": True,
             "temperature": temperature,
             # 让兼容服务在流末尾回传 usage；个别服务不认识该字段，下面会自动降级重试。
@@ -280,13 +410,8 @@ class LLMClient:
             payload["max_completion_tokens"] = max_tokens
         else:
             payload["max_tokens"] = max_tokens
-        # auto：不发送 thinking / reasoning_effort，完全由模型自行决定这一轮是否思考；
-        # enabled：强制每轮思考；disabled：明确关闭。
-        if thinking == "enabled":
-            payload["thinking"] = {"type": "enabled"}
-            payload["reasoning_effort"] = "max" if effort == "max" else "high"
-        elif thinking == "disabled":
-            payload["thinking"] = {"type": "disabled"}
+        # 思考等级按厂商文档组装字段：thinking / reasoning_effort / enable_thinking / thinking_budget。
+        payload.update(think_params)
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
@@ -516,7 +641,12 @@ class LLMClient:
 
     def _chat_anthropic(self, messages, tools, on_delta, cancel, temperature,
                         on_reasoning, on_retry, target) -> dict:
-        thinking, effort, timeout, max_tokens = self._settings()
+        _, _, timeout, max_tokens = self._settings()
+        level = self._level(target)
+        think_params = thinking.build_params(target["provider"], target["model"],
+                                             target["kind"], level)
+        if thinking.thinking_active(think_params):
+            max_tokens = max(max_tokens, 16384 if level in ("xhigh", "max") else 8192)
         system, converted = self._anthropic_messages(messages)
         payload: dict = {
             "model": target["model"],
@@ -527,10 +657,8 @@ class LLMClient:
         }
         if system:
             payload["system"] = system
-        if thinking == "enabled":
-            budget = 16384 if effort == "max" else 8192
-            payload["max_tokens"] = max(payload["max_tokens"], budget + 2048)
-            payload["thinking"] = {"type": "enabled", "budget_tokens": budget}
+        # Anthropic 兼容接口使用 thinking:adaptive + output_config.effort。
+        payload.update(think_params)
         anthropic_tools = self._anthropic_tools(tools)
         if anthropic_tools:
             payload["tools"] = anthropic_tools

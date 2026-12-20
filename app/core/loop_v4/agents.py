@@ -20,11 +20,11 @@ from ..safety import Safety, reset_workspace, set_workspace
 from ..tools import agent_tools, exclude_for
 from ..tools.registry import Registry, Tool
 
-KINDS = ("explore", "plan", "query", "review", "general", "build")
+KINDS = ("explore", "plan", "query", "review", "general", "build", "computer")
 DEFAULT_STEPS = {"explore": 8, "plan": 6, "query": 8,
-                 "review": 10, "general": 12, "build": 14}
+                 "review": 10, "general": 12, "build": 14, "computer": 30}
 MAX_STEPS = {"explore": 10, "plan": 8, "query": 12,
-             "review": 14, "general": 16, "build": 18}
+             "review": 14, "general": 16, "build": 18, "computer": 80}
 
 MAX_PARALLEL = 4
 MAX_TASKS = 6
@@ -39,6 +39,7 @@ REVIEW_TOOLS = frozenset({"fs_read", "fs_list", "fs_search", "fs_glob", "office_
 BUILD_BLOCKED = (agent_tools.SUBAGENT_BLOCKED - {"shell_run", "shell_exec"}) | {
     "computer_enable", "computer_prepare_runtime", "computer_start", "computer_exec",
     "computer_files", "computer_pointer", "computer_keyboard", "computer_ui_act",
+    "computer_browser",
     "computer_write_output", "computer_export", "computer_stop",
     "sandbox_enable", "sandbox_start", "sandbox_exec", "sandbox_write_report",
     "sandbox_export", "sandbox_stop",
@@ -132,6 +133,8 @@ def _peer_note(peers) -> str:
 
 
 def _prompt(kind: str, safety: Safety, workspace: str, max_steps: int, peers) -> str:
+    if kind == "computer":
+        return agent_tools.build_subagent_prompt(kind, safety, workspace, max_steps)
     if kind in ("explore", "plan", "general"):
         base = agent_tools.build_subagent_prompt(kind, safety, workspace, max_steps)
         return base + _peer_note(peers)
@@ -208,6 +211,8 @@ def _prompt(kind: str, safety: Safety, workspace: str, max_steps: int, peers) ->
 
 
 def _tools_for(kind: str, registry: Registry, mode: str) -> tuple[list[dict], set[str]]:
+    if kind == "computer":
+        return agent_tools._tools_for("computer", registry, mode)
     if kind == "query":
         tools = registry.schemas(include=QUERY_TOOLS)
     elif kind == "review":
@@ -356,6 +361,9 @@ def _parallel(config: Config, safety: Safety, registry: Registry, args: dict, *,
                       "max_steps": _steps(kind, item.get("max_steps"))})
     if not specs:
         return {"ok": False, "error": "tasks 为空"}
+    if sum(1 for spec in specs if spec["agent"] == "computer") > 1:
+        return {"ok": False,
+                "error": "电脑控制代理一次只能派发一个，避免多个代理同时争抢同一台模型电脑"}
 
     shared = str(args.get("context") or "").strip()
     if len(specs) == 1:
@@ -401,6 +409,7 @@ def _parallel(config: Config, safety: Safety, registry: Registry, args: dict, *,
     agents = [results[spec["id"]] for spec in specs]
     merged_changes: list[dict] = []
     merged_files: list[dict] = []
+    merged_snapshots: list[dict] = []
     usage_total = {"input": 0, "output": 0, "cache_read": 0,
                    "cache_write": 0, "total": 0}
     for result in agents:
@@ -408,6 +417,9 @@ def _parallel(config: Config, safety: Safety, registry: Registry, args: dict, *,
             item for item in (result.get("changes") or []) if isinstance(item, dict))
         merged_files.extend(
             item for item in (result.get("files") or []) if isinstance(item, dict))
+        merged_snapshots.extend(
+            item for item in (result.pop("_file_snapshots", None) or [])
+            if isinstance(item, dict))
         agent_tools._add_usage(usage_total, result.get("usage"))
     failed = [result["id"] for result in agents if not result.get("ok")]
     summary = "\n\n".join(
@@ -426,6 +438,8 @@ def _parallel(config: Config, safety: Safety, registry: Registry, args: dict, *,
     }
     if failed:
         payload["failed"] = failed
+    if merged_snapshots:
+        payload["_file_snapshots"] = merged_snapshots
     if any(usage_total.values()):
         payload["usage"] = usage_total
     return payload
@@ -435,8 +449,20 @@ def run(config: Config, safety: Safety, registry: Registry, args: dict, *,
         cancel=None, workspace: str = "", session_id: int = 0, store=None) -> dict:
     raw = args.get("tasks")
     if isinstance(raw, list) and raw:
+        if any(isinstance(item, dict) and str(item.get("agent") or "").strip().lower() == "computer"
+               for item in raw):
+            return {"ok": False,
+                    "error": "电脑操作代理请单独在后台启动：subagent(agent=\"computer\", task=...)，"
+                             "不要放进 tasks 并行批次；启动后用 operator_wait/stop 监督。"}
         return _parallel(config, safety, registry, args, cancel=cancel,
                          workspace=workspace, session_id=session_id, store=store)
+    if str(args.get("agent") or "").strip().lower() == "computer":
+        ctx = dict(Registry.current_context() or {})
+        ctx["cancel"] = cancel
+        ctx["workspace"] = workspace
+        ctx["session_id"] = session_id
+        ctx["store"] = store
+        return agent_tools.start_computer_operator(config, safety, registry, args, ctx)
     return _one(config, safety, registry, args, cancel=cancel,
                 workspace=workspace, session_id=session_id, store=store)
 
@@ -445,7 +471,9 @@ _DESCRIPTION = (
     "把一个自包含任务交给独立上下文的子代理，只把结论带回主循环。"
     "agent 选型：explore 只读调研；plan 只读制定方案；query 联网检索（结论带来源）；"
     "review 独立代码审查（不改文件，只报问题与证据）；general 沙盒内读写文件、网页与办公；"
-    "build 在沙盒内构建或改动代码与产物（完全访问模式下可用命令）。"
+    "build 在沙盒内构建或改动代码与产物（完全访问模式下可用命令）；"
+    "computer 专用电脑操作代理，只操作模型电脑，极简上下文、按最新画面与语义树高速执行连续/批量/游戏操作；"
+    "它在后台运行、不设步数上限并立即返回 task_id，随后用 operator_wait 等待、operator_status 查看、operator_stop 关闭。"
     "需要并行时用 tasks 数组一次派发多个任务，用 after 指定依赖；"
     "同一批次的子代理可以用 agent_message 互发短消息。"
     "子代理看不到当前对话，task 里要写清目标、路径、约束与验收标准。"
@@ -458,7 +486,7 @@ _PARAMETERS = {
                   "description": "单个任务的子代理类型，默认 explore"},
         "task": {"type": "string", "description": "单个任务：目标、范围、路径与期望输出"},
         "max_steps": {"type": "integer",
-                      "description": "单个任务最多工具步数；按角色默认 6-14，最大 18"},
+                      "description": "单个任务最多工具步数；按角色默认 6-14，最大 18（computer 不设步数上限）"},
         "tasks": {
             "type": "array",
             "description": f"并行派发，最多 {MAX_TASKS} 个；给了 tasks 就忽略 agent/task",

@@ -31,7 +31,7 @@ from xml.sax.saxutils import escape
 
 from . import audit as runtime_audit
 from .computer_profiles import ComputerProfiles, agent_role
-from .sandbox_proto import append_jsonl, atomic_json, read_json, read_jsonl
+from .sandbox_proto import JsonlTail, append_jsonl, atomic_json, read_json, read_jsonl
 from .computer_runtime import GUEST_PATH as COMPUTER_PATH
 from .computer_runtime import GUEST_ROOT as COMPUTER_TOOLS
 from .computer_runtime import RuntimeManager
@@ -359,6 +359,10 @@ class SandboxManager:
         self.profiles = ComputerProfiles(config)
         self._lock = threading.RLock()
         self._queue_lock = threading.Lock()
+        # 响应日志按偏移增量读取；高频请求时不再每次都解析整个 responses.jsonl。
+        self._response_lock = threading.Lock()
+        self._response_tails: dict[str, JsonlTail] = {}
+        self._response_cache: dict[str, dict] = {}
         self._cap_cache: dict = {}
         self._cap_at = 0.0
         self._run: dict | None = None
@@ -374,6 +378,7 @@ class SandboxManager:
         self._video_prepare_result: dict = {}
         self._video_starting = False
         self._monitor: threading.Thread | None = None
+        self._window_guard = None
         self._cleaning = False
         self._cleanup_thread: threading.Thread | None = None
         self._cleanup_started_at = 0.0
@@ -1158,6 +1163,7 @@ class SandboxManager:
             target=self._monitor_loop, args=(run["id"],), daemon=True,
             name="nexus-computer-monitor")
         self._monitor.start()
+        self._start_window_guard()
         log.info("已恢复模型电脑控制连接：%s", root)
         return {"ok": True, "recovered": True, **self.status(lightweight=True)}
 
@@ -1278,6 +1284,9 @@ class SandboxManager:
                     "root": str(root), "diagnostic_retained": True}
 
         exe = cap.get("exe") or _sandbox_exe()
+        # 从启动沙箱进程之前就开始高频守卫：窗口一出现立即 Cloak 并释放
+        # 鼠标捕获，避免启动阶段闪现、抢焦点或把客户机指针回写到宿主。
+        self._start_window_guard()
         try:
             # 必须通过 .wsb 的登录命令启动代理。实测 wsb start --config 虽然
             # 返回 ID，但不会执行该 LogonCommand，因此不能用于此处。
@@ -1285,6 +1294,7 @@ class SandboxManager:
             with self._lock:
                 self._proc = proc
         except OSError as exc:
+            self._stop_window_guard()
             self._set_state("error", f"启动 Windows 沙盒失败：{exc}")
             return {"ok": False, "error": f"启动 Windows 沙盒失败：{exc}"}
         self._set_state("starting", "正在启动 Windows 沙盒…")
@@ -1445,6 +1455,22 @@ class SandboxManager:
             time.sleep(3.0)
 
     # ---------------- 请求 / 响应 ----------------
+    def _take_response(self, resp_log: Path, request_id: str) -> dict | None:
+        key = str(resp_log)
+        with self._response_lock:
+            tail = self._response_tails.get(key)
+            if tail is None:
+                tail = JsonlTail(resp_log)
+                self._response_tails[key] = tail
+            for response in tail.read_new():
+                rid = str(response.get("id") or "")
+                if rid:
+                    self._response_cache[rid] = response
+            if len(self._response_cache) > 2000:
+                for old in list(self._response_cache)[:1000]:
+                    self._response_cache.pop(old, None)
+            return self._response_cache.pop(request_id, None)
+
     def request(self, action: str, params: dict | None = None,
                 timeout: float = 90, require_ready: bool = True) -> dict:
         run = self._run_snapshot()
@@ -1471,11 +1497,11 @@ class SandboxManager:
         except OSError as exc:
             return {"ok": False, "error": f"无法写入沙箱请求：{exc}"}
         deadline = time.time() + max(1.0, min(600.0, timeout))
+        poll_sleep = 0.0015 if action in ("fast_step", "fast_frame") else 0.004
         try:
             while time.time() < deadline:
-                for response in read_jsonl(resp_log):
-                    if response.get("id") != request_id:
-                        continue
+                response = self._take_response(resp_log, request_id)
+                if response is not None:
                     result = response.get("result")
                     if not isinstance(result, dict):
                         result = {"ok": False, "error": "沙箱返回格式异常。"}
@@ -1486,7 +1512,7 @@ class SandboxManager:
                                          code=result.get("code"),
                                          elapsed_ms=int((time.perf_counter() - request_started) * 1000))
                     return result
-                time.sleep(0.12)
+                time.sleep(poll_sleep)
             heartbeat = read_json(control / "heartbeat.json", limit=65536)
             diagnostics = {
                 "request_id": request_id,
@@ -1526,8 +1552,17 @@ class SandboxManager:
         with self._lock:
             prepare_thread = self._video_prepare_thread
             prepare_result = dict(self._video_prepare_result)
+            state = self._state
+            state_message = self._message
         if not run:
             return {"ok": False, "error": "当前没有运行中的模型电脑。"}
+        if state in ("preparing", "starting"):
+            # 启动尚未完成时不缓存在失败的视频信息，否则前端挂载会被旧错误卡住。
+            return {"ok": False, "code": "preparing", "preparing": True,
+                    "progress": state_message or "正在准备模型电脑…", "error": ""}
+        if state != "running":
+            return {"ok": False, "code": state or "not_running",
+                    "error": state_message or "模型电脑尚未就绪，请稍候。"}
         video_status = self.runtime.status().get("video", {})
         ready = bool(video_status.get("ready"))
         if prepare_result:
@@ -1587,7 +1622,7 @@ class SandboxManager:
                 if not result.get("ok"):
                     result["hint"] = "已尝试重新连接模型电脑的桌面会话但仍无法抓屏，请结束并清除后重新启动模型电脑。"
         with self._lock:
-            self._video_info = {**info, **result}
+            self._video_info = {**info, **result} if result.get("ok") else {}
         if result.get("ok"):
             # 客户机需要约 2 秒才会写出第一个可用播放列表；等它出现再返回，
             # 否则前端首次拉取必然 404，而 hls.js 对 404 不做内部重试。
@@ -1745,6 +1780,41 @@ class SandboxManager:
     def screenshot(self, args: dict) -> dict:
         args = dict(args or {})
         inline = bool(args.pop("inline", True))
+        try:
+            max_width = max(320, min(1920, int(args.pop("max_width", 1568) or 1568)))
+        except (TypeError, ValueError):
+            max_width = 1568
+        try:
+            quality = max(30, min(95, int(args.pop("quality", 82) or 82)))
+        except (TypeError, ValueError):
+            quality = 82
+        raw_region = args.pop("region", None)
+        if raw_region is not None:
+            region = None
+            try:
+                if isinstance(raw_region, dict):
+                    rx = int(raw_region.get("x") or 0)
+                    ry = int(raw_region.get("y") or 0)
+                    rw = int(raw_region.get("w", raw_region.get("width")) or 0)
+                    rh = int(raw_region.get("h", raw_region.get("height")) or 0)
+                    values = [rx, ry, rw, rh]
+                elif isinstance(raw_region, str):
+                    parts = [p.strip() for p in raw_region.replace(";", ",").split(",")
+                             if p.strip()]
+                    values = [int(float(v)) for v in parts[:4]]
+                else:
+                    values = [int(float(v)) for v in list(raw_region)[:4]]
+                if len(values) == 4 and values[2] > 0 and values[3] > 0:
+                    region = [max(0, values[0]), max(0, values[1]),
+                              values[2], values[3]]
+            except (TypeError, ValueError):
+                region = None
+            if region:
+                args["region"] = region
+        # 让客户机直接按目标尺寸输出 JPEG，宿主只做读取，省掉 PNG 编解码与二次重编码。
+        args["max_width"] = max_width
+        args["quality"] = quality
+        args["format"] = "jpeg"
         result = self.request("screenshot", args, timeout=45)
         if not result.get("ok"):
             return result
@@ -1763,19 +1833,49 @@ class SandboxManager:
                 import base64
                 import io
 
-                from PIL import Image
+                if (path.suffix.lower() in (".jpg", ".jpeg")
+                        and str(result.get("format") or "") == "jpeg"):
+                    result["image_base64"] = base64.b64encode(
+                        path.read_bytes()).decode("ascii")
+                    result["image_mime"] = "image/jpeg"
+                else:
+                    from PIL import Image
 
-                with Image.open(path) as img:
-                    img = img.convert("RGB")
-                    img.thumbnail((1568, 980))
-                    buf = io.BytesIO()
-                    img.save(buf, "JPEG", quality=82, optimize=True)
-                result["image_base64"] = base64.b64encode(buf.getvalue()).decode("ascii")
-                result["image_mime"] = "image/jpeg"
+                    with Image.open(path) as img:
+                        if img.mode != "RGB":
+                            img = img.convert("RGB")
+                        max_height = max(1, int(round(max_width * 980 / 1568)))
+                        if img.width > max_width or img.height > max_height:
+                            img.thumbnail((max_width, max_height))
+                        buf = io.BytesIO()
+                        img.save(buf, "JPEG", quality=quality)
+                    result["image_base64"] = base64.b64encode(buf.getvalue()).decode("ascii")
+                    result["image_mime"] = "image/jpeg"
             except Exception:
                 # 截图文件仍可由用户预览；模型可继续依赖 UI 树文本。
                 pass
         return result
+
+    def _fast_call(self, action: str, params: dict) -> dict:
+        result = self.request(action, params or {}, timeout=20)
+        if not result.get("ok"):
+            return result
+        rel = str(result.get("relative") or "").replace("\\", "/")
+        run = self._run_snapshot()
+        if not run:
+            return {"ok": False, "error": "模型电脑已关闭。"}
+        out_dir = (Path(run["root"]) / "out").resolve()
+        path = (out_dir / rel).resolve()
+        if not rel or not self._inside(path, out_dir) or not path.is_file():
+            return {"ok": False, "error": "极速画面路径无效。"}
+        result["path"] = str(path)
+        return result
+
+    def fast_frame(self, params: dict) -> dict:
+        return self._fast_call("fast_frame", params)
+
+    def fast_step(self, params: dict) -> dict:
+        return self._fast_call("fast_step", params)
 
     def _query_session_processes(self) -> tuple[dict[int, dict], bool]:
         """返回 {pid: {command, created}}；complete=False 表示查询不可信。"""
@@ -2080,6 +2180,33 @@ class SandboxManager:
         except Exception:
             log.debug("隐藏重新连接的沙箱窗口失败", exc_info=True)
 
+    def _window_guard_pids(self) -> list[int]:
+        with self._lock:
+            proc = self._proc
+        return [int(proc.pid)] if proc is not None and proc.pid else []
+
+    def _start_window_guard(self) -> None:
+        try:
+            from .sandbox_view import SandboxWindowGuard
+            with self._lock:
+                guard = self._window_guard
+                if guard is None:
+                    guard = SandboxWindowGuard(self._window_guard_pids)
+                    self._window_guard = guard
+            guard.start()
+        except Exception:
+            log.debug("启动沙箱窗口守卫失败", exc_info=True)
+
+    def _stop_window_guard(self) -> None:
+        with self._lock:
+            guard = self._window_guard
+            self._window_guard = None
+        if guard is not None:
+            try:
+                guard.stop()
+            except Exception:
+                log.debug("停止沙箱窗口守卫失败", exc_info=True)
+
     @staticmethod
     def _kill_pid(pid: int, timeout: float = 6) -> None:
         try:
@@ -2092,6 +2219,7 @@ class SandboxManager:
             pass
 
     def _finish_cleanup(self, run: dict) -> None:
+        self._stop_window_guard()
         with self._lock:
             if not self._run or self._run.get("id") == run.get("id"):
                 self._run = None
@@ -2271,5 +2399,6 @@ class SandboxManager:
             self._run = None
             self._session_pids.clear()
             self._session_known_pids.clear()
+        self._stop_window_guard()
         self._set_state("stopped", "Nexus 已退出，模型电脑已一并关闭。")
         log.info("Nexus 退出：已结束模型电脑会话（%s 个进程）", len(pids))

@@ -45,7 +45,7 @@ section: overview | manifest | tools | hooks | panels | ui | commands | storage 
 - entry：插件内相对路径，默认 main.py；文件必须存在。
 - activation："on-demand"（默认）| "startup"；声明 hooks 时强制 startup。
 - permissions：tools/skills/prompts/commands/panels/hooks/ui 的子集，仅声明展示，写全便于排查。
-- requires：{"nexus": ">=0.3.0", "plugins": ["其他id"], "services": ["scheduler"]}。
+- requires：{"nexus": ">=0.5.0", "plugins": ["其他id"] 或 {"其他id": ">=1.0.0"} 或 [{"id": "其他id", "version": ">=1.0.0"}]，支持版本约束；"services": ["scheduler"]}。启用插件时会自动启用未启用的前置依赖，缺少依赖或版本不符会进入失败状态并在插件树中显示；被依赖的插件停用/卸载前会要求确认并级联停用依赖它的插件。
 - hooks：["assistant_done"] 等事件名数组（见 hooks 节）。
 - protected：仅内置插件使用。
 

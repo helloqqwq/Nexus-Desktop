@@ -144,7 +144,8 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
         if timed_out:
             return {"ok": False, "error": f"命令超时（{timeout}s）：{' '.join(cmd)}",
                     "cmd": " ".join(cmd), "output": text, "timed_out": True,
-                    "hint": "进程已终止；超时前的完整输出保留在 output 中。可提高 timeout 或让命令把结果写入文件后用 fs_read 分段读取。"}
+                    "hint": "进程已终止；超时前的完整输出保留在 output 中。"
+                            "不要靠提高 timeout 重试同一调用；让命令把结果写入文件后用 fs_read 分段读取。"}
         result = {
             "ok": code == 0,
             "code": code,
@@ -178,7 +179,9 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
         if timed_out:
             return {"ok": False, "error": f"命令超时（{timeout}s）", "output": text,
                     "timed_out": True,
-                    "hint": "进程已终止；超时前的完整输出保留在 output 中。长任务可改为后台运行并把日志写入文件，再分段读取。"}
+                    "hint": "进程已终止；不要用更大的 timeout 重试同一条命令（本轮会熔断）。"
+                            "超时前的输出保留在 output 中；请改用应用 API/界面操作，"
+                            "或把长任务改为后台运行并把日志写入文件，再分段读取。"}
         result = {
             "ok": code == 0,
             "code": code,

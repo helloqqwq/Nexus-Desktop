@@ -222,6 +222,19 @@ def sync_web_assets() -> None:
     print(f"已同步前端资源：{dest}", flush=True)
 
 
+def sync_skill_assets() -> None:
+    """把最新内置技能同步进 dist，保证 --skip-build 也不会漏掉技能改动。"""
+    src = APP / "skills"
+    dest = DIST / "_internal" / "app" / "skills"
+    if not src.is_dir():
+        return
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(src, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    print(f"已同步内置技能：{dest}", flush=True)
+
+
 def drop_release_excluded_plugins() -> None:
     """发行版不打包仅用于测试的内置插件（如成本审计）。"""
     base = DIST / "lib" / "app" / "plugins"
@@ -308,6 +321,8 @@ def validate_dist(root: Path | None = None) -> None:
         base / "lib" / "app" / "main.pyc",
         base / "lib" / "app" / "core" / "sandbox.pyc",
         base / "lib" / "app" / "core" / "sandbox_agent.pyc",
+        base / "lib" / "app" / "core" / "cdp.pyc",
+        base / "lib" / "app" / "core" / "sandbox_browser.pyc",
         base / "lib" / "app" / "core" / "sandbox_input.pyc",
         base / "lib" / "app" / "core" / "sandbox_view.pyc",
         base / "lib" / "app" / "core" / "sandbox_stream.pyc",
@@ -455,6 +470,7 @@ def main() -> int:
     prune_bundle()
     stage_bytecode()
     sync_web_assets()
+    sync_skill_assets()
     drop_release_excluded_plugins()
     render_readme(ver)
     copy_docs()

@@ -304,6 +304,7 @@ class PluginManifest:
     permissions: list[str] = field(default_factory=list)
     requires_nexus: str = ""
     requires_plugins: list[str] = field(default_factory=list)
+    requires_plugin_versions: dict[str, str] = field(default_factory=dict)
     requires_services: list[str] = field(default_factory=list)
     tools: list[dict] = field(default_factory=list)
     skills: list[dict] = field(default_factory=list)
@@ -338,6 +339,36 @@ class PluginManifest:
             "ui": len(self.ui),
             "hooks": len(self.hooks),
         }
+
+
+def _parse_requires_plugins(value) -> tuple[list[str], dict[str, str]]:
+    """解析 requires.plugins：支持 ["id"]、{"id": ">=1.0.0"}、[{"id": "x", "version": ">=1.0.0"}]。"""
+    ids: list[str] = []
+    versions: dict[str, str] = {}
+    items: list[tuple[object, object]] = []
+    if isinstance(value, dict):
+        items = list(value.items())
+    elif isinstance(value, (list, tuple)):
+        for entry in value:
+            if isinstance(entry, dict):
+                if entry.get("id"):
+                    items.append((entry.get("id"), entry.get("version") or ""))
+                else:
+                    items.extend(entry.items())
+            else:
+                items.append((entry, ""))
+    for raw_id, raw_expr in items:
+        dep = str(raw_id or "").strip().lower()
+        if not dep:
+            continue
+        if not ID_RE.match(dep):
+            raise PluginError(f"依赖插件 id 不合法：{raw_id}")
+        if dep not in ids:
+            ids.append(dep)
+        expr = str(raw_expr or "").strip()
+        if expr:
+            versions[dep] = expr[:80]
+    return ids, versions
 
 
 def load_manifest(root: Path, builtin: bool = False) -> PluginManifest:
@@ -390,6 +421,7 @@ def load_manifest(root: Path, builtin: bool = False) -> PluginManifest:
         # 钩子必须在每轮开始前就位，否则第一次事件会丢。
         activation = "startup"
 
+    requires_plugin_ids, requires_plugin_versions = _parse_requires_plugins(requires.get("plugins"))
     default_name = root.name if not raw_id else pid
     return PluginManifest(
         id=pid,
@@ -404,7 +436,8 @@ def load_manifest(root: Path, builtin: bool = False) -> PluginManifest:
         activation=activation,
         permissions=permissions,
         requires_nexus=_text(requires.get("nexus"), 80),
-        requires_plugins=[str(x) for x in (requires.get("plugins") or []) if str(x).strip()],
+        requires_plugins=requires_plugin_ids,
+        requires_plugin_versions=requires_plugin_versions,
         requires_services=[str(x) for x in (requires.get("services") or []) if str(x).strip()],
         tools=_normalize_tools(raw.get("tools")),
         skills=_normalize_skills(root, raw.get("skills")),

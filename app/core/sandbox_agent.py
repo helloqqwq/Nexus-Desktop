@@ -8,6 +8,7 @@ from __future__ import annotations
 import ctypes
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -18,11 +19,216 @@ import uuid
 from ctypes import wintypes
 from pathlib import Path
 
-from .sandbox_proto import append_jsonl, atomic_json, read_json, read_jsonl
+from .sandbox_proto import JsonlTail, append_jsonl, atomic_json, read_json, read_jsonl
 
 
 _CREATE_NO_WINDOW = 0x08000000
 _MAX_OUTPUT = 12000
+
+_MOUSE_BUTTONS = {
+    "left": (0x0002, 0x0004),
+    "right": (0x0008, 0x0010),
+    "middle": (0x0020, 0x0040),
+}
+_MOUSEEVENTF_WHEEL = 0x0800
+_POINTER_ACTIONS = ("move", "click", "double_click", "right_click", "middle_click",
+                    "down", "up", "wheel", "drag")
+_POINTER_BATCH_ACTIONS = ("batch_click", "click_many", "sequence", "macro")
+
+_INPUT_KEYBOARD = 1
+_KEYEVENTF_KEYUP = 0x0002
+_KEYEVENTF_UNICODE = 0x0004
+
+
+class _MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG),
+                ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD),
+                ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
+                ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _HARDWAREINPUT(ctypes.Structure):
+    _fields_ = [("uMsg", wintypes.DWORD), ("wParamL", wintypes.WORD),
+                ("wParamH", wintypes.WORD)]
+
+
+class _INPUTUNION(ctypes.Union):
+    _fields_ = [("mi", _MOUSEINPUT), ("ki", _KEYBDINPUT), ("hi", _HARDWAREINPUT)]
+
+
+class _INPUT(ctypes.Structure):
+    _fields_ = [("type", wintypes.DWORD), ("u", _INPUTUNION)]
+
+
+class _FastBmiHeader(ctypes.Structure):
+    _fields_ = [
+        ("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG),
+        ("biHeight", wintypes.LONG), ("biPlanes", wintypes.WORD),
+        ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD),
+        ("biSizeImage", wintypes.DWORD), ("biXPelsPerMeter", wintypes.LONG),
+        ("biYPelsPerMeter", wintypes.LONG), ("biClrUsed", wintypes.DWORD),
+        ("biClrImportant", wintypes.DWORD),
+    ]
+
+
+class _FastBmi(ctypes.Structure):
+    _fields_ = [("bmiHeader", _FastBmiHeader), ("bmiColors", wintypes.DWORD * 3)]
+
+
+class _FastGrabber:
+    """GDI BitBlt 只抓目标区域，复用 DIB 缓冲并直接解码为 RGB。"""
+
+    def __init__(self):
+        self.user32 = ctypes.windll.user32
+        self.gdi32 = ctypes.windll.gdi32
+        self._lock = threading.Lock()
+        self._size = (0, 0)
+        self._mem = 0
+        self._bmp = 0
+        self._bits = ctypes.c_void_p()
+        u = self.user32
+        g = self.gdi32
+        u.GetDC.argtypes = [wintypes.HWND]
+        u.GetDC.restype = wintypes.HDC
+        u.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+        u.ReleaseDC.restype = ctypes.c_int
+        u.GetSystemMetrics.argtypes = [ctypes.c_int]
+        u.GetSystemMetrics.restype = ctypes.c_int
+        g.CreateCompatibleDC.argtypes = [wintypes.HDC]
+        g.CreateCompatibleDC.restype = wintypes.HDC
+        g.CreateDIBSection.argtypes = [
+            wintypes.HDC, ctypes.c_void_p, wintypes.UINT,
+            ctypes.POINTER(ctypes.c_void_p), wintypes.HANDLE, wintypes.DWORD,
+        ]
+        g.CreateDIBSection.restype = wintypes.HBITMAP
+        g.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
+        g.SelectObject.restype = wintypes.HGDIOBJ
+        g.BitBlt.argtypes = [
+            wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.DWORD,
+        ]
+        g.BitBlt.restype = wintypes.BOOL
+        g.StretchBlt.argtypes = [
+            wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            wintypes.DWORD,
+        ]
+        g.StretchBlt.restype = wintypes.BOOL
+        g.SetStretchBltMode.argtypes = [wintypes.HDC, ctypes.c_int]
+        g.SetStretchBltMode.restype = ctypes.c_int
+        g.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+        g.DeleteObject.restype = wintypes.BOOL
+        g.DeleteDC.argtypes = [wintypes.HDC]
+        g.DeleteDC.restype = wintypes.BOOL
+
+    def _release(self) -> None:
+        try:
+            if self._bmp:
+                self.gdi32.DeleteObject(self._bmp)
+            if self._mem:
+                self.gdi32.DeleteDC(self._mem)
+        except Exception:
+            pass
+        self._size = (0, 0)
+        self._mem = 0
+        self._bmp = 0
+        self._bits = ctypes.c_void_p()
+
+    def _surface(self, hdc, w: int, h: int) -> bool:
+        if self._size == (w, h) and self._mem and self._bmp and self._bits:
+            return True
+        self._release()
+        mem = self.gdi32.CreateCompatibleDC(hdc)
+        if not mem:
+            return False
+        bmi = _FastBmi()
+        head = bmi.bmiHeader
+        head.biSize = ctypes.sizeof(_FastBmiHeader)
+        head.biWidth = w
+        head.biHeight = -h
+        head.biPlanes = 1
+        head.biBitCount = 32
+        bits = ctypes.c_void_p()
+        bmp = self.gdi32.CreateDIBSection(
+            hdc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+        if not bmp or not bits:
+            self.gdi32.DeleteDC(mem)
+            return False
+        self.gdi32.SelectObject(mem, bmp)
+        self._size = (w, h)
+        self._mem = mem
+        self._bmp = bmp
+        self._bits = bits
+        return True
+
+    def screen_size(self) -> tuple[int, int]:
+        return (int(self.user32.GetSystemMetrics(0) or 0),
+                int(self.user32.GetSystemMetrics(1) or 0))
+
+    def grab(self, region=None, out_width: int = 0):
+        from PIL import Image
+
+        sw, sh = self.screen_size()
+        if sw <= 0 or sh <= 0:
+            return None
+        if isinstance(region, (list, tuple)) and len(region) >= 4:
+            x = max(0, min(sw - 1, int(region[0])))
+            y = max(0, min(sh - 1, int(region[1])))
+            w = max(1, min(sw - x, int(region[2])))
+            h = max(1, min(sh - y, int(region[3])))
+        else:
+            x, y, w, h = 0, 0, sw, sh
+        dst_w, dst_h = w, h
+        if out_width and int(out_width) < w:
+            dst_w = max(1, int(out_width))
+            dst_h = max(1, int(round(h * dst_w / float(w))))
+        with self._lock:
+            hdc = self.user32.GetDC(0)
+            if not hdc:
+                return None
+            try:
+                if not self._surface(hdc, dst_w, dst_h):
+                    return None
+                if dst_w == w and dst_h == h:
+                    ok = self.gdi32.BitBlt(
+                        self._mem, 0, 0, w, h, hdc, x, y, 0x00CC0020)
+                else:
+                    self.gdi32.SetStretchBltMode(self._mem, 3)  # COLORONCOLOR
+                    ok = self.gdi32.StretchBlt(
+                        self._mem, 0, 0, dst_w, dst_h,
+                        hdc, x, y, w, h, 0x00CC0020)
+                if not ok:
+                    return None
+                raw = ctypes.string_at(self._bits, dst_w * dst_h * 4)
+            finally:
+                try:
+                    self.user32.ReleaseDC(0, hdc)
+                except Exception:
+                    pass
+            image = Image.frombuffer(
+                "RGB", (dst_w, dst_h), raw, "raw", "BGRX", 0, 1)
+            return image, [x, y, w, h]
+
+
+_FAST_GRABBER = None
+_FAST_GRABBER_LOCK = threading.Lock()
+
+
+def _fast_grabber():
+    global _FAST_GRABBER
+    if _FAST_GRABBER is None:
+        with _FAST_GRABBER_LOCK:
+            if _FAST_GRABBER is None:
+                try:
+                    _FAST_GRABBER = _FastGrabber()
+                except Exception:
+                    _FAST_GRABBER = False
+    return _FAST_GRABBER or None
 
 
 def _decode_output(raw: bytes) -> tuple[str, str]:
@@ -89,9 +295,12 @@ class GuestAgent:
         self._loop_errors = 0
         self._last_error = ""
         self._last_scan_at = 0.0
+        self._requests_tail = JsonlTail(self.control / "requests.jsonl")
         from .sandbox_video import GuestVideoStreamer
         self.video = GuestVideoStreamer(self.control, self.log)
         self.window_diagnostics = None
+        from .sandbox_browser import GuestBrowser
+        self.browser = GuestBrowser(self.work, self.control, self.log)
 
     def log(self, message: str) -> None:
         """最好努力写入本次控制目录；目录随沙箱关闭删除，不长期留存。"""
@@ -378,71 +587,187 @@ class GuestAgent:
         ctype = str(params.get("control_type") or "").strip()
         aid = str(params.get("automation_id") or "").strip()
         cls = str(params.get("class_name") or "").strip()
-        if not any((name, ctype, aid, cls)):
+        want_labels = bool(params.get("labels"))
+        has_filter = any((name, ctype, aid, cls))
+        if not has_filter and not want_labels:
             return {"ok": False, "error": "请至少提供 name / control_type / automation_id / class_name 之一"}
-        max_results = max(1, min(int(params.get("max_results") or 10), 30))
-        max_depth = max(1, min(int(params.get("depth") or dt.READ_DEPTH), dt.READ_DEPTH))
+        default_results = 500 if want_labels else 10
+        try:
+            max_results = max(1, min(int(params.get("max_results") or default_results), 500))
+        except (TypeError, ValueError):
+            max_results = default_results
+        try:
+            max_depth = max(1, min(int(params.get("depth") or dt.READ_DEPTH), dt.READ_DEPTH))
+        except (TypeError, ValueError):
+            max_depth = dt.READ_DEPTH
         with dt._lock:
             root = dt._window(params.get("hwnd"), auto)
             dt._check_root(root)
+            window = (root.Name or "").strip()[:60]
+            if want_labels and not has_filter:
+                wanted = {"button", "hyperlink", "listitem", "checkbox", "radiobutton",
+                          "tabitem", "menuitem", "treeitem", "splitbutton"}
+                items = dt.scan_label_controls(root, wanted, max_results, max_depth)
+                labels = "|".join(item["n"] for item in items)
+                result = {
+                    "ok": True, "window": window, "count": len(items),
+                    "labels": labels,
+                    "truncated": len(items) >= max_results,
+                    "hint": "labels 是界面树中的可交互控件名称（| 分隔，按树顺序）。"
+                            "把名称按任意顺序传给 computer_ui_act action=click_many "
+                            "targets=[...]，由界面树解析控件真实位置并高速点击。",
+                }
+                if not items:
+                    result["hint"] = "窗口内没有找到带名称的按钮类控件；可用 computer_ui_tree 查看结构。"
+                return result
             result = dt._find(root, name, ctype, aid, cls, bool(params.get("exact")),
                               max_results, max_depth)
-            window = (root.Name or "").strip()[:60]
-        result["window"] = window
+            result["window"] = window
+            if want_labels:
+                items = result.get("items") or []
+                labels = "|".join(
+                    str(it.get("n") or it.get("i") or it.get("p") or "").strip() or str(it.get("p"))
+                    for it in items)
+                result = {
+                    "ok": True, "window": window, "count": len(items),
+                    "labels": labels, "truncated": bool(result.get("truncated")),
+                    "hint": "labels 为匹配到的控件名称（| 分隔），可传给 "
+                            "computer_ui_act action=click_many targets=[...]。",
+                }
         return result
 
+    @staticmethod
+    def _pointer_user32():
+        user32 = ctypes.windll.user32
+        try:
+            user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+            user32.SetCursorPos.restype = wintypes.BOOL
+        except Exception:
+            pass
+        return user32
+
+    @staticmethod
+    def _clamp_point(x, y, screen_w: int, screen_h: int) -> tuple[int, int]:
+        x = int(x)
+        y = int(y)
+        if screen_w > 0:
+            x = max(0, min(screen_w - 1, x))
+        if screen_h > 0:
+            y = max(0, min(screen_h - 1, y))
+        return x, y
+
+    @staticmethod
+    def _mouse_down(user32, button: str) -> None:
+        down, _ = _MOUSE_BUTTONS.get(button, _MOUSE_BUTTONS["left"])
+        user32.mouse_event(down, 0, 0, 0, 0)
+
+    @staticmethod
+    def _mouse_up(user32, button: str) -> None:
+        _, up = _MOUSE_BUTTONS.get(button, _MOUSE_BUTTONS["left"])
+        user32.mouse_event(up, 0, 0, 0, 0)
+
+    def _click_at(self, user32, x: int, y: int, button: str = "left",
+                  settle_ms: float = 5.0, hold_ms: float = 5.0) -> None:
+        user32.SetCursorPos(int(x), int(y))
+        if settle_ms > 0:
+            time.sleep(settle_ms / 1000.0)
+        self._mouse_down(user32, button)
+        if hold_ms > 0:
+            time.sleep(hold_ms / 1000.0)
+        self._mouse_up(user32, button)
+
+    @staticmethod
+    def _parse_points(raw) -> list[tuple[int, int]]:
+        if raw is None:
+            return []
+        items = raw
+        if isinstance(raw, str):
+            items = [part for part in re.split(r"[;\n]+", raw.strip()) if part.strip()]
+        if not isinstance(items, list):
+            return []
+        points: list[tuple[int, int]] = []
+        for item in items:
+            if isinstance(item, dict):
+                if item.get("x") is None or item.get("y") is None:
+                    continue
+                try:
+                    points.append((int(item["x"]), int(item["y"])))
+                except (TypeError, ValueError):
+                    continue
+            elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                try:
+                    points.append((int(item[0]), int(item[1])))
+                except (TypeError, ValueError):
+                    continue
+            elif isinstance(item, str):
+                found = re.match(r"^\s*(-?\d+)\s*[, ]\s*(-?\d+)\s*$", item)
+                if found:
+                    points.append((int(found.group(1)), int(found.group(2))))
+        return points
+
     def pointer_act(self, params: dict) -> dict:
-        """按屏幕坐标操作，适用于画布、游戏和自绘界面。"""
+        """按屏幕坐标操作，适用于画布、游戏、自绘界面；支持批量与动作序列。"""
         try:
             ctypes.windll.user32.SetProcessDPIAware()
         except Exception:
             pass
         action = str(params.get("action") or "click").lower()
-        if action not in ("move", "click", "double_click", "right_click",
-                          "down", "up", "wheel", "drag"):
+        if action in _POINTER_BATCH_ACTIONS:
+            return self.pointer_batch(action, params)
+        if action not in _POINTER_ACTIONS:
             return {"ok": False, "error": f"不支持的指针动作：{action}"}
-        user32 = ctypes.windll.user32
-        user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
-        user32.SetCursorPos.restype = wintypes.BOOL
-        x = int(params.get("x") or 0)
-        y = int(params.get("y") or 0)
+        user32 = self._pointer_user32()
         screen_w = int(user32.GetSystemMetrics(0) or 0)
         screen_h = int(user32.GetSystemMetrics(1) or 0)
+        raw_x = int(params.get("x") or 0)
+        raw_y = int(params.get("y") or 0)
+        x, y = self._clamp_point(raw_x, raw_y, screen_w, screen_h)
+        button = str(params.get("button") or "left").lower()
+        if button not in _MOUSE_BUTTONS:
+            button = "left"
+        started = time.perf_counter()
         if action == "drag":
-            x2 = int(params.get("x2") or x)
-            y2 = int(params.get("y2") or y)
+            raw_x2 = int(params.get("x2") or raw_x)
+            raw_y2 = int(params.get("y2") or raw_y)
+            x2, y2 = self._clamp_point(raw_x2, raw_y2, screen_w, screen_h)
         else:
             x2, y2 = x, y
         # 所有输入都通过客户机自身的 user32 发送；宿主不会收到这些事件。
-        user32.SetCursorPos(x, y)
-        MOUSEEVENTF_LEFTDOWN = 0x0002
-        MOUSEEVENTF_LEFTUP = 0x0004
-        MOUSEEVENTF_RIGHTDOWN = 0x0008
-        MOUSEEVENTF_RIGHTUP = 0x0010
-        MOUSEEVENTF_WHEEL = 0x0800
-        if action in ("click", "double_click", "down", "drag"):
-            user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-            if action in ("click", "double_click"):
-                user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-            if action == "double_click":
-                user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-                user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+        if action == "move":
+            user32.SetCursorPos(x, y)
+        elif action in ("click", "double_click", "right_click", "middle_click"):
+            use = ("right" if action == "right_click" else
+                   "middle" if action == "middle_click" else button)
+            times = 2 if action == "double_click" else 1
+            for index in range(times):
+                self._click_at(user32, x, y, use, 6.0, 6.0)
+                if index + 1 < times:
+                    time.sleep(0.03)
+        elif action == "down":
+            user32.SetCursorPos(x, y)
+            time.sleep(0.005)
+            self._mouse_down(user32, button)
         elif action == "up":
-            user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-        elif action == "right_click":
-            user32.mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
-            user32.mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
+            user32.SetCursorPos(x, y)
+            time.sleep(0.005)
+            self._mouse_up(user32, button)
         elif action == "wheel":
+            user32.SetCursorPos(x, y)
+            time.sleep(0.005)
             delta = max(-2400, min(2400, int(params.get("delta") or -120)))
-            user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, 0)
-        if action == "drag":
-            steps = max(2, min(60, int(params.get("steps") or 12)))
+            user32.mouse_event(_MOUSEEVENTF_WHEEL, 0, 0, delta, 0)
+        elif action == "drag":
+            steps = max(2, min(120, int(params.get("steps") or 12)))
+            user32.SetCursorPos(x, y)
+            time.sleep(0.005)
+            self._mouse_down(user32, button)
             for index in range(1, steps + 1):
                 cx = round(x + (x2 - x) * index / steps)
                 cy = round(y + (y2 - y) * index / steps)
                 user32.SetCursorPos(cx, cy)
                 time.sleep(0.015)
-            user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+            self._mouse_up(user32, button)
+        elapsed_ms = max(1, int(round((time.perf_counter() - started) * 1000)))
         event = {
             "action": action, "x": x2 if action == "drag" else x,
             "y": y2 if action == "drag" else y,
@@ -453,10 +778,182 @@ class GuestAgent:
         return {"ok": True, "action": action,
                 "pointer": {"x": event["x"], "y": event["y"],
                             "screen_w": screen_w, "screen_h": screen_h},
+                "elapsed_ms": elapsed_ms,
                 "output": f"已在模型电脑内执行 {action}"}
 
+    def pointer_batch(self, action: str, params: dict) -> dict:
+        """一次请求内执行大量指针动作，消除逐次往返延迟。"""
+        def number(name: str, default: float, low: float, high: float) -> float:
+            try:
+                return max(low, min(high, float(params.get(name, default))))
+            except (TypeError, ValueError):
+                return default
+
+        settle_ms = number("settle_ms", 5.0, 0.0, 200.0)
+        hold_ms = number("hold_ms", 5.0, 0.0, 200.0)
+        interval_ms = number("interval_ms", 10.0, 0.0, 1000.0)
+        button = str(params.get("button") or "left").lower()
+        if button not in _MOUSE_BUTTONS:
+            button = "left"
+        batch_clicks = action in ("batch_click", "click_many")
+        if batch_clicks:
+            raw = params.get("clicks")
+            if raw is None:
+                raw = params.get("points")
+            points = self._parse_points(raw)
+            if not points:
+                return {"ok": False,
+                        "error": "缺少 clicks：按顺序传入 [[x,y], ...] 或 \"x,y;x,y\""}
+            steps = [{"action": "click", "x": x, "y": y} for x, y in points]
+        else:
+            raw = params.get("actions")
+            if raw is None:
+                raw = params.get("steps")
+            if not isinstance(raw, list) or not raw:
+                return {"ok": False, "error": "缺少 actions 数组（每项含 action/x/y 等）"}
+            steps = raw
+        if len(steps) > 5000:
+            return {"ok": False, "error": "单次序列最多 5000 步"}
+        user32 = self._pointer_user32()
+        screen_w = int(user32.GetSystemMetrics(0) or 0)
+        screen_h = int(user32.GetSystemMetrics(1) or 0)
+        started = time.perf_counter()
+        done = 0
+        clicks = 0
+        skipped: list[str] = []
+        last_x = last_y = 0
+        for index, step in enumerate(steps):
+            if not isinstance(step, dict):
+                skipped.append(f"#{index}: 不是对象")
+                continue
+            kind = str(step.get("action") or "click").lower()
+            try:
+                if kind == "wait":
+                    wait_ms = max(0.0, min(60000.0, float(
+                        step.get("ms", step.get("delay_ms", 100)))))
+                    time.sleep(wait_ms / 1000.0)
+                    done += 1
+                    continue
+                x = int(step.get("x", last_x) or 0)
+                y = int(step.get("y", last_y) or 0)
+                x, y = self._clamp_point(x, y, screen_w, screen_h)
+                if kind == "move":
+                    user32.SetCursorPos(x, y)
+                    last_x, last_y = x, y
+                    if interval_ms > 0:
+                        time.sleep(interval_ms / 1000.0)
+                elif kind == "click":
+                    step_button = str(step.get("button") or button).lower()
+                    if step_button not in _MOUSE_BUTTONS:
+                        step_button = button
+                    self._click_at(user32, x, y, step_button, settle_ms, hold_ms)
+                    last_x, last_y = x, y
+                    clicks += 1
+                    if interval_ms > 0:
+                        time.sleep(interval_ms / 1000.0)
+                elif kind == "double_click":
+                    step_button = str(step.get("button") or button).lower()
+                    if step_button not in _MOUSE_BUTTONS:
+                        step_button = button
+                    for attempt in range(2):
+                        self._click_at(user32, x, y, step_button, settle_ms, hold_ms)
+                        if attempt == 0:
+                            time.sleep(0.03)
+                    last_x, last_y = x, y
+                    clicks += 2
+                    if interval_ms > 0:
+                        time.sleep(interval_ms / 1000.0)
+                elif kind in ("right_click", "middle_click"):
+                    use = "right" if kind == "right_click" else "middle"
+                    self._click_at(user32, x, y, use, settle_ms, hold_ms)
+                    last_x, last_y = x, y
+                    clicks += 1
+                    if interval_ms > 0:
+                        time.sleep(interval_ms / 1000.0)
+                elif kind in ("down", "up"):
+                    user32.SetCursorPos(x, y)
+                    last_x, last_y = x, y
+                    if kind == "down":
+                        time.sleep(settle_ms / 1000.0)
+                        self._mouse_down(user32, button)
+                    else:
+                        self._mouse_up(user32, button)
+                    clicks += 1
+                elif kind == "wheel":
+                    user32.SetCursorPos(x, y)
+                    last_x, last_y = x, y
+                    delta = max(-2400, min(2400, int(step.get("delta") or -120)))
+                    user32.mouse_event(_MOUSEEVENTF_WHEEL, 0, 0, delta, 0)
+                    if interval_ms > 0:
+                        time.sleep(interval_ms / 1000.0)
+                elif kind == "drag":
+                    raw_x2 = int(step.get("x2", x) or x)
+                    raw_y2 = int(step.get("y2", y) or y)
+                    x2, y2 = self._clamp_point(raw_x2, raw_y2, screen_w, screen_h)
+                    duration_ms = max(0.0, min(30000.0, float(
+                        step.get("duration_ms", 240))))
+                    segments = max(2, min(120, int(
+                        step.get("steps") or max(8, int(duration_ms / 15)))))
+                    user32.SetCursorPos(x, y)
+                    time.sleep(settle_ms / 1000.0)
+                    self._mouse_down(user32, button)
+                    for seg in range(1, segments + 1):
+                        time.sleep(duration_ms / segments / 1000.0)
+                        cx = round(x + (x2 - x) * seg / segments)
+                        cy = round(y + (y2 - y) * seg / segments)
+                        user32.SetCursorPos(cx, cy)
+                    self._mouse_up(user32, button)
+                    last_x, last_y = x2, y2
+                    clicks += 1
+                else:
+                    skipped.append(f"#{index}: 不支持的动作 {kind}")
+                    continue
+                done += 1
+            except (TypeError, ValueError, OSError, AttributeError) as exc:
+                skipped.append(f"#{index}: {exc}")
+        elapsed_ms = max(1, int(round((time.perf_counter() - started) * 1000)))
+        cpm = int(round(clicks * 60000.0 / elapsed_ms)) if clicks else 0
+        event = {
+            "action": action, "x": last_x, "y": last_y,
+            "count": clicks, "steps": done,
+            "screen_w": screen_w, "screen_h": screen_h, "at": time.time(),
+        }
+        try:
+            atomic_json(self.control / "last-action.json", event)
+        except OSError:
+            pass
+        result = {
+            "ok": bool(done or clicks),
+            "action": action,
+            "steps_done": done,
+            "clicks": clicks,
+            "elapsed_ms": elapsed_ms,
+            "clicks_per_minute": cpm,
+            "skipped": skipped[:10],
+            "pointer": {"x": last_x, "y": last_y,
+                        "screen_w": screen_w, "screen_h": screen_h},
+        }
+        if batch_clicks:
+            result["output"] = (
+                f"已在模型电脑内批量点击 {clicks} 次，用时 {elapsed_ms} ms"
+                f"（{cpm} 次/分钟）"
+                + (f"，跳过 {len(skipped)} 步" if skipped else "")
+            )
+        else:
+            result["output"] = (
+                f"已在模型电脑内执行 {done} 步动作（点击 {clicks} 次），"
+                f"用时 {elapsed_ms} ms"
+                + (f"，跳过 {len(skipped)} 步" if skipped else "")
+            )
+        if not result["ok"]:
+            result["error"] = "没有可执行的有效动作"
+        return result
+
     def keyboard_act(self, params: dict) -> dict:
-        """向客户机前台窗口发送全局快捷键，无需先定位 UIA 控件。"""
+        """向客户机前台窗口发送快捷键或任意文本，无需先定位 UIA 控件。"""
+        action = str(params.get("action") or "").strip().lower()
+        if action == "type" or (params.get("text") is not None and not params.get("keys")):
+            return self.keyboard_type(params)
         user32 = ctypes.windll.user32
         key_map = {
             "enter": 0x0D, "return": 0x0D, "tab": 0x09, "esc": 0x1B,
@@ -473,7 +970,16 @@ class GuestAgent:
         if not raw:
             return {"ok": False, "error": "缺少 keys，例如 win+r 或 ctrl+shift+esc"}
         chords = [item for item in raw.replace(",", " ").split() if item]
+        try:
+            hold_ms = max(1.0, min(200.0, float(params.get("hold_ms", 8))))
+        except (TypeError, ValueError):
+            hold_ms = 8.0
+        try:
+            interval_ms = max(0.0, min(1000.0, float(params.get("interval_ms", 12))))
+        except (TypeError, ValueError):
+            interval_ms = 12.0
         executed = []
+        started = time.perf_counter()
         for chord in chords[:12]:
             names = [part for part in chord.split("+") if part]
             vks = []
@@ -488,14 +994,86 @@ class GuestAgent:
             main_key = vks[-1]
             for vk in modifiers:
                 user32.keybd_event(vk, 0, 0, 0)
+            if modifiers:
+                time.sleep(min(0.004, hold_ms / 2000.0))
             user32.keybd_event(main_key, 0, 0, 0)
+            time.sleep(hold_ms / 1000.0)
             user32.keybd_event(main_key, 0, 0x0002, 0)
             for vk in reversed(modifiers):
                 user32.keybd_event(vk, 0, 0x0002, 0)
             executed.append(chord)
-            time.sleep(0.12)
-        return {"ok": True, "keys": " ".join(executed),
-                "output": f"已在模型电脑内发送快捷键：{' '.join(executed)}"}
+            if interval_ms > 0:
+                time.sleep(interval_ms / 1000.0)
+        elapsed_ms = max(1, int(round((time.perf_counter() - started) * 1000)))
+        return {"ok": True, "action": "keys", "keys": " ".join(executed),
+                "keys_sent": len(executed), "elapsed_ms": elapsed_ms,
+                "output": f"已在模型电脑内发送按键：{' '.join(executed)}（用时 {elapsed_ms} ms）"}
+
+    def keyboard_type(self, params: dict) -> dict:
+        """用 SendInput 的 Unicode 通道高速输入任意文本（含中文与符号）。"""
+        text = str(params.get("text") or "")
+        if not text:
+            return {"ok": False, "error": "缺少 text"}
+        if len(text) > 20000:
+            text = text[:20000]
+        user32 = ctypes.windll.user32
+        try:
+            user32.SendInput.argtypes = [
+                wintypes.UINT, ctypes.POINTER(_INPUT), ctypes.c_int]
+            user32.SendInput.restype = wintypes.UINT
+        except Exception:
+            pass
+        events: list[_INPUT] = []
+
+        def push(vk: int, scan: int, flags: int) -> None:
+            item = _INPUT()
+            item.type = _INPUT_KEYBOARD
+            item.u.ki = _KEYBDINPUT(vk, scan, flags, 0, 0)
+            events.append(item)
+
+        for ch in text:
+            if ch in "\r\n":
+                push(0x0D, 0, 0)
+                push(0x0D, 0, _KEYEVENTF_KEYUP)
+                continue
+            if ch == "\t":
+                push(0x09, 0, 0)
+                push(0x09, 0, _KEYEVENTF_KEYUP)
+                continue
+            data = ch.encode("utf-16-le")
+            for offset in range(0, len(data), 2):
+                scan = int.from_bytes(data[offset:offset + 2], "little")
+                push(0, scan, _KEYEVENTF_UNICODE)
+                push(0, scan, _KEYEVENTF_UNICODE | _KEYEVENTF_KEYUP)
+        sent = 0
+        chunk_size = 128
+        for start in range(0, len(events), chunk_size):
+            chunk = events[start:start + chunk_size]
+            array = (_INPUT * len(chunk))(*chunk)
+            count = int(user32.SendInput(len(chunk), array, ctypes.sizeof(_INPUT)) or 0)
+            sent += count
+            if count < len(chunk):
+                break
+        if sent < len(events):
+            # SendInput 被环境拦截时退回旧接口，尽量保证文本仍能输入。
+            for ch in text:
+                if ch in "\r\n\t":
+                    continue
+                data = ch.encode("utf-16-le")
+                for offset in range(0, len(data), 2):
+                    scan = int.from_bytes(data[offset:offset + 2], "little")
+                    user32.keybd_event(0, scan, _KEYEVENTF_UNICODE, 0)
+                    user32.keybd_event(0, scan, _KEYEVENTF_UNICODE | _KEYEVENTF_KEYUP, 0)
+        if params.get("submit"):
+            user32.keybd_event(0x0D, 0, 0, 0)
+            time.sleep(0.01)
+            user32.keybd_event(0x0D, 0, _KEYEVENTF_KEYUP, 0)
+        return {
+            "ok": True, "action": "type", "chars": len(text),
+            "submit": bool(params.get("submit")),
+            "output": f"已在模型电脑内输入 {len(text)} 个字符"
+                      + ("并回车" if params.get("submit") else ""),
+        }
 
     def files(self, params: dict) -> dict:
         """客户机内文件操作；调用方已明确授予模型电脑内的完整工作权限。"""
@@ -607,6 +1185,8 @@ class GuestAgent:
     def ui_act(self, params: dict) -> dict:
         dt, auto = self._uia()
         action = str(params.get("action") or "click").lower()
+        if action == "click_many":
+            return self.ui_click_many(params)
         if action not in ("click", "double_click", "right_click", "focus",
                           "invoke", "set_text", "send_keys"):
             return {"ok": False, "error": f"不支持的动作：{action}"}
@@ -675,16 +1255,199 @@ class GuestAgent:
                 ctrl.SetFocus()
                 auto.SendKeys("".join(dt.KEY_MAP[token] for token in tokens))
                 info["keys"] = " ".join(tokens)
+        label = info["control"] or info["type"] or info["window"] or action
         return {"ok": True, "action": action, "control": info,
                 "pointer": {"x": event["x"], "y": event["y"],
                             "screen_w": event["screen_w"], "screen_h": event["screen_h"]},
+                "pointer_trace": [{
+                    "x": event["x"], "y": event["y"],
+                    "label": label[:48], "action": action,
+                }],
                 "output": f"已在沙箱「{info['window']}」执行 {action}"}
 
+    def ui_click_many(self, params: dict) -> dict:
+        """按界面树把一批控件名称/路径解析成真实位置并高速点击。"""
+        dt, auto = self._uia()
+        raw = params.get("targets")
+        if raw is None:
+            raw = params.get("items", params.get("order"))
+        targets = dt.parse_target_list(raw)
+        if not targets:
+            return {
+                "ok": False,
+                "error": "缺少 targets：按点击顺序传入控件名称或元素路径列表",
+                "hint": "名称可用 computer_ui_find labels=true 获取，例如 targets=\"283,17,5\"。",
+            }
+        if len(targets) > 5000:
+            return {"ok": False, "error": "单次最多 5000 个点击目标"}
+
+        def number(name: str, default: float, low: float, high: float) -> float:
+            try:
+                return max(low, min(high, float(params.get(name, default))))
+            except (TypeError, ValueError):
+                return default
+
+        settle_ms = number("settle_ms", 5.0, 0.0, 200.0)
+        hold_ms = number("hold_ms", 5.0, 0.0, 200.0)
+        interval_ms = number("interval_ms", 10.0, 0.0, 1000.0)
+        try:
+            max_depth = max(1, min(int(params.get("depth") or dt.READ_DEPTH),
+                                   dt.READ_DEPTH))
+        except (TypeError, ValueError):
+            max_depth = dt.READ_DEPTH
+        by = str(params.get("by") or "auto").lower()
+        with dt._lock:
+            root = dt._window(params.get("hwnd"), auto)
+            dt._check_root(root)
+            dt._activate(int(params.get("hwnd")))
+            matched, missing = dt.resolve_targets(root, targets, by, max_depth)
+            resolved: list[tuple[int, int, str]] = []
+            fallback_clicked = 0
+            for target, ctrl in matched:
+                try:
+                    rect = dt._rect(ctrl)
+                except Exception:
+                    rect = [0, 0, 0, 0]
+                if rect[2] <= 0 or rect[3] <= 0:
+                    # 矩形无效时尝试调用 UIA 默认动作，避免漏点。
+                    try:
+                        ctrl.Click()
+                        fallback_clicked += 1
+                        continue
+                    except Exception:
+                        missing.append(target)
+                        continue
+                resolved.append((rect[0] + rect[2] // 2, rect[1] + rect[3] // 2,
+                                 str(target or "")))
+        user32 = self._pointer_user32()
+        screen_w = int(user32.GetSystemMetrics(0) or 0)
+        screen_h = int(user32.GetSystemMetrics(1) or 0)
+        started = time.perf_counter()
+        clicked = fallback_clicked
+        last_x = last_y = 0
+        trace: list[dict] = []
+        for x, y, target in resolved:
+            x, y = self._clamp_point(x, y, screen_w, screen_h)
+            self._click_at(user32, x, y, "left", settle_ms, hold_ms)
+            last_x, last_y = x, y
+            clicked += 1
+            trace.append({"x": x, "y": y, "label": target[:48]})
+            if interval_ms > 0:
+                time.sleep(interval_ms / 1000.0)
+        elapsed_ms = max(1, int(round((time.perf_counter() - started) * 1000)))
+        cpm = int(round(clicked * 60000.0 / elapsed_ms)) if clicked else 0
+        if clicked:
+            try:
+                atomic_json(self.control / "last-action.json", {
+                    "action": "click_many", "x": last_x, "y": last_y,
+                    "count": clicked, "screen_w": screen_w,
+                    "screen_h": screen_h, "at": time.time(),
+                })
+            except OSError:
+                pass
+        result = {
+            "ok": clicked > 0,
+            "requested": len(targets),
+            "clicked": clicked,
+            "missing_count": len(missing),
+            "missing": missing[:20],
+            "elapsed_ms": elapsed_ms,
+            "clicks_per_minute": cpm,
+            "pointer": {"x": last_x, "y": last_y,
+                        "screen_w": screen_w, "screen_h": screen_h},
+        }
+        if trace:
+            from .sandbox_browser import compact_trace
+            result["pointer_trace"] = compact_trace(trace)
+        if not clicked:
+            result["error"] = "没有找到可点击的控件"
+            result["hint"] = ("先用 computer_ui_find labels=true 获取控件名称，"
+                              "或用 computer_ui_tree 查看元素路径。")
+            return result
+        result["output"] = (
+            f"已在模型电脑界面点击 {clicked}/{len(targets)} 个控件，"
+            f"用时 {elapsed_ms} ms（{cpm} 次/分钟）"
+            + (f"，{len(missing)} 个未找到" if missing else "")
+        )
+        return result
+
+    def wait_action(self, params: dict) -> dict:
+        """在客户机内等待界面/窗口/文件状态出现或消失，避免模型反复轮询。"""
+        try:
+            timeout = max(0.1, min(60.0, float(params.get("timeout") or 10)))
+        except (TypeError, ValueError):
+            timeout = 10.0
+        file_target = str(params.get("file") or "").strip()
+        title = str(params.get("title") or "").strip()
+        name = str(params.get("name") or "").strip()
+        ctype = str(params.get("control_type") or "").strip()
+        try:
+            hwnd = int(params.get("hwnd") or 0)
+        except (TypeError, ValueError):
+            hwnd = 0
+        if not any((file_target, title, hwnd and (name or ctype))):
+            return {"ok": False,
+                    "error": "请提供 file、title 或 hwnd+name/control_type 之一"}
+        gone = bool(params.get("gone"))
+        started = time.perf_counter()
+        deadline = started + timeout
+        dt = auto = None
+        if title or (hwnd and (name or ctype)):
+            dt, auto = self._uia()
+        last_error = ""
+        while True:
+            satisfied = False
+            try:
+                if file_target:
+                    satisfied = Path(file_target).exists()
+                elif title:
+                    with dt._lock:
+                        windows = dt._list_windows(auto)
+                    needle = title.lower()
+                    satisfied = any(needle in str(item.get("title") or "").lower()
+                                    for item in windows)
+                else:
+                    with dt._lock:
+                        root = dt._window(hwnd, auto)
+                        dt._check_root(root)
+                        depth = max(1, min(int(params.get("depth") or 4), dt.READ_DEPTH))
+                        found = dt._find(root, name, ctype, "", "", True, 1, depth)
+                    satisfied = bool(found.get("items"))
+                if gone:
+                    satisfied = not satisfied
+            except Exception as exc:
+                last_error = f"{type(exc).__name__}: {exc}"
+                satisfied = False
+            if satisfied:
+                waited_ms = int(round((time.perf_counter() - started) * 1000))
+                return {"ok": True, "satisfied": True, "gone": gone,
+                        "waited_ms": waited_ms,
+                        "output": f"条件已满足，用时 {waited_ms} ms"}
+            if time.time() >= deadline:
+                waited_ms = int(round((time.perf_counter() - started) * 1000))
+                return {"ok": False, "satisfied": False, "timed_out": True,
+                        "gone": gone, "waited_ms": waited_ms,
+                        "error": f"等待超时（{timeout:g} 秒）"
+                                 + (f"：{last_error}" if last_error else ""),
+                        "hint": "可调用 computer_screenshot 查看当前画面，或用 "
+                                "computer_ui_windows 确认窗口状态。"}
+            time.sleep(0.12)
+
     def screenshot(self, params: dict) -> dict:
-        from PIL import ImageGrab
+        from PIL import Image, ImageGrab
 
         hwnd = int(params.get("hwnd") or 0)
         method = "screen"
+        region = params.get("region")
+        box = None
+        if isinstance(region, (list, tuple)) and len(region) >= 4:
+            try:
+                rx, ry, rw, rh = (int(float(v)) for v in region[:4])
+                rx, ry = max(0, rx), max(0, ry)
+                rw, rh = max(1, rw), max(1, rh)
+                box = (rx, ry, rx + rw, ry + rh)
+            except (TypeError, ValueError):
+                box = None
         if hwnd:
             dt, auto = self._uia()
             ctrl = auto.ControlFromHandle(hwnd)
@@ -702,12 +1465,46 @@ class GuestAgent:
                 method = "screen"
         else:
             image = ImageGrab.grab(all_screens=True)
+        if box:
+            try:
+                x0 = max(0, min(image.width, box[0]))
+                y0 = max(0, min(image.height, box[1]))
+                x1 = max(x0, min(image.width, box[2]))
+                y1 = max(y0, min(image.height, box[3]))
+                if x1 > x0 and y1 > y0:
+                    image = image.crop((x0, y0, x1, y1))
+            except (TypeError, ValueError):
+                pass
         live = bool(params.get("live"))
+        fmt = str(params.get("format") or "").strip().lower()
+        jpeg = (not live) and fmt in ("jpeg", "jpg")
         if live:
             # 右侧实时画面始终覆盖同一文件，避免轮询产生大量临时截图。
             path = self.out / "live.png"
             image.save(path, "PNG")
             relative = "live.png"
+        elif jpeg:
+            # 客户机直接缩放并输出 JPEG，宿主无需再解码重编码。
+            try:
+                max_width = max(320, min(1920, int(params.get("max_width") or 1568)))
+            except (TypeError, ValueError):
+                max_width = 1568
+            try:
+                quality = max(30, min(95, int(params.get("quality") or 82)))
+            except (TypeError, ValueError):
+                quality = 82
+            max_height = max(1, int(round(max_width * 980 / 1568)))
+            if image.width > max_width or image.height > max_height:
+                resampling = getattr(Image, "Resampling", Image).BILINEAR
+                image.thumbnail((max_width, max_height), resampling)
+            if image.mode != "RGB":
+                image = image.convert("RGB")
+            folder = self.out / "screenshots"
+            folder.mkdir(parents=True, exist_ok=True)
+            name = f"sandbox-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}.jpg"
+            path = folder / name
+            image.save(path, "JPEG", quality=quality)
+            relative = f"screenshots/{name}"
         else:
             folder = self.out / "screenshots"
             folder.mkdir(parents=True, exist_ok=True)
@@ -721,7 +1518,7 @@ class GuestAgent:
                                  height=image.height, method=method, live=live)
         except Exception:
             pass
-        return {
+        result = {
             "ok": True,
             "relative": relative,
             "width": image.width,
@@ -729,6 +1526,140 @@ class GuestAgent:
             "method": method,
             "output": f"截图已保存到 out/{relative}",
         }
+        if jpeg:
+            result["format"] = "jpeg"
+        return result
+
+    def fast_frame(self, params: dict) -> dict:
+        """低延迟抓帧：GDI 区域抓取 + 缩放 JPEG，供极速动作循环使用。"""
+        from PIL import Image, ImageGrab
+
+        started = time.perf_counter()
+        raw_region = params.get("region")
+        region = None
+        if isinstance(raw_region, (list, tuple)) and len(raw_region) >= 4:
+            try:
+                region = [int(float(v)) for v in raw_region[:4]]
+            except (TypeError, ValueError):
+                region = None
+        try:
+            max_width = max(128, min(1280, int(params.get("max_width") or 384)))
+        except (TypeError, ValueError):
+            max_width = 384
+        try:
+            quality = max(30, min(90, int(params.get("quality") or 65)))
+        except (TypeError, ValueError):
+            quality = 65
+        grab_started = time.perf_counter()
+        method = "gdi"
+        image = None
+        used_region = None
+        screen_w = screen_h = 0
+        grabber = _fast_grabber()
+        if grabber is not None:
+            try:
+                screen_w, screen_h = grabber.screen_size()
+                got = grabber.grab(region, max_width)
+                if not got:
+                    got = grabber.grab(region)
+                if got:
+                    image, used_region = got
+            except Exception:
+                image = None
+        if image is None:
+            method = "grab"
+            full = ImageGrab.grab(all_screens=True)
+            screen_w, screen_h = full.width, full.height
+            if region:
+                rx = max(0, min(screen_w - 1, region[0]))
+                ry = max(0, min(screen_h - 1, region[1]))
+                rw = max(1, min(screen_w - rx, region[2]))
+                rh = max(1, min(screen_h - ry, region[3]))
+            else:
+                rx, ry, rw, rh = 0, 0, screen_w, screen_h
+            image = full.crop((rx, ry, rx + rw, ry + rh))
+            used_region = [rx, ry, rw, rh]
+        capture_ms = max(1, int(round((time.perf_counter() - grab_started) * 1000)))
+        encode_started = time.perf_counter()
+        if image.width > max_width:
+            new_h = max(1, int(round(image.height * max_width / float(image.width))))
+            image = image.resize((max_width, new_h), Image.BILINEAR)
+        if image.mode != "RGB":
+            image = image.convert("RGB")
+        folder = self.out / "fast"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "frame.jpg"
+        image.save(path, "JPEG", quality=quality)
+        encode_ms = max(1, int(round((time.perf_counter() - encode_started) * 1000)))
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = 0
+        return {
+            "ok": True,
+            "relative": "fast/frame.jpg",
+            "width": image.width,
+            "height": image.height,
+            "format": "jpeg",
+            "method": method,
+            "region": used_region,
+            "screen_w": screen_w,
+            "screen_h": screen_h,
+            "bytes": size,
+            "capture_ms": capture_ms,
+            "encode_ms": encode_ms,
+            "total_ms": max(1, int(round((time.perf_counter() - started) * 1000))),
+            "output": f"极速画面已更新（{image.width}x{image.height}）",
+        }
+
+    def fast_step(self, params: dict) -> dict:
+        """在同一个客户机请求内执行输入 → 等待重绘 → 抓下一帧。"""
+        started = time.perf_counter()
+        kind = str(params.get("kind") or "none").strip().lower()
+        action_ms = 0
+        extra: dict = {}
+        if kind == "keys":
+            keys = str(params.get("keys") or "").strip()
+            if not keys:
+                return {"ok": False, "error": "fast_step 缺少 keys"}
+            result = self.keyboard_act({
+                "action": "keys", "keys": keys, "hold_ms": 3, "interval_ms": 0,
+            })
+            if not result.get("ok"):
+                return result
+            action_ms = int(result.get("elapsed_ms") or 0)
+            extra = {"action": "keys", "keys": keys}
+        elif kind == "click":
+            try:
+                x = int(float(params.get("x")))
+                y = int(float(params.get("y")))
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "fast_step click 需要 x,y"}
+            user32 = self._pointer_user32()
+            sw = int(user32.GetSystemMetrics(0) or 0)
+            sh = int(user32.GetSystemMetrics(1) or 0)
+            x, y = self._clamp_point(x, y, sw, sh)
+            click_started = time.perf_counter()
+            self._click_at(user32, x, y, "left", 3.0, 5.0)
+            action_ms = max(1, int(round((time.perf_counter() - click_started) * 1000)))
+            extra = {"action": "click", "x": x, "y": y,
+                     "pointer": {"x": x, "y": y, "screen_w": sw, "screen_h": sh}}
+        elif kind not in ("none", ""):
+            return {"ok": False, "error": f"不支持的 fast_step 类型：{kind}"}
+        try:
+            settle_ms = max(0.0, min(500.0, float(params.get("settle_ms", 25))))
+        except (TypeError, ValueError):
+            settle_ms = 25.0
+        if settle_ms > 0:
+            time.sleep(settle_ms / 1000.0)
+        frame = self.fast_frame(params)
+        if not frame.get("ok"):
+            return frame
+        frame.update(extra)
+        frame["action_ms"] = action_ms
+        frame["settle_ms"] = int(round(settle_ms))
+        frame["step_rpc_ms"] = max(1, int(round((time.perf_counter() - started) * 1000)))
+        return frame
 
     def write_report(self, params: dict) -> dict:
         name = str(params.get("name") or "report").strip()
@@ -824,8 +1755,16 @@ class GuestAgent:
             return self.ui_find(params)
         if action == "ui_act":
             return self.ui_act(params)
+        if action == "browser":
+            return self.browser.handle(str(params.get("action") or "status"), params)
+        if action == "wait":
+            return self.wait_action(params)
         if action == "screenshot":
             return self.screenshot(params)
+        if action == "fast_frame":
+            return self.fast_frame(params)
+        if action == "fast_step":
+            return self.fast_step(params)
         if action == "video_start":
             return self.video.start(params)
         if action == "video_stop":
@@ -860,14 +1799,14 @@ class GuestAgent:
                 self._last_error = f"{type(exc).__name__}: {exc}"
                 self.log("scan error: " + traceback.format_exc(limit=6)[-3000:])
                 time.sleep(0.5)
-            time.sleep(0.12)
+            time.sleep(0.0025)
         self.log("agent loop stopped")
         return 0
 
     def _scan_once(self) -> None:
-        # 不再依赖共享目录的新文件通知：反复读取同一个追加日志。按 id 去重，
+        # 不再依赖共享目录的新文件通知：增量读取同一个追加日志。按 id 去重，
         # 因此即使客户机看到延迟或从头重读，也不会重复执行有副作用的动作。
-        for request in read_jsonl(self.control / "requests.jsonl"):
+        for request in self._requests_tail.read_new():
             request_id = str(request.get("id") or "")
             action = str(request.get("action") or "")
             params = request.get("params") or {}

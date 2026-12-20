@@ -80,6 +80,51 @@ def read_jsonl(path: Path) -> list[dict]:
     return records
 
 
+class JsonlTail:
+    """增量读取只追加的 JSONL 日志，避免高频轮询时反复解析整个文件。
+
+    每次只消费以换行结束的完整行；文件被截断或替换时自动从头重读。
+    """
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self._offset = 0
+        self._lock = threading.Lock()
+
+    def read_new(self, max_bytes: int = 4 * 1024 * 1024) -> list[dict]:
+        with self._lock:
+            try:
+                size = self.path.stat().st_size
+            except OSError:
+                return []
+            if size < self._offset:
+                self._offset = 0
+            if size == self._offset:
+                return []
+            try:
+                with self.path.open("rb") as stream:
+                    stream.seek(self._offset)
+                    data = stream.read(min(max_bytes, size - self._offset))
+            except OSError:
+                return []
+            end = data.rfind(b"\n")
+            if end < 0:
+                return []
+            chunk = data[: end + 1]
+            self._offset += end + 1
+            records = []
+            for raw in chunk.splitlines():
+                if not raw.strip():
+                    continue
+                try:
+                    item = json.loads(raw.decode("utf-8-sig", "replace"))
+                except ValueError:
+                    continue
+                if isinstance(item, dict):
+                    records.append(item)
+            return records
+
+
 def read_json(path: Path, limit: int = 2 * 1024 * 1024,
               attempts: int = 4) -> dict | None:
     for attempt in range(max(1, attempts)):

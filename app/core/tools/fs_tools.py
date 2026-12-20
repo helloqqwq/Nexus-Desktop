@@ -17,6 +17,8 @@ from .registry import Registry, Tool
 MAX_READ_LINES = 800
 MAX_READ_CHARS = 12000
 MAX_SEARCH_BYTES = 64 * 1024 * 1024
+# 供改动对比预览使用的私有快照上限（字符数）；超过则不保存旧/新全文。
+MAX_DIFF_SNAPSHOT_CHARS = 60000
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "appdata",
              "$recycle.bin", "windows", "system32", ".idea", ".vscode"}
 
@@ -298,9 +300,10 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
             path.write_bytes(raw)
         except OSError as e:
             return _write_failure(path, e)
-        added, removed = _line_stats(old_text, str(content))
+        new_text = str(content)
+        added, removed = _line_stats(old_text, new_text)
         safety.audit("fs_write", {"path": str(path), "bytes": len(raw), "overwrite": existed})
-        return {
+        result = {
             "ok": True,
             "path": str(path),
             "name": path.name,
@@ -309,6 +312,11 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
             "lines_added": added,
             "lines_removed": removed,
         }
+        if (len(old_text) <= MAX_DIFF_SNAPSHOT_CHARS
+                and len(new_text) <= MAX_DIFF_SNAPSHOT_CHARS):
+            result["__diff_before"] = old_text
+            result["__diff_after"] = new_text
+        return result
 
     def fs_edit(args: dict) -> dict:
         path = safety.resolve(args.get("path", ""), for_write=True)
@@ -343,7 +351,7 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
             return _write_failure(path, e)
         added, removed = _line_stats(text, updated)
         safety.audit("fs_edit", {"path": str(path), "size": len(new), "encoding": encoding})
-        return {
+        result = {
             "ok": True,
             "path": str(path),
             "name": path.name,
@@ -353,6 +361,11 @@ def register(reg: Registry, config: Config, safety: Safety) -> None:
             "lines_added": added,
             "lines_removed": removed,
         }
+        if (len(text) <= MAX_DIFF_SNAPSHOT_CHARS
+                and len(updated) <= MAX_DIFF_SNAPSHOT_CHARS):
+            result["__diff_before"] = text
+            result["__diff_after"] = updated
+        return result
 
     def fs_list(args: dict) -> dict:
         target = safety.resolve(args.get("dir") or str(safety.default_dir()), for_write=False)

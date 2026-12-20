@@ -1,0 +1,337 @@
+/* PromptBar（React Bits）：思考等级滑块、思考峰值光效与输入框相关动效 */
+.composer,
+.plan-head-controls {
+  --pb-bg: var(--bg);
+  --pb-ink: var(--text);
+  --pb-menu: var(--bg);
+  --pb-spark: #4176e6;
+  --pb-press: 0.96;
+  --pb-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --pb-fade: 340ms cubic-bezier(0.32, 0, 0.18, 1);
+  --pb-muted: color-mix(in srgb, var(--pb-ink) 65%, transparent);
+  --pb-hover: color-mix(in srgb, var(--pb-ink) 8%, transparent);
+  --pb-fill: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--pb-spark) 72%, #0b2a66),
+    var(--pb-spark) 40%,
+    color-mix(in srgb, var(--pb-spark) 75%, white) 60%,
+    var(--pb-spark) 75%,
+    color-mix(in srgb, var(--pb-spark) 68%, #0b2a66)
+  );
+  isolation: isolate;
+}
+html[data-theme="dark"] .composer,
+html[data-theme="dark"] .plan-head-controls { --pb-menu: #19191b; }
+
+/* ---------- 思考等级弹层 ---------- */
+.composer .prompt-bar__menu,
+.plan-head-controls .prompt-bar__menu {
+  color-scheme: light;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 10px);
+  margin: 0 auto;
+  box-sizing: border-box;
+  z-index: 42;
+  width: min(268px, calc(100% - 20px));
+  padding: 12px 12px 4px;
+  border-radius: 18px;
+  background: var(--pb-menu);
+  color: var(--pb-ink);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  box-shadow:
+    inset 0 0 0 1px light-dark(color-mix(in srgb, var(--pb-ink) 8%, transparent), transparent),
+    inset 0 1px 0 light-dark(rgb(255 255 255 / 5%), transparent),
+    0 1px 2px rgb(0 0 0 / 8%),
+    0 6px 16px -6px rgb(0 0 0 / 16%);
+  transform-origin: bottom center;
+  animation: prompt-bar-pop 180ms var(--pb-ease-out) both;
+}
+html[data-theme="dark"] .composer .prompt-bar__menu,
+html[data-theme="dark"] .plan-head-controls .prompt-bar__menu { color-scheme: dark; }
+
+/* 规划页右上角：在控制组下方向右展开 */
+.plan-head-controls .prompt-bar__menu {
+  top: calc(100% + 10px);
+  bottom: auto;
+  left: auto;
+  right: 0;
+  margin: 0;
+  width: 268px;
+  max-width: calc(100vw - 24px);
+  z-index: 46;
+  transform-origin: top right;
+}
+
+@keyframes prompt-bar-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+.prompt-bar__level {
+  color: var(--pb-ink);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 550;
+  line-height: 21px;
+  letter-spacing: -0.02em;
+  transition: color var(--pb-fade);
+}
+.prompt-bar__menu[data-max] .prompt-bar__level {
+  color: color-mix(in srgb, var(--pb-spark) 62%, var(--pb-ink));
+}
+.prompt-bar__level > span {
+  display: block;
+  animation: prompt-bar-pop 150ms var(--pb-ease-out) both;
+}
+
+.prompt-bar__effort-track {
+  position: relative;
+  height: 44px;
+  margin-top: 4px;
+  cursor: pointer;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.prompt-bar__rail {
+  position: absolute;
+  inset: 8px 14px;
+  pointer-events: none;
+}
+
+.prompt-bar__rail::before,
+.prompt-bar__fill {
+  position: absolute;
+  inset: 0 -14px;
+  border-radius: 14px;
+}
+
+.prompt-bar__rail::before {
+  content: '';
+  background: color-mix(in srgb, var(--pb-ink) 9%, transparent);
+}
+
+.prompt-bar__fill {
+  background-color: color-mix(in srgb, var(--pb-ink) 20%, transparent);
+  clip-path: inset(0 calc((1 - var(--pb-position)) * (100% - 28px)) 0 0 round 14px);
+  transition:
+    clip-path 200ms var(--pb-ease-out),
+    background-color 220ms ease;
+}
+/* 思考等级多级变色：Off 无色，Low → High 蓝色逐档加深，Max 叠加流光 */
+.prompt-bar__menu[data-level="off"] .prompt-bar__fill {
+  background-color: color-mix(in srgb, var(--pb-ink) 20%, transparent);
+}
+.prompt-bar__menu[data-level="minimal"] .prompt-bar__fill {
+  background-color: color-mix(in srgb, var(--pb-spark) 18%, transparent);
+}
+.prompt-bar__menu[data-level="low"] .prompt-bar__fill {
+  background-color: color-mix(in srgb, var(--pb-spark) 28%, transparent);
+}
+.prompt-bar__menu[data-level="medium"] .prompt-bar__fill {
+  background-color: color-mix(in srgb, var(--pb-spark) 46%, transparent);
+}
+.prompt-bar__menu[data-level="high"] .prompt-bar__fill {
+  background-color: color-mix(in srgb, var(--pb-spark) 66%, transparent);
+}
+.prompt-bar__menu[data-level="xhigh"] .prompt-bar__fill {
+  background-color: color-mix(in srgb, var(--pb-spark) 78%, transparent);
+}
+.prompt-bar__menu[data-level="max"] .prompt-bar__fill {
+  background-color: color-mix(in srgb, var(--pb-spark) 86%, transparent);
+}
+.prompt-bar__menu[data-level="on"] .prompt-bar__fill {
+  background-color: color-mix(in srgb, var(--pb-spark) 66%, transparent);
+}
+
+.prompt-bar__tint {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--pb-fill);
+  background-size: 160% 100%;
+  opacity: 0;
+  transition: opacity var(--pb-fade);
+  animation: prompt-bar-tide 3.4s ease-in-out infinite alternate paused;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+}
+
+.prompt-bar__tint[data-max] {
+  opacity: 1;
+  animation-play-state: running;
+}
+
+@keyframes prompt-bar-tide {
+  to {
+    background-position: 100% 50%;
+  }
+}
+
+.prompt-bar__tick {
+  position: absolute;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--pb-ink) 30%, transparent);
+}
+
+.prompt-bar__tick[data-on] {
+  background: color-mix(in srgb, var(--pb-ink) 62%, transparent);
+}
+
+.prompt-bar__thumb {
+  position: absolute;
+  top: 50%;
+  left: calc(100% * var(--pb-position));
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 14%),
+    0 3px 8px rgb(0 0 0 / 12%);
+  transition: left 200ms var(--pb-ease-out);
+}
+
+.prompt-bar__effort-track:active .prompt-bar__thumb,
+.prompt-bar__effort-track:active .prompt-bar__fill {
+  transition: none;
+}
+
+/* 滑块已有自身的可视聚焦样式，去掉全局 [tabindex]:focus-visible 的蓝色方框 */
+.composer .prompt-bar__effort-track:focus-visible,
+.plan-head-controls .prompt-bar__effort-track:focus-visible {
+  outline: none;
+}
+
+.prompt-bar__effort-track:focus-visible .prompt-bar__rail::before {
+  outline: 1px solid color-mix(in srgb, var(--pb-ink) 25%, transparent);
+  outline-offset: 2px;
+}
+
+/* ---------- 输入框底部思考峰值光效 ---------- */
+.composer .prompt-bar__light {
+  position: absolute;
+  z-index: -1;
+  width: 100%;
+  height: 100px;
+  left: 0;
+  bottom: 0;
+  border-radius: inherit;
+  color: var(--pb-spark);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--pb-fade);
+  background: linear-gradient(transparent 60%, color-mix(in srgb, var(--pb-spark) 18%, transparent));
+}
+.composer .prompt-bar__light[data-on] { opacity: 1; }
+
+/* ---------- 思考等级按钮 ---------- */
+.effort-pick {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: color-mix(in srgb, var(--pb-ink) 84%, transparent);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .effort-pick:hover {
+    background: var(--pb-hover);
+    color: var(--pb-ink);
+  }
+}
+.effort-pick[data-on] {
+  background: var(--pb-hover);
+  color: var(--pb-ink);
+}
+.effort-pick[data-max] {
+  color: color-mix(in srgb, var(--pb-spark) 18%, var(--pb-ink));
+  background: transparent;
+  text-shadow: 0 1px 4px var(--pb-bg);
+  transition:
+    background-color var(--pb-fade),
+    color var(--pb-fade);
+}
+.effort-pick:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--pb-ink) 40%, transparent);
+  outline-offset: 1px;
+}
+
+/* ---------- 发送键文字变形与按压反馈 ---------- */
+.composer .send-btn .prompt-bar__glyph {
+  display: block;
+  width: 17px;
+  height: 17px;
+  transform-origin: 50% 50%;
+}
+.composer .send-btn[data-pressed] {
+  transform: scale(var(--pb-press));
+}
+.composer .send-btn[data-pressed]:hover {
+  transform: scale(var(--pb-press));
+}
+.composer .send-btn[data-busy="1"] {
+  box-shadow: 0 1px 2px rgba(65, 118, 230, .24);
+}
+
+/* ---------- 菜单按钮动效 ---------- */
+.composer .quick-pill svg { transition: transform 200ms var(--pb-ease-out); }
+.composer .quick-pill[data-on] svg { transform: rotate(180deg); }
+.composer #plusBtn svg { transition: transform 200ms var(--pb-ease-out); }
+.composer #plusBtn[data-on] svg { transform: rotate(45deg); }
+.composer .composer-actions .icon-btn:active { transform: scale(0.94); }
+
+/* 输入框聚焦描边 */
+.composer:has(textarea:focus-visible) {
+  outline: 1px solid color-mix(in srgb, var(--pb-ink) 10%, transparent);
+  outline-offset: -1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer .prompt-bar__menu,
+  .plan-head-controls .prompt-bar__menu,
+  .prompt-bar__level > span {
+    animation: none;
+  }
+  .prompt-bar__tint,
+  .prompt-bar__fill,
+  .prompt-bar__thumb,
+  .composer .quick-pill svg,
+  .composer #plusBtn svg {
+    transition: none;
+  }
+  .prompt-bar__tint { animation: none; }
+  .composer .send-btn[data-pressed],
+  .composer .send-btn[data-pressed]:hover {
+    transform: none;
+  }
+}

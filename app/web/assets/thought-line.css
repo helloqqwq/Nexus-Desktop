@@ -1,0 +1,439 @@
+/* ThoughtLine：从 React Bits 官方 CSS 1:1 移植 */
+.thought-line {
+  --tl-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --tl-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --tl-font: 16px;
+  --tl-color: currentColor;
+  --tl-glyph: currentColor;
+  --tl-settle: 350ms;
+  --tl-blur: 2px;
+  --tl-shimmer: 1.8s;
+  --tl-done: 0.8;
+  --tl-timer: 0.75;
+
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  color: var(--tl-color);
+  font-family: inherit;
+  font-size: var(--tl-font);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.thought-line__head {
+  border-radius: 6px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  outline: none;
+  cursor: default;
+}
+
+.thought-line__head[data-toggle] {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.thought-line__glyph {
+  display: inline-flex;
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.2em;
+  color: var(--tl-glyph);
+}
+
+.thought-line__glyph svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.thought-line__dot {
+  width: 0.5em;
+  height: 0.5em;
+  margin: auto;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.thought-line__label {
+  display: inline-grid;
+}
+
+.thought-line__text {
+  grid-area: 1 / 1;
+  width: max-content;
+  opacity: 0;
+  filter: blur(var(--tl-blur));
+  transition:
+    opacity var(--tl-settle) var(--tl-ease-out),
+    filter var(--tl-settle) var(--tl-ease-out);
+}
+
+.thought-line__text[data-active] {
+  opacity: 1;
+  filter: blur(0);
+}
+
+.thought-line__text--done[data-active] {
+  opacity: var(--tl-done);
+}
+
+.thought-line__breath {
+  display: inline-block;
+}
+
+.thought-line[data-working] .thought-line__breath[data-shimmer] {
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--tl-color) 64%, transparent) 30%,
+    var(--tl-color) 50%,
+    color-mix(in srgb, var(--tl-color) 64%, transparent) 70%
+  );
+  background-size: 250% 100%;
+  background-position: 125% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: thought-line-shimmer var(--tl-shimmer) linear infinite;
+}
+
+@keyframes thought-line-shimmer {
+  to {
+    background-position: -125% 0;
+  }
+}
+
+.thought-line__timer {
+  padding: 0 0.48em;
+  font-size: 0.75em;
+  line-height: 1.65;
+  border-radius: 0.5em;
+  background: color-mix(in srgb, var(--tl-color) 7%, transparent);
+  font-variant-numeric: tabular-nums;
+  opacity: var(--tl-timer);
+  transition:
+    opacity var(--tl-settle) ease,
+    transform var(--tl-settle) var(--tl-ease-in-out);
+}
+
+.thought-line__timer[data-done] {
+  opacity: var(--tl-done);
+}
+
+.thought-line__chevron {
+  display: inline-flex;
+  margin-left: 0.1em;
+  opacity: 0;
+  transition:
+    opacity 200ms ease,
+    translate var(--tl-settle) var(--tl-ease-in-out),
+    transform 200ms var(--tl-ease-out);
+}
+
+.thought-line__chevron[data-on] {
+  opacity: 0.55;
+}
+
+.thought-line[data-open] .thought-line__chevron {
+  transform: rotate(180deg);
+}
+
+.thought-line__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.thought-line__trace {
+  display: grid;
+  grid-template-rows: 0fr;
+  width: 0;
+  min-width: 100%;
+  transition: grid-template-rows var(--tl-settle) var(--tl-ease-out);
+}
+
+.thought-line__trace[data-open] {
+  grid-template-rows: 1fr;
+}
+
+.thought-line__fold {
+  min-height: 0;
+  overflow-x: visible;
+  overflow-y: clip;
+}
+
+.thought-line__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65em;
+  width: max-content;
+  padding: 0.75em 0 0.2em 0.15em;
+  font-size: 0.85em;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.thought-line__step {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 200ms var(--tl-ease-out),
+    transform 200ms var(--tl-ease-out);
+}
+
+@starting-style {
+  .thought-line__step {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.thought-line__mark {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1em;
+  height: 1em;
+  opacity: 0.8;
+}
+
+.thought-line__pulse {
+  box-shadow: 0 0 0 0.22em color-mix(in srgb, currentColor 12%, transparent);
+  display: block;
+  width: 0.4em;
+  height: 0.4em;
+  border-radius: 50%;
+  background: currentColor;
+  animation: thought-line-pulse 1.6s var(--tl-ease-in-out) infinite;
+}
+
+@keyframes thought-line-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+.thought-line__step-text {
+  transition: opacity var(--tl-settle) ease;
+}
+
+.thought-line__step[data-done] .thought-line__step-text {
+  opacity: 0.65;
+}
+
+.thought-line__head:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--tl-color) 40%, transparent);
+  outline-offset: 3px;
+}
+
+.thought-line__step:not(:last-child) .thought-line__mark::after {
+  content: '';
+  position: absolute;
+  top: 110%;
+  height: 0.65em;
+  width: 1px;
+  background: currentColor;
+  opacity: 0.2;
+}
+
+/* ---------- 待办步骤：展开思考后显示的 todo list ---------- */
+.thought-line.run-thought {
+  display: flex;
+  width: 100%;
+  max-width: 100%;
+}
+.thought-line.run-thought .thought-line__trace {
+  min-width: 100%;
+  width: 100%;
+}
+.thought-line.run-thought .thought-line__steps {
+  width: 100%;
+  max-width: 100%;
+  white-space: normal;
+  gap: 0.15em;
+  padding: 0.55em 0 0.15em 0.05em;
+  font-size: 0.95em;
+}
+.thought-line__step-text { min-width: 0; overflow-wrap: anywhere; }
+.thought-line__step--todo {
+  display: block;
+  width: 100%;
+  opacity: 1;
+  transform: none;
+}
+.thought-line__step--todo .thought-line__mark::after { display: none; }
+.thought-line__step-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  margin: 0;
+  padding: 0.34em 0.45em 0.34em 0.35em;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.15s ease;
+}
+.thought-line__step-row:hover {
+  background: color-mix(in srgb, var(--tl-color) 6%, transparent);
+}
+.thought-line__step-row:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--tl-color) 35%, transparent);
+  outline-offset: 1px;
+}
+.thought-line__step-ring {
+  display: block;
+  width: 0.5em;
+  height: 0.5em;
+  margin: auto;
+  border-radius: 50%;
+  border: 1.4px solid currentColor;
+  opacity: 0.4;
+}
+.thought-line__step--todo .thought-line__mark:not(.has-status-mark) svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.thought-line__step--todo .thought-line__mark.has-status-mark {
+  width: 16px;
+  height: 16px;
+  opacity: 1;
+}
+.thought-line__step--todo[data-status="doing"] .thought-line__step-text {
+  color: var(--tl-glyph);
+  font-weight: 600;
+}
+.thought-line__step--todo[data-status="doing"] .thought-line__mark {
+  opacity: 1;
+  color: var(--tl-glyph);
+}
+.thought-line__step--todo .thought-line__step-text {
+  position: relative;
+  display: inline-block;
+}
+/* 完成时滑出的删除线（与 StatusMark 标签删除线同一节奏） */
+.thought-line__step--todo .thought-line__step-text::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left center;
+  translate: 0 -50%;
+  pointer-events: none;
+  transition: transform 160ms var(--tl-ease-out);
+}
+.thought-line__step--todo[data-status="done"] .thought-line__step-text {
+  opacity: 0.6;
+}
+.thought-line__step--todo[data-status="done"] .thought-line__step-text::after {
+  transform: scaleX(1);
+  transition: transform 280ms var(--tl-ease-out) 180ms;
+}
+.thought-line__step--todo[data-status="cancelled"] .thought-line__step-text {
+  opacity: 0.55;
+}
+.thought-line__step--todo[data-status="done"] .thought-line__mark { opacity: 1; }
+.thought-line__step--todo[data-status="done"] .thought-line__mark:not(.has-status-mark) svg {
+  animation: thought-line-todo-pop 0.28s var(--tl-ease-out) both;
+}
+@keyframes thought-line-todo-pop {
+  0% { opacity: 0; transform: scale(0.4); }
+  60% { transform: scale(1.18); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.thought-line__step-chev {
+  margin-left: auto;
+  color: currentColor;
+  opacity: 0.42;
+  font-size: 0.95em;
+  transition: transform 0.2s var(--tl-ease-out), opacity 0.15s ease;
+}
+.thought-line__step--todo[data-open] .thought-line__step-chev {
+  transform: rotate(90deg);
+  opacity: 0.8;
+}
+.thought-line__work {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--tl-settle) var(--tl-ease-out);
+}
+.thought-line__step--todo[data-open] > .thought-line__work {
+  grid-template-rows: 1fr;
+}
+.thought-line__work-inner {
+  min-height: 0;
+  overflow: clip;
+  padding-left: 1.5em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thought-line__text {
+    filter: none !important;
+    transition: opacity var(--tl-settle) ease;
+  }
+
+  .thought-line__chevron,
+  .thought-line__timer {
+    transition: opacity var(--tl-settle) ease;
+  }
+
+  .thought-line__step {
+    transform: none !important;
+    transition: opacity 200ms ease;
+  }
+
+  .thought-line__pulse {
+    animation: none;
+  }
+
+  .thought-line__step--todo[data-status="done"] .thought-line__mark:not(.has-status-mark) svg {
+    animation: none;
+  }
+
+  .thought-line__step--todo[data-status="done"] .thought-line__step-text::after {
+    transition: none;
+  }
+
+  .thought-line__work {
+    transition: none;
+  }
+
+  .thought-line__step-chev {
+    transition: none;
+  }
+}
