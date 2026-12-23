@@ -30,6 +30,7 @@ NOISE_MARGIN_ON = 0.06          # 开口门限 = max(SPEECH_ON, 环境底噪 + �
 PRE_ROLL_SECONDS = 0.40         # 语音起点前保留的音频，避免吃掉开头（同时保证打断时保留已说出的内容）
 MIN_SPEECH_SECONDS = 0.12
 SILENCE_SECONDS = 1.05          # 一句话后的静音停顿阈值：达到即判定这一句说完
+BARGE_SILENCE_SECONDS = 0.42    # 模型思考/执行中（需要打断）：更短的停顿判定，让「停」等打断尽快生效
 MAX_SECONDS = 18.0              # 单句话最长时长
 COOLDOWN_SECONDS = 0.25         # 一句结束后短暂冷却，避免尾音再次触发
 # 实时转写：录音期间每 0.85 秒把尚未识别的片段交给 on_partial，用于气泡实时显示
@@ -96,6 +97,8 @@ class VoiceControlCapture:
         self._live_stop = threading.Event()
         self._cancelled = threading.Event()
         self._force_finish = threading.Event()
+        self.last_speech_seconds = 0.0   # 上一句的有效发声时长（用于打断的多级门控）
+        self._barge_mode = False         # 模型思考/执行中：更灵敏的门限与更短的句尾停顿
 
     def start(self) -> tuple[bool, str]:
         try:
@@ -136,6 +139,10 @@ class VoiceControlCapture:
         self._cancelled.set()
         self._force_finish.set()
         self._stop.set()
+
+    def set_barge_mode(self, on: bool) -> None:
+        """模型思考/执行中打开打断模式：句尾停顿更短、门限更灵敏，说话后尽快进入识别与打断。"""
+        self._barge_mode = bool(on)
 
     @property
     def active(self) -> bool:
@@ -198,6 +205,8 @@ class VoiceControlCapture:
         silence = 0.0                    # 当前句尾部静音累计时长
         utt_start = 0.0
         gate = SpeechGate()
+        # 打断模式专用：更灵敏的自适应门限，轻声/远场说「停」也能触发
+        barge_gate = SpeechGate(speech_on=0.045, rms_min=0.002, margin=0.045)
         try:
             while not self._stop.is_set() and stream is not None:
                 try:
@@ -211,7 +220,8 @@ class VoiceControlCapture:
                 except Exception:
                     rms = 0.0
                 # 监测态更新底噪估计；录音态冻结底噪，避免说话本身抬高门限
-                level, is_speech = gate.observe(rms, update=monitoring)
+                active_gate = barge_gate if self._barge_mode else gate
+                level, is_speech = active_gate.observe(rms, update=monitoring)
                 try:
                     self._on_level(level)
                 except Exception:
@@ -266,7 +276,8 @@ class VoiceControlCapture:
                     silence += dur
                 elapsed = now - utt_start
                 forced = self._force_finish.is_set()
-                if not ((speech_time >= MIN_SPEECH_SECONDS and silence >= SILENCE_SECONDS)
+                need_silence = BARGE_SILENCE_SECONDS if self._barge_mode else SILENCE_SECONDS
+                if not ((speech_time >= MIN_SPEECH_SECONDS and silence >= need_silence)
                         or elapsed >= MAX_SECONDS or forced):
                     continue
                 # 这一句说完（停顿/超时/手动）：取出整句音频并回到监测态继续听下一句
@@ -282,6 +293,7 @@ class VoiceControlCapture:
                 if chunks:
                     samples = np.concatenate(chunks).reshape(-1)
                     if len(samples) >= int(0.10 * SAMPLE_RATE):
+                        self.last_speech_seconds = float(speech_time)
                         try:
                             self._on_audio(samples)
                         except Exception:

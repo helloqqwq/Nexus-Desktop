@@ -7,7 +7,7 @@
   "author": "Nexus",
   "entry": "bundle.py",
   "activation": "startup",
-  "permissions": ["tools", "skills", "commands", "panels"],
+  "permissions": ["tools", "skills", "commands", "panels", "surfaces"],
   "panels": [
     {
       "id": "main",
@@ -27,5 +27,17 @@
       "when_to_use": "用户询问 Token 消耗、费用、余额、成本，或想优化用量与模型选择时",
       "path": "skills/cost-audit.md"
     }
-  ]
+  ],
+  "contributions": {
+    "rightTabs": [
+      {
+        "id": "usage",
+        "title": "用量",
+        "icon": "◔",
+        "html": "<div class=\"nx-usage-tab\"><div class=\"nx-usage-head\"><b>Token 用量</b><span class=\"nx-usage-note\">真实回传 · 实时估算</span></div><div class=\"nx-usage-model\"></div><div class=\"nx-usage-rows\"><div class=\"nx-usage-note\">正在读取用量…</div></div><div class=\"nx-usage-foot\"></div></div>",
+        "css": ".nx-usage-tab{display:flex;flex-direction:column;gap:10px;font-size:12.5px;color:var(--text)}.nx-usage-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.nx-usage-head b{font-size:13px}.nx-usage-note{font-size:11px;color:var(--text-3)}.nx-usage-model{font-size:12px;color:var(--text-2);padding:6px 10px;border:1px solid var(--border-2);border-radius:var(--r-sm);background:var(--layer1)}.nx-usage-rows{display:flex;flex-direction:column;gap:6px}.nx-usage-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 10px;border:1px solid var(--border-1);border-radius:var(--r-sm);background:var(--bg)}.nx-usage-row span{color:var(--text-2)}.nx-usage-row b{font-family:var(--mono);font-size:11.5px;font-weight:500}.nx-usage-foot{font-size:10.5px;color:var(--text-3)}",
+        "js": "const modelEl = root.querySelector('.nx-usage-model'); const rowsEl = root.querySelector('.nx-usage-rows'); const footEl = root.querySelector('.nx-usage-foot'); function fmt(item) { const t = (item && item.tokens) || {}; const sym = (item && item.currency_symbol) || ''; const total = Number(t.total || 0).toLocaleString(); const cost = Number((item && item.cost) || 0).toFixed(4); return total + ' tokens · ' + sym + cost; } function render(res) { if (!res || !res.ok) { rowsEl.innerHTML = '<div class=\"nx-usage-note\">读取用量失败：' + ((res && res.error) || '未知错误') + '</div>'; return; } const cur = res.current || {}; modelEl.textContent = (cur.provider_name || '未配置') + ' / ' + (cur.model_label || cur.model || '未配置'); rowsEl.innerHTML = '<div class=\"nx-usage-row\"><span>当前会话</span><b>' + fmt(res.session) + '</b></div>' + '<div class=\"nx-usage-row\"><span>今日</span><b>' + fmt(res.today) + '</b></div>' + '<div class=\"nx-usage-row\"><span>全部</span><b>' + fmt(res.overall) + '</b></div>'; footEl.textContent = '价格表 ' + (cur.pricing_updated || '-') + ' · ' + (res.generated_at || ''); } NexusUI.callTool('usage_report', {}).then(render); NexusUI.interval(function () { NexusUI.callTool('usage_report', {}).then(render); }, 30000);"
+      }
+    ]
+  }
 }

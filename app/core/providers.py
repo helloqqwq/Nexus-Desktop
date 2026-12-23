@@ -1,4 +1,4 @@
-"""模型厂商目录：内置 8 家常用服务商 + 自定义（OpenAI / Anthropic 兼容）。
+"""模型厂商目录：内置 10 家常用服务商 + 自定义（OpenAI / Anthropic 兼容）。
 
 模型名称以各厂商 2026 年 12 月官方文档站为准；厂商调整型号后，
 用户也可在设置里点「刷新可用模型」直接从接口读取，不必等应用更新。
@@ -37,12 +37,14 @@ BUILTIN_PROVIDERS: list[dict] = [
         "base_url": "https://ark.cn-beijing.volces.com/api/v3",
         "key_url": "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
         "docs_url": "https://docs.volcengine.com/docs/ark/model-list?lang=zh",
-        "note": "豆包 Seed 系列",
+        "note": "豆包 Seed / DeepSeek V4.1 快照",
         "models": [
             {"id": "doubao-seed-evolving", "label": "Doubao Seed Evolving", "desc": "周级迭代，Coding 与 Agent，1M 上下文"},
             {"id": "doubao-seed-2-1-pro-260915", "label": "Doubao Seed 2.1 Pro", "desc": "旗舰，1M 上下文，256K 输出"},
             {"id": "doubao-seed-2-1-turbo-260628", "label": "Doubao Seed 2.1 Turbo", "desc": "均衡速度与成本，256K 上下文"},
             {"id": "doubao-seed-2-1-lite-260915", "label": "Doubao Seed 2.1 Lite", "desc": "轻量高并发，1M 上下文"},
+            {"id": "deepseek-v4-1-flash-261017", "label": "DeepSeek V4.1 Flash 1017", "desc": "1017 旧版快照，对齐 Frontier Harness 榜单"},
+            {"id": "deepseek-v4-1-flash-261214", "label": "DeepSeek V4.1 Flash 1214", "desc": "1214 新版快照，增强 Agent 与并行工具调用"},
         ],
     },
     {
@@ -73,8 +75,10 @@ BUILTIN_PROVIDERS: list[dict] = [
         "base_url": "https://api.siliconflow.cn/v1",
         "key_url": "https://cloud.siliconflow.cn/account/ak",
         "docs_url": "https://www.siliconflow.cn/models?type=text",
-        "note": "聚合多家开源模型",
+        "note": "DeepSeek 快照 / 聚合开源模型",
         "models": [
+            {"id": "deepseek-ai/DeepSeek-V4.1-Flash-1017", "label": "DeepSeek V4.1 Flash 1017", "desc": "1017 快照，对齐 Frontier Harness 榜单"},
+            {"id": "deepseek-ai/DeepSeek-V4.1-Flash-1214", "label": "DeepSeek V4.1 Flash 1214", "desc": "1214 快照"},
             {"id": "deepseek-ai/DeepSeek-V4.1-Flash", "label": "DeepSeek V4.1 Flash"},
             {"id": "deepseek-ai/DeepSeek-V4-Pro", "label": "DeepSeek V4 Pro"},
             {"id": "deepseek-ai/DeepSeek-V4-Flash", "label": "DeepSeek V4 Flash"},
@@ -154,13 +158,49 @@ BUILTIN_PROVIDERS: list[dict] = [
         "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
         "key_url": "https://bailian.console.aliyun.com/?apiKey=1",
         "docs_url": "https://help.aliyun.com/zh/model-studio/text-generation-model/",
-        "note": "Qwen4 Max / 3.8 Flash",
+        "note": "Qwen / 百炼平台模型",
         "models": [
             {"id": "qwen4-max", "label": "Qwen4 Max", "desc": "旗舰，1M 上下文，视觉与视频理解"},
             {"id": "qwen4-35b-a3b", "label": "Qwen4 35B A3B", "desc": "高效 MoE，1M 上下文"},
             {"id": "qwen3.8-flash", "label": "Qwen3.8 Flash", "desc": "成本优先，1M 上下文"},
             {"id": "qwen3.7-plus", "label": "Qwen3.7 Plus", "desc": "均衡之选，1M 上下文"},
             {"id": "qwen3-coder-flash", "label": "Qwen3 Coder Flash", "desc": "代码与智能体，1M 上下文"},
+            {"id": "deepseek-v4.1-flash-1017", "label": "DeepSeek V4.1 Flash 1017（百炼）", "desc": "1017 快照，对齐 Frontier Harness 榜单"},
+            {"id": "deepseek-v4.1-flash-1214", "label": "DeepSeek V4.1 Flash 1214（百炼）", "desc": "1214 快照"},
+        ],
+    },
+    {
+        "id": "baseten",
+        "name": "Baseten",
+        "short": "Baseten",
+        "mark": "B",
+        "icon": "",
+        "color": "#0f766e",
+        "kind": "openai",
+        "base_url": "https://inference.baseten.co/v1",
+        "key_url": "https://app.baseten.co/settings/api_keys",
+        "docs_url": "https://docs.baseten.co/inference/model-apis/overview",
+        "note": "DeepSeek V4.1 Flash 1017 官方评测同款",
+        "models": [
+            {"id": "deepseek-ai/DeepSeek-V4.1-Flash-1017", "label": "DeepSeek V4.1 Flash 1017", "desc": "1017 快照，Frontier Harness 同款模型与端点"},
+            {"id": "deepseek-ai/DeepSeek-V4.1-Flash-1214", "label": "DeepSeek V4.1 Flash 1214", "desc": "1214 快照"},
+        ],
+    },
+    {
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "short": "OpenRouter",
+        "mark": "OR",
+        "icon": "",
+        "color": "#6366f1",
+        "kind": "openai",
+        "base_url": "https://openrouter.ai/api/v1",
+        "key_url": "https://openrouter.ai/keys",
+        "docs_url": "https://openrouter.ai/deepseek/deepseek-v4.1-flash-1017",
+        "note": "聚合 40 家推理商",
+        "models": [
+            {"id": "deepseek/deepseek-v4.1-flash-1017", "label": "DeepSeek V4.1 Flash 1017", "desc": "1017 快照，可路由到 Baseten 等推理商"},
+            {"id": "deepseek/deepseek-v4.1-flash-1214", "label": "DeepSeek V4.1 Flash 1214", "desc": "1214 快照"},
         ],
     },
 ]
@@ -186,7 +226,7 @@ _INDEX[CUSTOM_PROVIDER["id"]] = CUSTOM_PROVIDER
 
 
 def catalog() -> list[dict]:
-    """返回完整目录（含自定义槽位），供前端渲染九宫格。"""
+    """返回完整目录（含自定义槽位），供前端渲染厂商选择网格。"""
     items = copy.deepcopy(BUILTIN_PROVIDERS)
     items.append(copy.deepcopy(CUSTOM_PROVIDER))
     return items

@@ -518,6 +518,9 @@
     '聆听波浪与待命呼吸环同步换色，思考/操作小球保持白色':
       'Recolors the listening wave and standby ring together; thinking/acting balls stay white',
     '波浪颜色': 'Wave color',
+    '关闭窗口透明化': 'Disable window transparency (screen recording)',
+    '默认开启：关闭抓屏排除，让录屏与截图软件可捕获桌面与灵动岛；关闭后灵动岛重新从录屏中隐藏':
+      'On by default: turns off capture exclusion so screen recorders and screenshot tools can capture the desktop and the island; turn off to hide the island from recordings again',
     '经典': 'Classic',
     '冰蓝': 'Ice blue',
     '极光绿': 'Aurora green',
@@ -545,6 +548,31 @@
     '上下文压缩': 'Context compression',
     '与主对话共用容量与 50% 自动压缩阈值': 'Shares the main chat capacity and the 50% auto-compression threshold',
     '达到 50% 时一次性总结为交接摘要': 'Summarizes into a handoff note at 50%',
+    '声纹门控': 'Voiceprint gating',
+    '只识别核心用户的声音，过滤其他人说话与杂音':
+      'Recognize only the core user\'s voice; ignore other speakers and noise',
+    '只识别我的声音': 'Only recognize my voice',
+    '用声纹指纹验证说话人，只响应核心用户的指令、唤醒与打断':
+      'Verify the speaker with a voiceprint fingerprint; respond only to the core user\'s commands, wake word and interruptions',
+    '声纹指纹': 'Voiceprint fingerprint',
+    '开始，录入您的声纹': 'Start voiceprint enrollment',
+    '还没有录入您的声纹': 'No voiceprint enrolled yet',
+    '录入核心用户声纹后，只识别您的声音，自动过滤其他人说话':
+      'Enroll the core user voiceprint to recognize only your voice and filter out other speakers',
+    '请连续说几句话，例如：你好，我是这台电脑的主要使用者':
+      'Please say a few sentences, e.g. Hello, I am the main user of this computer',
+    '清除声纹': 'Clear voiceprint',
+    '正在录入声纹…': 'Enrolling voiceprint…',
+    '已录入 · 声纹模型未就绪': 'Enrolled · voiceprint model not ready',
+    '已录入 · 声纹门控生效': 'Enrolled · voiceprint gating active',
+    '已录入 · 当前未启用': 'Enrolled · currently disabled',
+    '未录入声纹，当前不限制说话人': 'No voiceprint enrolled; any speaker is currently accepted',
+    '录入中…': 'Enrolling…',
+    '正在录入声纹，请连续说几句话…': 'Recording voiceprint — keep speaking…',
+    '确定清除已录入的声纹指纹吗？': 'Clear the enrolled voiceprint fingerprint?',
+    '清除失败': 'Failed to clear',
+    '已清除声纹指纹': 'Voiceprint fingerprint cleared',
+    '录入声纹失败': 'Voiceprint enrollment failed',
     '输入指令，例如：打开记事本 / 帮我查一下今天的天气（Enter 发送）':
       'Type a command, e.g. open Notepad / check today\'s weather (Enter to send)',
     '已把 {n} 条消息压缩为摘要': 'Compressed {n} messages into a summary',
@@ -927,26 +955,26 @@
     /* 新功能页 */
     '本次更新': 'What’s new',
     '查看本次更新': 'View what’s new',
-    '这次重做了 Agent 的工作方式：先理解再动手，复杂任务拆给多个子代理并强制独立审查，简单任务直接做，长结果分段读。':
-      'This release rebuilds how the agent works: understand before acting, split complex work across several sub-agents with a mandatory independent review, handle simple tasks directly, and read long results in pages.',
+    '这次更新带来顶部灵动岛语音与电脑控制、Agent Team 对话式组队、插件全量开放、模型电脑批量执行与更稳的 Agent 五步流程，日常操作和复杂项目都能直接在桌面上推进。':
+      'This release adds top-island voice and computer control, conversational Agent Team building, fully open plugin surfaces, batched model-computer execution, and a more reliable five-step agent workflow — for both quick desktop actions and complex projects.',
+    '顶部灵动岛语音与电脑控制': 'Top-island voice & computer control',
+    '顶部灵动岛支持待机唤醒、语音打断与声纹门控；喊名字即可直接执行桌面任务，配色会实时展开预览。电脑控制工作区可一键清空当前上下文；默认允许录屏与截图捕获，AI 接管桌面期间点击灵动岛不会打断任务。':
+      'The top island wakes on its name, handles voice barge-in, and gates commands with voiceprints; call its name to run desktop tasks directly, and wave colours expand a live preview. The computer-control workspace can clear the current context in one click; screen recording and screenshots are allowed by default, and island clicks are ignored while AI controls the desktop.',
+    'Agent Team 对话式组队': 'Conversational Agent Team setup',
+    'Agent Team 收敛为独立工作区中的单个团队：队长通过聊天了解项目并自动划分群组与成员，支持并行分工、成员互通消息与按 Agent 切换上下文；员工统一用「前端工程师 agent」「测试员 agent」这类职能命名。':
+      'Agent Team is now a single team in its own workspace: the lead learns about the project through chat and builds groups and members automatically, with parallel work, peer messages, and per-agent context switching. Members use consistent role names such as “Frontend Engineer agent” and “Tester agent”.',
+    '插件全量开放': 'Plugins fully open',
+    '开放 67 个界面表面与声明式挂载：插件可以扩展或替换设置页、按钮、输入框动作、右侧标签与团队角色，内置插件与第三方插件使用同一套规则，停用后自动回滚。':
+      '67 UI surfaces and declarative mounts are now open: plugins can extend or replace settings pages, buttons, composer actions, right-side tabs, and team roles. Built-in and third-party plugins follow the same rules, and disabling a plugin rolls its changes back automatically.',
+    '模型电脑与批量控制': 'Model computer & batched control',
+    '模型电脑支持批量指针、键盘与界面树操作、浏览器自动化以及等待感知，实时视频预览与操作轨迹同步展示；关闭后改动全部清除，只保留主动导出的产物。':
+      'The model computer supports batched pointer, keyboard, and UI-tree actions, browser automation, and smart waiting, with live video preview and pointer traces. Closing it erases everything inside; only files you export are kept.',
     'Agent 循环 V4': 'Agent loop V4',
-    '固定五阶段：理解 → 规划 → 构建 → 审查 → 交付。先查资料再动手，有歧义先提问；交付前按你的原始需求逐条核对，不假称完成。':
-      'Five fixed stages: understand, plan, build, review, deliver. Check facts before acting, ask when something is ambiguous, and verify every original requirement before you claim it is done.',
-    '多 Agent 协作': 'Multi-agent collaboration',
-    '五种角色：query 联网查资料、explore 只读调研、plan 出方案、build 改产物、review 独立审查。一次 tasks 并行派发，after 串依赖，同批次可以互发消息。':
-      'Five roles: query for web research, explore for read-only investigation, plan for a strategy, build for changes, and review for independent review. Dispatch several tasks in parallel, chain them with after, and let agents in one batch message each other.',
-    '独立审查与安全检查': 'Independent review and security checks',
-    '先自己初审，再派 review 子代理深度审核；同时检查凭据硬编码、路径越界、危险命令、依赖合规和报错泄露。blocker/major 修完并重新验证才交付。':
-      'Self-review first, then send a review sub-agent for a deep audit. It also checks hardcoded credentials, path escapes, dangerous commands, dependency compliance, and error leakage. Fix blockers and majors, re-verify, then deliver.',
-    '按需长期记忆': 'On-demand long-term memory',
-    '长期记忆不再每轮塞进上下文，需要时由模型调用 memory_read 读取，写入仍按整份文档保存。提示词分成工作、工具、用户、记忆四类，互不混写。':
-      'Long-term memory is no longer injected every turn. The model calls memory_read only when needed, and writes still save the complete document. Prompts are split into work, tool, user, and memory sections instead of being mixed together.',
-    '更省上下文的工具结果': 'Tool results that save context',
-    '超过 4000 字的工具结果只给首页，按 result_ref 分段继续读；同一错误出现两次就停用该调用；重复读取会回放原内容而不是直接拒绝。':
-      'Tool results over 4,000 characters return only the first page; keep reading by result_ref. The same error twice disables that call for the turn, and repeated reads replay the same content instead of being refused.',
-    '简单任务直接做': 'Simple tasks go straight to work',
-    '短请求不需要声明阶段或写计划，直接完成；一旦改动扩散到多个文件，完整流程会自动接管，兼顾速度与稳妥。':
-      'Short requests skip stage declarations and plan documents and are completed directly. Once changes spread across multiple files, the full process takes over automatically, balancing speed and safety.',
+    '复杂项目默认按理解、规划、构建、审查、交付五步推进，并结合最近对话判断是否切入工作——闲聊后说「开始吧」也不会丢失规划；三份文档真实落盘并二次对齐，交付前逐项检查阶段证据。':
+      'Complex projects default to five steps: understand, plan, build, review, and deliver. Recent conversation is considered when deciding whether work has started — even a short “start now” after casual chat keeps the full plan. Three planning documents are written to disk and confirmed with you, and stage evidence is checked before delivery.',
+    '规划与界面体验': 'Planning and interface polish',
+    '规划工作区提供 Signal Orb 语音球与全屏预规划；窗口拖动、边缘缩放与 F11 全屏更顺手，设置支持搜索，API 报错可展开原始详情；内置厂商扩至 10 家。':
+      'The planning workspace adds the Signal Orb voice ball and full-screen pre-planning. Window dragging, edge resizing, and F11 fullscreen are smoother, settings are searchable, API errors can expand to show raw details, and built-in providers grow to 10.',
     '提示：设置 → 文件与数据可以导出加密备份；模型、用量、插件与记忆都能在设置里调整。':
       'Tip: Settings → Files and data can export an encrypted backup; models, usage, plugins, and memory are all adjustable in Settings.',
     '在 GitHub 查看完整更新日志': 'View the full changelog on GitHub',
@@ -1377,6 +1405,9 @@
     '清空记录': 'Clear history',
     '确定清空电脑控制记录吗？': 'Clear computer-control history?',
     '已清空电脑控制记录': 'Computer-control history cleared',
+    '清空当前上下文': 'Clear current context',
+    '确定清空当前上下文吗？': 'Clear the current context (messages and model context)?',
+    '已清空当前上下文': 'Current context cleared',
     '正在聆听，再次点击结束': 'Listening — click again to stop',
     '正在聆听，再次点击立即发送': 'Listening — click again to send now',
     '正在处理，点击可取消': 'Working — click to cancel',
@@ -1472,7 +1503,131 @@
     '发送回答': 'Send answer',
     '跳过': 'Skip',
     '已跳过': 'Skipped',
-    '已回答：': 'Answered: '
+    '已回答：': 'Answered: ',
+    /* Agent Team 工作区 */
+    '队长主对话': 'Captain main chat',
+    '队长作为全团队负责人与你交接；独立于主对话运行，不关联主对话上下文。':
+      'The captain leads the whole team and talks to you directly; it runs independently from the main chat and shares no main-chat context.',
+    '主对话模式': 'Main chat mode',
+    '现在的界面': 'Current interface',
+    'Agent Team 界面': 'Agent Team view',
+    '还没有团队': 'No team yet',
+    '在右侧完成几个问题后，队长会组建团队，成员会显示在这里，点击即可单独对话。':
+      'Answer a few questions on the right; the captain will build the team, and members will appear here for one-on-one chats.',
+    '队长先问你几个问题': 'The captain has a few questions first',
+    '回答后队长会直接帮你划分群组、设计每个 Agent、载入合适的技能、选择模型、写好提示词并配置身份。':
+      'After you answer, the captain will group the team, design each agent, load suitable skills, pick models, write prompts and configure identities.',
+    '有没有 GitHub 关联的仓库，或者本地的代码仓库？':
+      'Do you have a GitHub repository or a local code repository?',
+    'GitHub 仓库': 'GitHub repository',
+    '本地代码仓库': 'Local repository',
+    '暂无仓库': 'No repository yet',
+    '填写 GitHub 地址（owner/repo）或本地仓库路径': 'Enter a GitHub repo (owner/repo) or a local repository path',
+    '填写 GitHub 地址（owner/repo）': 'Enter a GitHub repo (owner/repo)',
+    '填写本地仓库路径，例如 F:\\projects\\my-app': 'Enter a local repository path, e.g. F:\\projects\\my-app',
+    '这个团队主要做什么？有前置项目吗，还是已经规划好了？':
+      'What will this team mainly do? Is there an existing project, or is it already planned?',
+    '导入规划工作区的数据': 'Import planning workspace data',
+    '帮你一步步规划': 'Plan it step by step with me',
+    '也可以直接在下方输入框里回答': 'You can also type your answer in the box below',
+    '已有规划文档': 'Planning documents ready',
+    '已有前置项目': 'Existing project',
+    '从零搭建': 'Build from scratch',
+    '质量保证': 'Quality assurance',
+    '产品迭代': 'Product iteration',
+    '存量改造': 'Legacy renovation',
+    '前置项目状态': 'Project starting point',
+    '第一个主要目标（直接在输入框里写）': 'First main goal (write it in the box)',
+    '例如：把现有项目改造成支持插件系统的新版本':
+      'e.g. Turn the existing project into a new version with a plugin system',
+    '你觉得团队更需要关注什么？': 'What should the team focus on most?',
+    '开始组建 Agent 团队': 'Start building the Agent Team',
+    '队长正在组建团队…': 'The captain is building the team…',
+    '队长正在思考…': 'The captain is thinking…',
+    '等待组建团队': 'Waiting for team setup',
+    '负责与你交接': 'Talks to you directly',
+    '调用失败': 'Call failed',
+    '队长已组建团队：{name}': 'Captain built the team: {name}',
+    '组建团队失败': 'Failed to build the team',
+    '请先填写主要目标': 'Please enter the main goal first',
+    '已导入 {n} 份规划文档': 'Imported {n} planning documents',
+    '已导入规划工作区数据（{n} 份文档，{c} 字）\n{d}':
+      'Imported planning workspace data ({n} docs, {c} chars)\n{d}',
+    '规划工作区里还没有可导入的文档或对话。':
+      'There are no planning documents or conversation to import yet.',
+    '导入失败': 'Import failed',
+    '头脑风暴': 'Brainstorm',
+    '头脑风暴 · 规划模式': 'Brainstorm · Planning mode',
+    '头脑风暴中：说说你的需求，模型帮你逐步想方案…':
+      'Brainstorming: describe your requirements and refine solutions step by step…',
+    '已进入头脑风暴（规划模式）': 'Brainstorm enabled (planning mode)',
+    '已退出头脑风暴': 'Brainstorm disabled',
+    '已加入技能：头脑风暴': 'Skill added: Brainstorm',
+    '已移除技能：头脑风暴': 'Skill removed: Brainstorm',
+    '组建团队后即可加入头脑风暴': 'Build the team first to add Brainstorm',
+    '我是队长，已经准备好带着团队推进目标。告诉我下一步要做什么，或点输入框左侧加号把「头脑风暴」加入技能，一起规划方案。':
+      'I am the captain, ready to lead the team toward the goal. Tell me the next step, or add Brainstorm as a skill from the plus menu to plan together.',
+    '让团队执行': 'Run the team',
+    '团队开始执行': 'Team started working',
+    '启动失败': 'Failed to start',
+    '新建团队': 'New team',
+    '+ 新建团队': '+ New team',
+    '队长': 'Captain',
+    '队长 · 负责与你交接': 'Captain · talks to you directly',
+    '员工 Agent': 'Team member',
+    '技能': 'Skills',
+    '模型': 'Model',
+    '我': 'Me',
+    '正在思考…': 'Thinking…',
+    '我是队长，已经准备好带着团队推进目标。告诉我下一步要做什么，或打开「头脑风暴」一起规划方案。':
+      'I am the captain, ready to lead the team toward the goal. Tell me the next step, or turn on Brainstorm to plan together.',
+    '我是 {name}，有什么需要我处理的？': 'I am {name}. What would you like me to handle?',
+    '和队长或员工 Agent 说话…': 'Talk to the captain or a team member…',
+    '消息最多 4000 字': 'Messages are limited to 4000 characters',
+    /* Agent Team：对话式组队访谈与完整上下文 */
+    '组建团队前，先回答几个问题': 'Before building the team, answer a few questions',
+    '直接回答，或点上面的选项…': 'Answer directly, or pick an option above…',
+    '说说团队主要做什么，或点上面的选项…': 'Tell the captain what the team will do, or pick an option above…',
+    '写下第一个主要目标…': 'Write the first main goal…',
+    '文件': 'File',
+    '移除': 'Remove',
+    '附件': 'Attachment',
+    '图片': 'Image',
+    '团队任务': 'Team task',
+    '执行汇报': 'Work report',
+    '同伴消息': 'Peer message',
+    '各组汇报': 'Group reports',
+    '团队汇总': 'Team summary',
+    '你好，我是队长。在组建团队之前，我想先了解几件事。\n\n首先，有没有 GitHub 关联的仓库，或者本地的代码仓库？':
+      'Hi, I am the captain. Before building the team, I need to learn a few things.\n\nFirst, do you have a GitHub repository or a local code repository?',
+    '明白。接下来，这个团队主要做什么？有前置项目吗，还是已经规划好了？':
+      'Got it. Next, what will this team mainly do? Is there an existing project, or is it already planned?',
+    '用一句话告诉我：团队的第一个主要目标是什么？直接在下方输入框里写就行。':
+      'Tell me in one sentence: what is the team’s first main goal? Just write it in the box below.',
+    '好的，请把 GitHub 地址发给我（owner/repo 或完整链接）。':
+      'Great — send me the GitHub address (owner/repo or a full link).',
+    '好的，请把本地仓库路径发给我，例如 F:\\projects\\my-app。':
+      'Great — send me the local repository path, e.g. F:\\projects\\my-app.',
+    '这个项目属于哪种情况？': 'Which of these describes the project?',
+    '好的。第一个主要目标是什么？直接在下方输入框里告诉我。':
+      'Great. What is the first main goal? Tell me directly in the box below.',
+    '我没太确定你的意思。可以点上面的选项，或者直接发我 GitHub 地址 / 本地仓库路径；如果暂时没有仓库，回复「暂无仓库」就可以。':
+      'I did not quite catch that. Pick an option above, or send me a GitHub address or local repo path. If you do not have a repo yet, reply “No repository yet”.',
+    '请从下面选一个更符合的情况：': 'Please choose the closest option below:',
+    '请从下面选一个团队最需要关注的方向：': 'Please choose the direction the team should focus on most:',
+    '请先完成上面的问题': 'Please answer the question above first',
+    '已从规划工作区导入 {n} 份文档（{c} 字）。\n\n用一句话告诉我：团队的第一个主要目标是什么？直接在下方输入框里写就行。':
+      'Imported {n} planning documents ({c} chars) from the planning workspace.\n\nTell me in one sentence: what is the team’s first main goal? Just write it in the box below.',
+    '规划工作区里还没有可导入的文档或对话。没关系，直接告诉我主要目标，我们边做边规划。':
+      'There are no planning documents or conversations to import yet. No problem — tell me the main goal and we will plan as we go.',
+    '导入规划工作区数据失败：{err}\n可以再点一次「导入规划工作区的数据」，或直接告诉我主要目标。':
+      'Failed to import planning workspace data: {err}\nClick “Import planning workspace data” again, or tell me the main goal directly.',
+    '好的，信息齐了：\n• 代码仓库：{repo}\n• 主要目标：{goal}\n• 前置项目：{proj}\n• 关注重点：{focus}\n\n我现在开始组建团队，请稍等…':
+      'All set:\n• Repository: {repo}\n• Main goal: {goal}\n• Starting point: {proj}\n• Focus: {focus}\n\nI am building the team now — one moment…',
+    '组建团队失败：{err}': 'Failed to build the team: {err}',
+    '重新组建团队': 'Build the team again',
+    '组队访谈阶段暂不支持附件，直接输入回答即可':
+      'Attachments are not supported during the setup interview — just type your answer.'
   };
 
   let lang = 'zh';

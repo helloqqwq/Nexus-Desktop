@@ -777,7 +777,8 @@ class DynamicIslandWindow:
         self.chat = chat  # 气泡对话模型：与灵动岛共享同一张分层画布
         self._geo = (0, 0.0)  # 灵动岛本体在屏幕上的 (x, dpi_scale)，用于点击命中判定
         self._prog = 0.0
-        self.capture_exclude = True  # 默认排除抓屏；调试时置 False 可让截图工具看到本体
+        self.recording_support = False  # 录屏支持：True 时关闭抓屏排除并停用实时背景折射，避免镜中镜
+        self.capture_exclude = True  # 默认排除抓屏；与 recording_support 相反，调试时置 False 也可看到本体
         self.backdrop_enabled = True  # 是否实时截取桌面作为玻璃折射背景（录制演示时可关闭以走程序化背景）
         self._state = "idle"
         self._level = 0.0
@@ -830,6 +831,22 @@ class DynamicIslandWindow:
             self._palette = normalize_wave_palette(name)
         self._wake.set()
 
+    def set_recording_support(self, enabled: bool) -> None:
+        """录屏支持：关闭 WDA 抓屏排除，让录屏/截图软件可以捕获灵动岛。
+
+        开启时同时停用实时桌面背景抓取并清空缓存背景，避免灵动岛把自身抓进
+        折射纹理形成镜中镜；渲染自动退回程序化深色背景。支持热切换，无需重建窗口。
+        """
+        enabled = bool(enabled)
+        with self._lock:
+            self.recording_support = enabled
+            self.capture_exclude = not enabled
+        if enabled:
+            with self._bg_lock:
+                self._bg = None
+                self._bg_serial += 1
+        self._wake.set()
+
     def hide(self) -> None:
         with self._lock:
             self._visible = False
@@ -857,15 +874,20 @@ class DynamicIslandWindow:
         try:
             while not self._stop.is_set():
                 with self._lock:
-                    active = self._visible and self._state != "idle"
+                    active = self._visible and self._state != "idle" and not self.recording_support
                 if not active or cw <= 0 or ch <= 0:
                     time.sleep(0.08)
                     continue
                 arr = grabber.grab(sx0, sy0, cw, ch)
                 if arr is not None:
-                    with self._bg_lock:
-                        self._bg = (arr, (sx0, sy0))
-                        self._bg_serial += 1
+                    # 抓取期间可能刚好打开录屏支持：丢弃这一帧，避免把灵动岛自身写入背景
+                    with self._lock:
+                        still_ok = (self._visible and self._state != "idle"
+                                    and not self.recording_support)
+                    if still_ok:
+                        with self._bg_lock:
+                            self._bg = (arr, (sx0, sy0))
+                            self._bg_serial += 1
                 elif not failed:
                     failed = True
                     log.debug("灵动岛背景截取不可用，使用程序化背景")
@@ -967,15 +989,23 @@ class DynamicIslandWindow:
             if not hwnd:
                 return
             self._hwnd = int(hwnd)
-            # 必须排除在抓屏之外：否则折射截屏会把灵动岛自身再抓进去，形成视频流递归（镜中镜）并拖慢帧率
-            try:
-                user32.SetWindowDisplayAffinity.argtypes = [wintypes.HWND, wintypes.DWORD]
-                user32.SetWindowDisplayAffinity.restype = wintypes.BOOL
-                if self.capture_exclude:
-                    if not user32.SetWindowDisplayAffinity(hwnd, 0x00000011):  # WDA_EXCLUDEFROMCAPTURE
-                        user32.SetWindowDisplayAffinity(hwnd, 0x00000001)      # 旧系统退回 WDA_MONITOR
-            except Exception:
-                log.debug("设置灵动岛抓屏排除失败", exc_info=True)
+
+            def apply_capture_affinity(exclude: bool) -> None:
+                """设置 WDA 抓屏排除：默认排除防止折射截屏形成镜中镜；录屏支持时清除排除。"""
+                try:
+                    user32.SetWindowDisplayAffinity.argtypes = [wintypes.HWND, wintypes.DWORD]
+                    user32.SetWindowDisplayAffinity.restype = wintypes.BOOL
+                    if exclude:
+                        if not user32.SetWindowDisplayAffinity(hwnd, 0x00000011):  # WDA_EXCLUDEFROMCAPTURE
+                            user32.SetWindowDisplayAffinity(hwnd, 0x00000001)      # 旧系统退回 WDA_MONITOR
+                    else:
+                        user32.SetWindowDisplayAffinity(hwnd, 0x00000000)          # WDA_NONE：允许录屏/截图
+                except Exception:
+                    log.debug("设置灵动岛抓屏排除失败", exc_info=True)
+
+            with self._lock:
+                affinity_exclude = bool(self.capture_exclude)
+            apply_capture_affinity(affinity_exclude)
             screen_dc, mem_dc, hbmp, bits = _make_surface(gdi32, user32, width, height)
             if not hbmp or not bits:
                 return
@@ -1023,6 +1053,12 @@ class DynamicIslandWindow:
                     want_visible = self._visible
                     level = self._level
                     show_seq = self._show_seq
+                    exclude = bool(self.capture_exclude)
+                    recording = bool(self.recording_support)
+                if exclude != affinity_exclude:
+                    apply_capture_affinity(exclude)
+                    affinity_exclude = exclude
+                    dirty = True
                 if not want_visible:
                     if shown:
                         user32.ShowWindow(hwnd, SW_HIDE)
@@ -1139,7 +1175,7 @@ class DynamicIslandWindow:
                     ring_mix = max(target_ring, ring_mix - step_r)
 
                 with self._bg_lock:
-                    bg = self._bg
+                    bg = None if recording else self._bg
                     bg_serial = self._bg_serial
                 if bg is not None:
                     backdrop, cap_origin = bg

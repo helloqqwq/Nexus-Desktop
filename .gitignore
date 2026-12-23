@@ -55,3 +55,13 @@ venv/
 /.trae/
 /init.mp4
 /site/runtime/
+
+# 本地评测、实验产物与待定稿页面（含账户额度等个人数据，不随源码发布）
+/out/
+/docs/bench/frontier-v1.1/
+/tools/frontier_eval/
+/tools/harbor_agent/
+/docs/13-FrontierHarness优化-开发规划.md
+/docs/14-FrontierHarness优化-项目设计.md
+/docs/15-FrontierHarness优化-开发进度.md
+/site/benchmark.html

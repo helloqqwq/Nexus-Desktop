@@ -1,4 +1,4 @@
-# 更新日志 · Changelog
+﻿# 更新日志 · Changelog
 
 Nexus Desktop 的版本更新记录。这里只列新增与改进的功能，不记录内部修复细节。
 
@@ -6,22 +6,24 @@ Release notes for Nexus Desktop. This file lists new features and improvements o
 
 ---
 
-## 0.5.0（2026-12-17）
+## 0.5.0（2026-12-24）
 
-插件管理进入右侧面板：新增加「插件」工作区，以「原版」为根的树状结构展示全部插件与前置依赖，并在面板内完成安装、下载与启停；同时电脑使用（Computer Use）系统全面升级，从“一步一次往返”改为“低延迟感知 + 本地批量执行”，覆盖原生应用、网页、画布/游戏与连续操作。
+灵动岛语音与电脑控制、Agent Team 单团队工作区、插件全量开放、模型电脑批量执行，以及更严格的 Agent 五阶段流程。
 
 ### 新增与改进
 
-- **窗口操作修复**：标题栏拖动与边缘缩放改用更可靠的鼠标事件链路（WebView2 下指针捕获会丢事件），边缘热区加宽，标题栏新增「全屏（F11）」按钮；拖动已最大化的窗口时会先还原再跟随鼠标，与系统窗口一致。
+- **顶部灵动岛语音控制**：待机时持续监听助手名字，喊名字即可唤醒；支持语音打断（停止词本地快判 + 处理中片段实时识别）、自适应 VAD 与声纹门控，处理中被打断的新指令会排队并在旧任务退出后自动续接；配置波浪颜色时灵动岛自动展开实时预览；AI 接管桌面控制期间忽略灵动岛与悬浮球的误点，避免任务被打断。
+- **电脑控制工作区**：独立页面承载灵动岛的语音指令、执行结果与历史记录，与主对话隔离；新增「清空当前上下文」按钮，同时清空消息与模型上下文（压缩进行中禁止清空）；组件设置中可调整灵动岛外观与录屏支持。
+- **录屏与截图兼容**：默认关闭抓屏排除（`WDA_NONE`），录屏与截图软件可以正常捕获桌面与灵动岛；自动停用实时背景折射走程序化背景，避免把灵动岛自身抓入背景形成镜中镜。取消该开关后恢复 `WDA_EXCLUDEFROMCAPTURE` 与实时背景折射。
+- **Agent Team（单团队独立工作区）**：Agent Team 收敛为侧栏独立入口中的单个团队，不再提供团队列表或总页面；队长通过聊天式访谈了解项目并自动划分群组与成员，支持并行分工、成员互通消息与按 Agent 切换上下文；队长对话复用主对话输入框（附件、模型、思考等级、语音、截图）；员工统一使用「前端工程师 agent」「测试员 agent」等「职能 + agent」命名；主对话不再主动询问或提供 `agent_team` 工具。
+- **插件全量开放**：开放 67 个界面表面与声明式 `contributions`（表面挂载、设置页、输入框动作、灵动岛动作、右侧标签、团队预设、工具组），支持 `append` / `prepend` / `replace` / `hide`，内置插件与第三方插件使用同一套规则；新增 `NexusSlots` 运行时按表面挂载并在停用、重载、卸载时自动回滚；新增只读工具 `plugin_surface` 与插件创作手册的表面速查流程。
+- **插件依赖与安装**：右侧「插件」工作区以「原版」为根展示依赖连线树，支持启停、重载、卸载、ZIP / 文件夹安装与粘贴 ZIP 链接下载（≤50MB）；`requires.plugins` 支持版本约束，启用插件时自动启用未启用的前置依赖，缺少依赖或版本不符显示占位并可一键安装，停用或卸载被依赖插件时提示依赖列表并支持级联停用。
+- **模型与接入**：内置厂商扩至 10 家（新增 Baseten、OpenRouter）；火山方舟、硅基流动、通义千问与新增厂商提供 DeepSeek V4.1 Flash 1017 / 1214 快照；OpenRouter 支持推理路由 pin / allow_fallbacks 与流式 `delta.reasoning` 思考字段；新增 DeepSeek V4 系列思考参数适配。
+- **上下文与思考折叠**：上下文卡片固定为文件 / 对话 / 工具 / 提示词 / 摘要五类，按实际发送结构计价并用真实用量统一校准；无待办时思考内容支持单级折叠，存在待办时保留「思考 → 待办列表 → 待办工作/思考」多级折叠。
+- **Agent 循环 V4**：默认严格走完 think → plan → build → review → deliver 五步，不因请求简短、前后闲聊或模型自判而降级；结合最近对话判断复杂/轻量任务（闲聊后说「开始吧」也能识别为完整流程）；阶段完成门禁在交付前检查各阶段证据，缺失时最多提醒 4 次；用户明确要求跳过流程时才进入覆盖模式；复杂任务在 plan 阶段将项目设计、项目进度、开发日志三份文档真实落盘并二次对齐；新增零改动交付门禁；主对话提示词移除 Agent Team 询问与创建说明。
 - **规划工作区语音球（React Bits Signal Orb 1:1）**：规划工作区空状态的主视觉改为 Signal Orb 的 1:1 移植（WebGL2 片元着色器、原版 CSS 与动画速率逐行保留，仅把 React 包装换成原生模块）：待机缓慢起伏，聆听时随麦克风实时能量放大并亮起外辉光，思考时中心滚动波，回答时持续涟漪。点击球即可说话，识别结果直接写入规划输入框，不会跑到主对话；主界面保持原品牌标记与麦克风按钮。
 - **规划工作区（全屏预规划）**：聊天输入框旁「+」菜单新增「规划工作区」，点击进入全屏状态，先与模型简短聊天梳理目标、步骤、产出与注意点；这里只做规划对话，不执行操作、不修改文件、不调用工具。支持多轮流式回复、停止、重新规划、复制与「带入对话」一键把最后一份规划放入主对话输入框；退出后保留本次规划，可从「+」菜单再次进入。规划层只覆盖内容区、保留顶部标题栏，窗口拖动、最大化、全屏与边缘缩放在规划中始终可用；右上角提供「退出规划」按钮，Esc 也可退出。
-- **右侧面板「插件」**：右侧栏 + 菜单新增「插件」标签页，以「原版」在底部、插件逐层向上的依赖连线图展示全部插件；一个插件依赖多个插件时会画出多条连接线，缺少的依赖以虚线节点呈现。点击节点可查看详情与依赖/被依赖关系，并执行启停、重载、卸载与安装（ZIP / 文件夹 / 粘贴 ZIP 链接下载安装）。
-- **插件依赖机制**：`requires.plugins` 支持版本约束（`{"base-lib": ">=1.1.0"}` 或 `[{"id": "base-lib", "version": ">=1.1.0"}]`）；启用插件时自动启用已安装但未启用的前置依赖；缺少依赖或版本不符会给出明确错误并在树中显示「缺少依赖」占位（可一键安装依赖包）。
-- **依赖引导安装**：安装 ZIP/文件夹时若缺少前置依赖，会在同级下载目录中查找对应插件包并自动安装；停用或卸载被依赖的插件时提示依赖列表并支持级联停用。
-- **安装包下载**：插件面板支持粘贴 `http/https` 链接直接下载 ZIP（≤50MB）并安装。
-- **Agent Team 公司式协作团队**：右侧面板新增「Agent Team」页，可由用户手动创建，也可由主对话 Agent 通过 `agent_team` 工具创建与运行。团队由 1 个主 Agent（Lead）与多个群组组成（如地图组 / 内核组 / 前端组 / 玩法设计组），各组与成员并行工作、支持 `agent_message` 简短互通消息，主 Agent 最后汇总各组报告。每个成员的身份信息、上下文记录、工具轨迹、用量与汇报都持久缓存在 `teams/<id>.json`，再次运行会携带历史上下文；支持运行/停止、编辑任务与内置游戏开发模板。
-- **提示词优化：复杂项目先重申需求再请用户审查，并必问是否启动 Agent Team**：V4 流程的 think 阶段要求模型在复杂/大型项目（多文件、重构、跨模块、完整应用/系统、需要规划或分工的项目）中，无论用户需求多详细，都必须先逐条完整重申用户要求（目标、范围、功能、约束、交付物、验收标准），再调用 `ask_user` 请用户审查是否正确，并在同一提问中必问「要不要启动 Agent Team 来并行推进这个项目」；用户确认后再进入 plan/build，选择启动时用 `agent_team` 创建团队并汇总主 Agent 报告。小任务（一个测试、趣味小网页/小游戏、单文件小工具或示例 demo）自动豁免，既不重申审查也不问 Agent Team，直接动手完成。
-- **提示词优化：Plan 阶段生成三份文档并二次对齐**：复杂/大型项目在 plan 阶段必须实际写入「项目设计文档」「项目进度文档」「开发日志」三份文档；三份文档生成后再次调用 `ask_user` 告知用户文档均已生成，询问「是否根据三份文档来执行？或者还需要微调？」，确认后才进入 build；build 与 review 阶段持续更新进度文档并追加开发日志。小任务同样豁免。
+- **窗口操作修复**：标题栏拖动与边缘缩放改用更可靠的鼠标事件链路（WebView2 下指针捕获会丢事件），边缘热区加宽，标题栏新增「全屏（F11）」按钮；拖动已最大化的窗口时会先还原再跟随鼠标，与系统窗口一致。
 - **通讯层低延迟**：宿主请求轮询与客户机扫描间隔从 120ms 降到 20ms，双方改用 `JsonlTail` 增量读取请求/响应日志，不再每次轮询重读整个 JSONL；单次工具往返延迟显著下降。
 - **指针引擎升级**：`computer_pointer` 新增 `middle_click`、`button` 选择；新增 `batch_click` / `click_many`（`clicks=[[x,y],...]` 按序高速点击）与 `sequence`（在单次请求内混合 move/click/double_click/right_click/down/up/wheel/drag/wait 步骤），可配置 `interval_ms` / `settle_ms` / `hold_ms`，由客户机本地时钟执行并返回 `clicks`、`elapsed_ms`、`clicks_per_minute`。
 - **键盘引擎升级**：`computer_keyboard` 新增 `action=type`，通过 SendInput Unicode 通道高速输入任意文字（含中文、符号、换行），支持 `submit=true` 回车；原有全局快捷键继续保留并加快松键节奏。
@@ -34,15 +36,22 @@ Release notes for Nexus Desktop. This file lists new features and improvements o
 - **真实网页操作基准（DeepSeek 文档站）**：在独立不可见桌面的 Windows Sandbox 中运行真实 deepseek-flash，模型只能使用 `snapshot/click/click_many/key`（仅翻页滚动），禁止搜索框输入、键盘输入、直接跳转 URL 和脚本；任务为查找字段 `need_content` 的说明。结果：10.25 秒完成，8 次工具调用（5 次 snapshot、2 次 click、1 次 PageDown），9 次模型请求，输入 5,568 / 输出 1,666 / 缓存读取 70,528 / 合计 77,762 tokens，正确给出页面「网页搜索」`/zh-cn/api/search/`、请求体 `SearchRequest`、类型 `boolean`、默认值 `false` 及作用；沙箱启动 10.28 秒，宿主桌面沙箱窗口 0。
 - **感知与等待**：`computer_screenshot` 新增 `max_width` / `quality` 参数降低连续观察的单帧体积；新增 `computer_wait`，在客户机内等待文件出现、窗口标题匹配或界面控件出现/消失，避免模型轮询。
 - **提示词与界面**：系统提示词「Model computer」升级为批量控制策略（先读一次状态 → 单次调用执行完整序列 → 读回验证；随机顺序批量任务由模型自行生成完整顺序并一次提交；破坏性控件不得盲目批量点击）；前端工具活动标签与虚拟桌面日志支持 `computer_browser`、`computer_wait`、批量点击/序列/文本输入。
-- **公平视觉反应测试支持**：按 OpenAI Skydive 同款公正机制（5×5 编号格每次仅一个亮红，点中后随机换格，第一次命中起计 60 秒；模型每一步只看当前帧 JPEG 自行识别亮格，测试循环不读取 DOM/JS 亮格状态，不做本地像素反射）完成新一轮优化基准：真实 DeepSeek Flash 达到 **288 次/分钟、平均反应 208.7 ms、最快 150.7 ms、误点 0、准确率 100%**，相比 Skydive 极速档（322 次/分钟、178 ms）命中速度约 89.4%、反应速度约 85.3%，超过「极速档 80%」目标（目标命中 ≥257.6 次/分钟、反应 ≤222.5 ms）；本轮使用 24 路同请求对冲与页面 Canvas 输出的 160×160 JPEG 帧流（与实时视频流同类，不经过逐次浏览器截图），共 6,936 次等价请求，输入 1,588,344 / 输出 6,936 / 合计 1,595,280 tokens；此前 4 路对冲版本为 171 次/分钟、平均反应 352.6 ms、0 误点（约 Skydive 默认档 80%）。非公平反射工具未纳入发行版。
+- **公平视觉反应测试支持**：按 OpenAI Skydive 同款公正机制（5×5 编号格每次仅一个亮红，点中后随机换格，第一次命中起计 60 秒；模型每一步只看当前帧 JPEG 自行识别亮格，测试循环不读取 DOM/JS 亮格状态，不做本地像素反射）完成新一轮优化基准：真实 DeepSeek Flash 达到 **288 次/分钟、平均反应 208.7 ms、最快 150.7 ms、误点 0、准确率 100%**，相比 Skydive 极速档（322 次/分钟、178 ms）命中速度约 89.4%、反应速度约 85.3%，超过「极速档 80%」目标（目标命中 ≥257.6 次/分钟、反应 ≤222.5 ms）；本轮使用 24 路同请求对冲与页面 Canvas 输出的 160×160 JPEG 帧流（与实时视频流同类，不经过逐次浏览器截图），共 6,936 次等价请求，输入 1,588,344 / 输出 6,936 / 合计 1,595,280 tokens。此前 4 路对冲版本为 171 次/分钟、平均反应 352.6 ms、0 误点（约 Skydive 默认档 80%）。非公平反射工具未纳入发行版。
 
 ### English
 
+- **Top-island voice control**: the island listens for the assistant name while idle and wakes on the name; it supports voice barge-in (local stop-word fast path plus live partial recognition), adaptive VAD and voiceprint gating, queues new instructions spoken while a task is being interrupted and runs them as soon as the old task exits, expands a live wave-palette preview while picking colours, and ignores stray clicks on the island/orb while AI desktop control is active.
+- **Computer control workspace**: a dedicated page keeps island voice commands, results and history separate from the main chat; a "Clear current context" button clears both messages and model context (blocked while compression runs); component settings cover island appearance and recording support.
+- **Screen-recording compatibility**: capture exclusion is off by default (`WDA_NONE`), so recording and screenshot tools can capture the desktop and the island; live backdrop refraction is disabled and a procedural background is used instead to avoid capturing the island into its own backdrop. Turning the option off restores `WDA_EXCLUDEFROMCAPTURE` and live refraction.
+- **Agent Team (single-team workspace)**: Agent Team is now a single team inside its own sidebar workspace, with no team list or overview page; the lead interviews the user in chat and assigns groups and members, supports parallel work, peer messages and per-agent context switching; the lead conversation reuses the main composer (attachments, model, effort, voice, screenshots); employees use role names such as "frontend engineer agent" and "tester agent"; the main chat no longer asks about or exposes the `agent_team` tool.
+- **Plugins opened up**: 67 UI surfaces with declarative `contributions` (surface mounts, settings pages, composer actions, island actions, right tabs, team presets, tool groups) supporting `append` / `prepend` / `replace` / `hide`, with one rule set for built-in and third-party plugins; a `NexusSlots` runtime mounts contributions and rolls them back on disable, reload or uninstall; a read-only `plugin_surface` tool and surface lookup flow in the Plugin Creator guide.
+- **Plugin dependencies and installs**: the right-panel Plugins workspace renders a dependency tree rooted at "Original" with enable/disable, reload, uninstall, ZIP/folder install and install-from-URL (≤50MB); `requires.plugins` accepts version constraints, auto-enables installed prerequisites, shows missing-dependency placeholders with one-click install, and prompts before disabling/uninstalling a plugin others depend on, cascading as needed.
+- **Models and providers**: built-in providers grow to 10 (adding Baseten and OpenRouter); Volcano Ark, SiliconFlow, Qwen and the new providers offer DeepSeek V4.1 Flash 1017 / 1214 snapshots; OpenRouter supports provider-order pinning / allow_fallbacks and streaming `delta.reasoning`; DeepSeek V4 reasoning parameters are mapped per provider.
+- **Context and thinking folds**: the context card is fixed to five categories — files, conversation, tools, prompts, summary — priced from the actual payload and calibrated to real usage; thinking text folds independently when there is no todo list and nests as "thinking → todos → todo work/thinking" when a list exists.
+- **Agent loop V4**: defaults to the full think → plan → build → review → deliver flow instead of downgrading on short, casual or chat-adjacent requests; classifies complex vs light work with recent conversation context (so "go ahead" after a chat still enters the full flow); a stage gate checks for evidence before delivery and reminds up to 4 times; only an explicit user request enters override mode; complex work writes design, progress and dev-log documents during plan and aligns a second time; a zero-change delivery gate was added; main-chat prompts no longer ask about or create Agent Team.
 - **Planning workspace voice orb (React Bits Signal Orb 1:1)**: the planning workspace hero is now a 1:1 port of Signal Orb — the original WebGL2 fragment shader, CSS and animation rates are kept line for line, with only the React wrapper replaced by a native module. Idle drifts slowly, listening grows with the live microphone level and lights up its outer glow, thinking rolls a wave through the centre and speaking keeps rippling. Click the orb to talk; recognised text goes straight into the planning input, never into the main chat. The main chat keeps its original brand mark and mic button.
 - **Planning workspace (full-screen pre-planning)**: the "+" menu beside the chat input now has "Planning workspace", opening a full-screen space to have a short planning conversation before starting work. It only talks and plans — it does not execute actions, edit files or call tools. Multi-turn streaming replies, stop, start over, copy and "Bring to chat" (puts the latest plan into the main chat input) are supported; the planning conversation is kept when you exit and can be reopened from the "+" menu.
-- **Plugins workspace in the right panel**: a new "Plugins" tab renders a dependency tree rooted at "Original" → built-in plugins → dependent plugins, with enable/disable, reload, details, uninstall, ZIP/folder install and install-from-URL.
-- **Plugin dependency mechanism**: `requires.plugins` now supports version constraints; enabling a plugin auto-enables installed prerequisites, missing or mismatched dependencies show clear errors and placeholders in the tree, and disabling/uninstalling a depended-on plugin asks for confirmation and cascades to dependents.
-- **Agent Team**: a new "Agent Team" right-panel workspace and `agent_team` tool for company-style multi-agent teams — one lead agent plus parallel groups (e.g. map, core, frontend, gameplay design), brief peer messaging via `agent_message`, persistent identity/context records for every agent, and a consolidated lead report.
+- **Window interaction fixes**: title-bar drag and edge resize use a more reliable mouse event chain (pointer capture can drop events in WebView2), edge hot zones are wider, and the title bar gains a fullscreen (F11) button; dragging a maximised window restores it and follows the cursor like native windows.
 - **Low-latency transport**: host response polling and guest request scanning drop from 120 ms to 20 ms with incremental `JsonlTail` JSONL reads on both sides.
 - **Batched pointer engine**: `computer_pointer` adds `middle_click`, `batch_click` / `click_many` and `sequence` (mixed move/click/drag/wheel/wait steps in one request) with configurable timing and `clicks_per_minute` reporting.
 - **Fast text input**: `computer_keyboard action=type` sends arbitrary Unicode text through SendInput with optional Enter.

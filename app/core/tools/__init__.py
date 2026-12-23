@@ -25,8 +25,12 @@ CONTROL_READONLY_TOOLS = frozenset({
     "fs_read", "fs_list", "fs_glob", "fs_search",
 })
 
-# 语音控制模式暴露桌面控制工具、只读工具，以及基本文件写入与联网搜索（按权限开关可再禁用）。
-VOICE_CONTROL_TOOLS = frozenset(CONTROL_TOOLS | CONTROL_READONLY_TOOLS | {"skill_use", "fs_write"})
+# 语音控制模式暴露桌面控制工具、只读工具、基本文件读写（含编辑）、shell 与联网搜索（按权限开关可再禁用）。
+# 灵动岛语音 agent 必须能完成最基础的读/写/查文件与执行命令，不能只会桌面操作。
+VOICE_CONTROL_TOOLS = frozenset(
+    CONTROL_TOOLS | CONTROL_READONLY_TOOLS |
+    {"skill_use", "fs_write", "fs_edit", "shell_run", "shell_exec"}
+)
 
 # 细项权限：分组对应的工具集合与配置键（设置里每个分组一个开关，默认全部允许）
 PERMISSION_GROUPS = {

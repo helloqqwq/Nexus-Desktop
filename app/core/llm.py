@@ -412,6 +412,18 @@ class LLMClient:
             payload["max_tokens"] = max_tokens
         # 思考等级按厂商文档组装字段：thinking / reasoning_effort / enable_thinking / thinking_budget。
         payload.update(think_params)
+        # OpenRouter 可按配置固定上游推理商（如 Baseten），未配置时不发送该字段。
+        if target["provider"] == "openrouter":
+            order = self.config.get("llm.openrouter_provider_order")
+            if isinstance(order, str):
+                order = [order]
+            if isinstance(order, list):
+                order = [str(item).strip() for item in order if str(item).strip()]
+            if order:
+                payload["provider"] = {
+                    "order": order,
+                    "allow_fallbacks": bool(self.config.get("llm.openrouter_allow_fallbacks", False)),
+                }
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
@@ -464,7 +476,8 @@ class LLMClient:
                 choice = choices[0]
                 finish_reason = choice.get("finish_reason") or finish_reason
                 delta = choice.get("delta") or {}
-                reason = delta.get("reasoning_content")
+                # OpenRouter 等聚合网关把思考内容放在 delta.reasoning，兼容两种字段名。
+                reason = delta.get("reasoning_content") or delta.get("reasoning")
                 if reason:
                     reasoning_parts.append(reason)
                     if on_reasoning:

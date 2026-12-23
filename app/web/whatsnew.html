@@ -16,40 +16,40 @@
 
     <main class="content">
       <div class="kicker" data-i18n="本次更新">本次更新</div>
-      <h1 id="whatsnewTitle">Nexus：Agent 循环 V4</h1>
+      <h1 id="whatsnewTitle">Nexus：灵动岛语音、Agent Team 与插件开放</h1>
       <div class="version-badge"><span data-i18n="版本">版本</span> <b id="versionText">-</b></div>
-      <p class="lead" data-i18n="这次重做了 Agent 的工作方式：先理解再动手，复杂任务拆给多个子代理并强制独立审查，简单任务直接做，长结果分段读。">这次重做了 Agent 的工作方式：先理解再动手，复杂任务拆给多个子代理并强制独立审查，简单任务直接做，长结果分段读。</p>
+      <p class="lead" data-i18n="这次更新带来顶部灵动岛语音与电脑控制、Agent Team 对话式组队、插件全量开放、模型电脑批量执行与更稳的 Agent 五步流程，日常操作和复杂项目都能直接在桌面上推进。">这次更新带来顶部灵动岛语音与电脑控制、Agent Team 对话式组队、插件全量开放与更稳的 Agent 五步流程，日常操作和复杂项目都能直接在桌面上推进。</p>
 
       <div class="feature-grid">
         <div class="feature">
-          <div class="feature-icon">◈</div>
-          <h3 data-i18n="Agent 循环 V4">Agent 循环 V4</h3>
-          <p data-i18n="固定五阶段：理解 → 规划 → 构建 → 审查 → 交付。先查资料再动手，有歧义先提问；交付前按你的原始需求逐条核对，不假称完成。">固定五阶段：理解 → 规划 → 构建 → 审查 → 交付。先查资料再动手，有歧义先提问；交付前按你的原始需求逐条核对，不假称完成。</p>
+          <div class="feature-icon">◉</div>
+          <h3 data-i18n="顶部灵动岛语音控制">顶部灵动岛语音控制</h3>
+          <p data-i18n="顶部灵动岛支持待机唤醒、语音打断与声纹门控；喊名字即可直接执行桌面任务，配色会实时展开预览。电脑控制工作区可一键清空当前上下文；默认允许录屏与截图捕获，AI 接管桌面期间点击灵动岛不会打断任务。">顶部灵动岛支持持续监听、语音打断与声纹门控；喊名字即可唤醒，直接执行桌面任务；设置波浪颜色时灵动岛会实时展开预览。</p>
         </div>
         <div class="feature">
           <div class="feature-icon">◆</div>
-          <h3 data-i18n="多 Agent 协作">多 Agent 协作</h3>
-          <p data-i18n="五种角色：query 联网查资料、explore 只读调研、plan 出方案、build 改产物、review 独立审查。一次 tasks 并行派发，after 串依赖，同批次可以互发消息。">五种角色：query 联网查资料、explore 只读调研、plan 出方案、build 改产物、review 独立审查。一次 tasks 并行派发，after 串依赖，同批次可以互发消息。</p>
+          <h3 data-i18n="Agent Team 对话式组队">Agent Team 对话式组队</h3>
+          <p data-i18n="Agent Team 收敛为独立工作区中的单个团队：队长通过聊天了解项目并自动划分群组与成员，支持并行分工、成员互通消息与按 Agent 切换上下文；员工统一用「前端工程师 agent」「测试员 agent」这类职能命名。">队长通过聊天了解项目并自动划分群组与成员，支持并行分工、成员互通消息与按 Agent 切换上下文；员工统一用「前端工程师 agent」「测试员 agent」这类职能命名。</p>
         </div>
         <div class="feature">
-          <div class="feature-icon">⌖</div>
-          <h3 data-i18n="独立审查与安全检查">独立审查与安全检查</h3>
-          <p data-i18n="先自己初审，再派 review 子代理深度审核；同时检查凭据硬编码、路径越界、危险命令、依赖合规和报错泄露。blocker/major 修完并重新验证才交付。">先自己初审，再派 review 子代理深度审核；同时检查凭据硬编码、路径越界、危险命令、依赖合规和报错泄露。blocker/major 修完并重新验证才交付。</p>
+          <div class="feature-icon">⧉</div>
+          <h3 data-i18n="插件全量开放">插件全量开放</h3>
+          <p data-i18n="开放 67 个界面表面与声明式挂载：插件可以扩展或替换设置页、按钮、输入框动作、右侧标签与团队角色，内置插件与第三方插件使用同一套规则，停用后自动回滚。">开放 68 个界面表面与声明式挂载：插件可以扩展或替换设置页、按钮、输入框动作、右侧标签与团队角色，内置插件与第三方插件使用同一套规则，停用后自动回滚。</p>
         </div>
         <div class="feature">
-          <div class="feature-icon">☰</div>
-          <h3 data-i18n="按需长期记忆">按需长期记忆</h3>
-          <p data-i18n="长期记忆不再每轮塞进上下文，需要时由模型调用 memory_read 读取，写入仍按整份文档保存。提示词分成工作、工具、用户、记忆四类，互不混写。">长期记忆不再每轮塞进上下文，需要时由模型调用 memory_read 读取，写入仍按整份文档保存。提示词分成工作、工具、用户、记忆四类，互不混写。</p>
+          <div class="feature-icon">▣</div>
+          <h3 data-i18n="模型电脑与批量控制">模型电脑与批量控制</h3>
+          <p data-i18n="模型电脑支持批量指针、键盘与界面树操作、浏览器自动化以及等待感知，实时视频预览与操作轨迹同步展示；关闭后改动全部清除，只保留主动导出的产物。">模型电脑支持批量指针、键盘与界面树操作、浏览器自动化以及等待感知，实时视频预览与操作轨迹同步展示；关闭后改动全部清除，只保留主动导出的产物。</p>
         </div>
         <div class="feature">
-          <div class="feature-icon">▤</div>
-          <h3 data-i18n="更省上下文的工具结果">更省上下文的工具结果</h3>
-          <p data-i18n="超过 4000 字的工具结果只给首页，按 result_ref 分段继续读；同一错误出现两次就停用该调用；重复读取会回放原内容而不是直接拒绝。">超过 4000 字的工具结果只给首页，按 result_ref 分段继续读；同一错误出现两次就停用该调用；重复读取会回放原内容而不是直接拒绝。</p>
+          <div class="feature-icon">◈</div>
+          <h3 data-i18n="Agent 循环 V4">Agent 循环 V4</h3>
+          <p data-i18n="复杂项目默认按理解、规划、构建、审查、交付五步推进，并结合最近对话判断是否切入工作——闲聊后说「开始吧」也不会丢失规划；三份文档真实落盘并二次对齐，交付前逐项检查阶段证据。">复杂项目按理解、规划、构建、审查、交付五步推进，并结合最近对话判断是否切入工作——闲聊后说「开始吧」也不会丢失规划；三份文档真实落盘并二次对齐。</p>
         </div>
         <div class="feature">
-          <div class="feature-icon">↻</div>
-          <h3 data-i18n="简单任务直接做">简单任务直接做</h3>
-          <p data-i18n="短请求不需要声明阶段或写计划，直接完成；一旦改动扩散到多个文件，完整流程会自动接管，兼顾速度与稳妥。">短请求不需要声明阶段或写计划，直接完成；一旦改动扩散到多个文件，完整流程会自动接管，兼顾速度与稳妥。</p>
+          <div class="feature-icon">✦</div>
+          <h3 data-i18n="规划与界面体验">规划与界面体验</h3>
+          <p data-i18n="规划工作区提供 Signal Orb 语音球与全屏预规划；窗口拖动、边缘缩放与 F11 全屏更顺手，设置支持搜索，API 报错可展开原始详情；内置厂商扩至 10 家。">规划工作区提供 Signal Orb 语音球与全屏预规划；窗口拖动、边缘缩放与 F11 全屏更顺手，设置支持搜索，API 报错可展开原始详情。</p>
         </div>
       </div>
 
@@ -88,25 +88,23 @@
           window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
       }
-      var booted = false;
-      var booting = false;
-      async function boot() {
-        if (booted || booting) return;
-        if (!api()) { startBoot(); return; }
-        booting = true;
-        var st = null;
-        for (var attempt = 0; attempt < 80; attempt++) {
-          try { st = await stateCall(); } catch (e) { st = null; }
-          if (st && st.ok) break;
-          await new Promise(function (r) { setTimeout(r, 250); });
-        }
-        if (!st || !st.ok) {
-          booting = false;
-          setTimeout(startBoot, 500);
-          return;
-        }
-        booted = true;
-        booting = false;
+      function previewState() {
+        // 浏览器中直接打开（?preview=1）时使用离线示例状态，方便检查设计
+        var q = {};
+        try {
+          new URLSearchParams(window.location.search || '').forEach(function (v, k) { q[k] = v; });
+        } catch (e) {}
+        var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        return {
+          ok: true,
+          preview: true,
+          version: q.version || '0.5.0',
+          language: q.lang || q.language || 'zh',
+          theme: q.theme || (dark ? 'dark' : 'light'),
+          accent: q.accent || 'blue',
+        };
+      }
+      function applyState(st) {
         if (st.language && window.NexusI18n) window.NexusI18n.setLang(st.language);
         applyTheme(st.theme || 'light');
         document.documentElement.setAttribute('data-accent', st.accent || 'blue');
@@ -114,11 +112,62 @@
         var en = !!(window.NexusI18n && window.NexusI18n.lang === 'en');
         var ver = (st && st.version) ? ' ' + st.version : '';
         document.getElementById('whatsnewTitle').textContent =
-          'Nexus' + ver + (en ? ': Agent loop V4' : '：Agent 循环 V4');
+          'Nexus' + ver + (en ? ': Island voice, Agent Team & open plugins' : '：灵动岛语音、Agent Team 与插件开放');
         window.NexusI18n && window.NexusI18n.apply(document);
       }
-      document.getElementById('doneBtn').addEventListener('click', function () { call('whatsnew_done'); });
-      document.getElementById('closeBtn').addEventListener('click', function () { call('whatsnew_done'); });
+      var booted = false;
+      var booting = false;
+      async function boot() {
+        if (booted || booting) return;
+        booting = true;
+        var st = null;
+        var preview = false;
+        try { preview = new URLSearchParams(window.location.search || '').get('preview') === '1'; } catch (e) {}
+        var hosted = !!api() || !!(window.chrome && window.chrome.webview);
+        if (preview) {
+          st = previewState();
+        } else if (hosted) {
+          for (var attempt = 0; attempt < 80; attempt++) {
+            try { st = await stateCall(); } catch (e) { st = null; }
+            if (st && st.ok) break;
+            await new Promise(function (r) { setTimeout(r, 250); });
+          }
+        } else {
+          // 非 pywebview 环境（直接用浏览器打开）：稍等宿主注入，超时按示例状态渲染
+          var wait = 0;
+          while (!api() && wait < 12) {
+            await new Promise(function (r) { setTimeout(r, 100); });
+            wait += 1;
+          }
+          st = api() ? null : previewState();
+          if (!st) {
+            for (var i = 0; i < 40; i++) {
+              try { st = await stateCall(); } catch (e) { st = null; }
+              if (st && st.ok) break;
+              await new Promise(function (r) { setTimeout(r, 250); });
+            }
+          }
+        }
+        if (!st || !st.ok) {
+          if (!hosted && !api()) st = previewState();
+          else {
+            booting = false;
+            setTimeout(startBoot, 500);
+            return;
+          }
+        }
+        booted = true;
+        booting = false;
+        applyState(st);
+      }
+      document.getElementById('doneBtn').addEventListener('click', function () {
+        if (api()) call('whatsnew_done');
+        else window.close();
+      });
+      document.getElementById('closeBtn').addEventListener('click', function () {
+        if (api()) call('whatsnew_done');
+        else window.close();
+      });
       document.getElementById('guideBtn').addEventListener('click', function () {
         call('show_onboarding');
       });
@@ -127,8 +176,7 @@
       });
       function startBoot() {
         if (booted || booting) return;
-        if (api()) { boot(); return; }
-        setTimeout(startBoot, 120);
+        boot();
       }
       window.addEventListener('pywebviewready', startBoot, { once: true });
       startBoot();

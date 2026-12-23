@@ -11,7 +11,7 @@ Windows 10 / 11 · 安装即用 · 数据本地加密 · MIT 开源
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D4)](https://github.com/helloqqwq/Nexus-Desktop/releases)
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB)](https://www.python.org/)
 
-[下载安装包](https://github.com/helloqqwq/Nexus-Desktop/releases/latest) · [官网](https://37jmt4lc56smldk1fs2.traesite.cn) · [更新日志](CHANGELOG.md) · [开发文档](docs/) · [接口文档](docs/06-接口文档.md)
+[下载安装包](https://github.com/helloqqwq/Nexus-Desktop/releases/latest) · [官网](https://nexus-ai.traesite.cn) · [更新日志](CHANGELOG.md) · [开发文档](docs/) · [接口文档](docs/06-接口文档.md)
 
 </div>
 
@@ -21,7 +21,9 @@ Windows 10 / 11 · 安装即用 · 数据本地加密 · MIT 开源
 
 - **数据留在本机。** 对话、设置、API Key 全部加密存放，密钥由 Windows DPAPI 绑定当前账户；没有云端账号，没有遥测。
 - **真的能操作电脑。** 通过 Windows UI Automation 读取界面树、定位控件并点击输入，不是靠截图猜坐标，也不会盲点。
-- **复杂任务有章法。** Agent 循环 V4 固定五阶段，query / explore / plan / build / review 五种子代理可并行；主代理改过文件后必须经过独立审查与安全检查。
+- **复杂任务有章法。** Agent 循环 V4 默认走完理解、规划、构建、审查、交付五阶段，query / explore / plan / build / review 五种子代理可并行；主代理改过文件后必须经过独立审查与安全检查。
+- **动嘴就能操控电脑。** 顶部灵动岛持续待机监听，喊助手名字即可唤醒；支持语音打断、声纹门控与配色实时预览。电脑控制工作区独立保存指令和结果，可一键清空当前上下文。
+- **团队与插件都放得开。** Agent Team 收敛为独立工作区中的单个团队；插件开放 67 个界面表面与声明式挂载，可以扩展或替换设置页、按钮、右侧标签与团队角色。
 - **危险操作放进沙箱。** 模型电脑是右侧面板里的独立 Windows 工作区，默认断网；关闭后安装、登录、截图与临时文件全部清除，只有主动导出的产物保留。
 - **能力可以自己长出来。** 插件文件夹或 ZIP 直接放进 `Plugins`，几秒内热加载；插件能加工具、技能、命令、面板，甚至改主界面。内置「插件创作」，AI 可以按插件规范给你写新插件。
 
@@ -37,13 +39,22 @@ Windows 10 / 11 · 安装即用 · 数据本地加密 · MIT 开源
 | 扩展方式 | 固定功能 | 固定流程 | 插件系统：工具、技能、命令、面板与主界面注入 |
 | 依赖 | 需要账号 | 需要账号 | 只需一个你自己的模型 API Key |
 
-## 界面演示
+## 界面演示（0.4.0 录屏）
 
 [![Nexus 界面演示](docs/screenshots/nexus-demo.gif)](https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.4.0/Nexus-Demo-0.4.0-zh.mp4)
 
-40 秒实录：Agent 循环 V4、模型电脑与插件系统。一句需求先规划、并行子代理审查；切到模型电脑在一次性沙箱里跑命令、开浏览器；最后看插件面板、用量与系统监控。
+40 秒实录（0.4.0）：Agent 循环 V4、模型电脑与插件系统。一句需求先规划、并行子代理审查；切到模型电脑在一次性沙箱里跑命令、开浏览器；最后看插件面板、用量与系统监控。
 
 点击画面或访问 [MP4 演示视频（中文）](https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.4.0/Nexus-Demo-0.4.0-zh.mp4)。
+
+## 灵动岛语音、Agent Team 与插件全量开放（0.5.0）
+
+- **顶部灵动岛语音**：待机时持续监听助手名字，喊名字即可唤醒；支持语音打断（停止词本地快判 + 处理中片段实时识别）、自适应 VAD 与声纹门控；配置波浪颜色时自动展开实时预览；AI 接管桌面控制期间忽略灵动岛与悬浮球误点。
+- **电脑控制工作区**：左侧栏独立页面，保存灵动岛的语音指令、执行结果与历史，不会进入主对话；「清空当前上下文」同时清空消息与模型上下文。
+- **录屏与截图兼容**：默认关闭抓屏排除，录屏与截图软件可正常捕获桌面与灵动岛；自动停用实时背景折射避免镜中镜。
+- **Agent Team（单团队）**：侧栏独立工作区中的单个团队，队长通过聊天式访谈组队，支持并行分工、成员互通消息、按 Agent 切换上下文；员工使用「前端工程师 agent」「测试员 agent」等职能命名；主对话不再询问或调用 `agent_team` 工具。
+- **插件全量开放**：67 个界面表面与声明式 `contributions`（表面挂载、设置页、输入框动作、灵动岛动作、右侧标签、团队预设、工具组），停用、重载、卸载自动回滚；右侧「插件」工作区提供依赖树、版本约束、自动启用前置依赖与 ZIP / 文件夹 / 链接安装。
+- **模型与上下文**：内置厂商扩至 10 家（新增 Baseten、OpenRouter 与 DeepSeek V4.1 Flash 1017 / 1214 快照）；上下文卡片固定为文件 / 对话 / 工具 / 提示词 / 摘要五类，思考内容支持单级与多级折叠。
 
 ## Agent 循环 V4 与模型电脑（0.4.0）
 
@@ -97,14 +108,17 @@ Windows 10 / 11 · 安装即用 · 数据本地加密 · MIT 开源
 | 单文件网页 | CSS / JS / 图片全部内联，双击即可打开，不依赖外网 |
 | 截图提问 | 全屏截图、自绘区域截图，随消息发给模型分析 |
 | 语音输入 | 本地 SenseVoice 模型，`Ctrl+Alt+V` 开始/结束，不经过系统语音 |
+| 灵动岛语音 | 顶部灵动岛持续监听助手名字，喊名字唤醒；语音打断、自适应 VAD、声纹门控、配色实时预览；AI 接管桌面时忽略误点；默认允许录屏与截图捕获 |
 | 电脑操作 | 枚举窗口、读取界面树、查找控件、点击与输入；执行时屏幕边缘光晕提示，`Esc` 随时接管 |
 | 联网搜索 | DeepSeek Search / Fetch，读取网页正文 |
 | 定时任务 | 延时或定时执行一次性提示词任务，可在设置里查看与取消 |
 | 技能与提示词 | 用 `/` 调用可复用技能；可创建多条 Markdown 系统提示词并实时预览；模型记住稳定偏好，记忆可查看、编辑、删除 |
-| 插件 | `Plugins` 放入即用：插件文件夹或 ZIP 约 4 秒自动加载；可提供工具、技能、提示词、命令、面板与主界面注入；面板支持多窗口、标签、拖动、缩放与最小化；内置插件创作与完整插件 API |
+| 插件 | `Plugins` 放入即用：插件文件夹或 ZIP 约 4 秒自动加载；可提供工具、技能、提示词、命令、面板与主界面注入；67 个界面表面与声明式 `contributions` 可扩展或替换设置页、按钮、右侧标签与团队角色；面板支持多窗口、标签、拖动、缩放与最小化；内置插件创作与完整插件 API |
+| Agent Team | 独立工作区中的单个团队：队长对话式组队、并行分工、成员互通消息、按 Agent 切换上下文、职能命名 |
+| 模型厂商 | 内置 10 家厂商（小米 MiMo、火山方舟、DeepSeek、硅基流动、Kimi、智谱 GLM、MiniMax、通义千问、Baseten、OpenRouter）+ 自定义 OpenAI / Anthropic 兼容接口 |
 | 电脑控制模式 | 桌面操作期间只开放电脑控制工具，文件读写和命令需先交还控制权；按 `Esc` 随时拿回键鼠，对话不中断 |
 | Agent 循环 V4 | 五阶段理解 / 规划 / 构建 / 审查 / 交付；query / explore / plan / build / review 子代理，`tasks` 并行、`after` 依赖与同批 `agent_message`；改文件后强制独立审查与安全检查 |
-| 模型电脑 | 右侧独立 Windows 工作区，一次性沙箱；命令、文件、Node / Python、软件安装与界面操作；默认断网，关闭后清除，只有导出产物保留 |
+| 模型电脑 | 右侧独立 Windows 工作区，一次性沙箱；批量指针 / 键盘 / 界面树、浏览器自动化与等待感知；实时画面与操作记录；默认断网，关闭后清除，只有导出产物保留 |
 | 桌面体验 | 会话侧栏排序与工作区分类、设置搜索、窄窗顶栏收纳、游戏守护自动优化 |
 | 完整历史 | 打开会话分段提取全部消息并显示进度；工具参数、结果与思考过程加密保存，可在历史中展开回看 |
 | 运行时权限 | 安全（只读）/ 监管（执行命令、运行程序需确认，写文件免确认）/ 全部下放（自主执行，责任自负） |
@@ -224,7 +238,7 @@ docs\                  开发规划、设计、进度、日志、接口文档
 
 Windows 10 / 11 · Installer included · Local encryption · MIT licensed
 
-[Download](https://github.com/helloqqwq/Nexus-Desktop/releases/latest) · [Website](https://37jmt4lc56smldk1fs2.traesite.cn) · [Changelog](CHANGELOG.md) · [Docs](docs/)
+[Download](https://github.com/helloqqwq/Nexus-Desktop/releases/latest) · [Website](https://nexus-ai.traesite.cn) · [Changelog](CHANGELOG.md) · [Docs](docs/)
 
 </div>
 
@@ -246,13 +260,22 @@ Windows 10 / 11 · Installer included · Local encryption · MIT licensed
 | Extension | Fixed features | Fixed flows | Plugin system: tools, skills, commands, panels, and UI injection |
 | Requirement | An account | An account | Just your own model API key |
 
-### Demo
+### Demo (0.4.0 recording)
 
 [![Nexus demo](docs/screenshots/nexus-demo-en.gif)](https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.4.0/Nexus-Demo-0.4.0-en.mp4)
 
-A 40-second recording of Agent loop V4, the model computer and the plugin system: plan and review with sub-agents, run commands and a browser inside a disposable sandbox, then browse plugin panels, usage and system monitor.
+A 40-second recording (0.4.0) of Agent loop V4, the model computer and the plugin system: plan and review with sub-agents, run commands and a browser inside a disposable sandbox, then browse plugin panels, usage and system monitor.
 
 Click the preview or open the [MP4 demo (English)](https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.4.0/Nexus-Demo-0.4.0-en.mp4).
+
+### Top-island voice, Agent Team and open plugins (0.5.0)
+
+- **Top-island voice**: the island listens for the assistant name while idle and wakes on the name; voice barge-in (local stop-word fast path plus live partial recognition), adaptive VAD and voiceprint gating; a live wave-palette preview while picking colours; stray island/orb clicks are ignored while AI desktop control is active.
+- **Computer control workspace**: a dedicated sidebar page keeps island voice commands, results and history out of the main chat; "Clear current context" clears both messages and model context.
+- **Screen-recording compatibility**: capture exclusion is off by default so recording and screenshot tools can capture the desktop and island; live backdrop refraction is disabled to avoid a mirror effect.
+- **Agent Team (single team)**: one team inside its own sidebar workspace; the lead interviews in chat and assigns groups and members, with parallel work, peer messages and per-agent context switching; employees use role names such as "frontend engineer agent" and "tester agent"; the main chat no longer asks about or exposes `agent_team`.
+- **Open plugin surfaces**: 67 UI surfaces and declarative `contributions` (surface mounts, settings pages, composer actions, island actions, right tabs, team presets, tool groups) with automatic rollback on disable, reload or uninstall; the right-panel Plugins workspace adds a dependency tree, version constraints, automatic prerequisite enable and ZIP / folder / URL install.
+- **Models and context**: built-in providers grow to 10 (adding Baseten, OpenRouter and DeepSeek V4.1 Flash 1017 / 1214 snapshots); the context card is fixed to files / conversation / tools / prompts / summary, and thinking text folds in single or nested levels.
 
 ### Agent loop V4 and Model computer (0.4.0)
 
@@ -299,14 +322,17 @@ Installer plugin folder: `%APPDATA%\Nexus\Plugins`. Portable: `Plugins` next to 
 | Single-file pages | Inline CSS / JS / images; opens offline with a double-click |
 | Screenshot Q&A | Full-screen or region screenshots sent to the model |
 | Voice input | Local SenseVoice model; `Ctrl+Alt+V` to start/stop; no system speech service |
+| Island voice | The top island listens for the assistant name and wakes on it; voice barge-in, adaptive VAD, voiceprint gating, live wave-palette preview; stray clicks ignored while AI controls the desktop; recording and screenshots allowed by default |
 | PC automation | Enumerate windows, read UI trees, find controls, click and type; screen-edge glow while active, `Esc` takes back control |
 | Web search | DeepSeek Search / Fetch with page text extraction |
 | Scheduled tasks | One-shot delayed or timed prompt runs, visible and cancellable in Settings |
 | Skills & prompts | Call reusable skills with `/`; multiple Markdown system prompts with live preview; stable preferences are remembered and editable |
-| Plugins | Drop-in `Plugins` folder: a folder or ZIP loads in about 4 seconds; plugins can add tools, skills, prompts, commands, panels, and main-window UI; panels support tabs, drag, resize, and minimize; Plugin Creator and a complete plugin API are built in |
+| Plugins | Drop-in `Plugins` folder: a folder or ZIP loads in about 4 seconds; plugins can add tools, skills, prompts, commands, panels, and main-window UI; 67 UI surfaces with declarative `contributions` can extend or replace settings pages, buttons, right tabs and team roles; panels support tabs, drag, resize, and minimize; Plugin Creator and a complete plugin API are built in |
+| Agent Team | A single team in its own workspace: chat-style onboarding by the lead, parallel work, peer messages, per-agent context switching and role naming |
+| Model providers | 10 built-in providers (Xiaomi MiMo, Volcano Ark, DeepSeek, SiliconFlow, Kimi, Zhipu GLM, MiniMax, Qwen, Baseten, OpenRouter) plus a custom OpenAI- or Anthropic-compatible endpoint |
 | Computer Control | Only desktop control tools are available while the screen is controlled; file edits and commands wait until control is returned; `Esc` takes the mouse and keyboard back without ending the chat |
 | Agent loop V4 | Five stages — understand / plan / build / review / deliver; query / explore / plan / build / review sub-agents, parallel `tasks`, `after` dependencies and in-batch `agent_message`; file changes require independent review and security checks |
-| Model computer | A separate Windows workspace in the right panel, a disposable sandbox for commands, files, Node / Python, software installs and UI control; offline by default, erased on close, only exports kept |
+| Model computer | A separate Windows workspace in the right panel, a disposable sandbox for batched pointer / keyboard / UI-tree actions, browser automation and waiting; live view and activity log; offline by default, erased on close, only exports kept |
 | Desktop experience | Chat sidebar sorting and workspace grouping, settings search, narrow-window top bar, automatic game guard |
 | Full history | Every message is paged in with a progress indicator; tool arguments, results, and reasoning are stored encrypted and can be expanded in history |
 | Runtime permissions | Safe (read-only) / Supervised (commands and app launches need approval; file writes do not) / Full access (autonomous; you bear the risk) |

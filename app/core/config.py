@@ -68,6 +68,8 @@ DEFAULTS: dict = {
         "onboarded": False,
         "last_seen_version": "",
         "whatsnew_seen_version": "",
+        "island_wave_palette": "classic",       # 灵动岛波浪/呼吸环配色
+        "island_recording_support": True,       # 默认允许录屏/截图捕获灵动岛；False 时重新开启抓屏排除
     },
     "paths": {
         "output_dir": "",

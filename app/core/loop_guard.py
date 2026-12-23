@@ -69,10 +69,13 @@ def _error_of(result) -> str:
 class LoopGuard:
     """记录一轮对话里的工具调用，给出提醒或收尾建议。"""
 
-    def __init__(self, max_tool_streak: int = MAX_TOOL_STREAK, **_compat):
+    def __init__(self, max_tool_streak: int = MAX_TOOL_STREAK,
+                 block_timeout: bool = True, **_compat):
         # **_compat 仅兼容旧自检/插件传入的 max_steps、soft_steps；这两个旧值
         # 不再表示整轮预算。
         self.max_tool_streak = max(1, int(max_tool_streak))
+        # 终端评测可允许调大 timeout 重试同一命令；桌面默认保持超时熔断。
+        self.block_timeout = bool(block_timeout)
         self.calls: list[dict] = []
         self.nudged: set[str] = set()
         # 连续两次同样错误的调用签名：本轮停用，模型必须换方法。
@@ -87,7 +90,7 @@ class LoopGuard:
         if tool_signature(name, args) in self.blocked:
             return True
         tkey = timeout_signature(name, args)
-        return bool(tkey and tkey in self.timeout_blocked)
+        return bool(self.block_timeout and tkey and tkey in self.timeout_blocked)
 
     @property
     def steps(self) -> int:
@@ -112,7 +115,8 @@ class LoopGuard:
 
         # 超时熔断：同一命令第一次超时后立刻停用，禁止靠调大 timeout 重试。
         tkey = timeout_signature(name, args)
-        if tkey and isinstance(result, dict) and result.get("timed_out"):
+        if (self.block_timeout and tkey and isinstance(result, dict)
+                and result.get("timed_out")):
             self.timeout_blocked.add(tkey)
             if ("timeout:" + tkey) not in self.nudged:
                 self.nudged.add("timeout:" + tkey)

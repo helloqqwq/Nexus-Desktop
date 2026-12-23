@@ -118,6 +118,15 @@ class _RegistryAdapter:
     def __init__(self, ctx: "PluginContext"):
         self._ctx = ctx
 
+    @property
+    def cancel_event(self):
+        """取消信号必须委托真实注册表：工具注册时拿到的是适配器，取消按钮/语音打断依赖它。"""
+        return getattr(self._ctx._manager.registry, "cancel_event", None)
+
+    @cancel_event.setter
+    def cancel_event(self, value) -> None:
+        self._ctx._manager.registry.cancel_event = value
+
     def add(self, tool: Tool) -> None:
         if not isinstance(tool, Tool):
             raise TypeError("工具必须是 Tool 实例")

@@ -161,6 +161,19 @@
     var illuminated = false;
     var active = false;
     var hideTimer = 0;
+    var ro = null;
+
+    // 画布 backing 分辨率跟随实际显示尺寸 × DPR，避免被放大后流光发虚泛白
+    function resize() {
+      var w = Math.round((canvas.clientWidth || 896) * Math.max(1, Math.min(3, window.devicePixelRatio || 1)));
+      var h = Math.round((canvas.clientHeight || 200) * Math.max(1, Math.min(3, window.devicePixelRatio || 1)));
+      if (w < 1 || h < 1) return;
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      if (gl) gl.viewport(0, 0, canvas.width, canvas.height);
+    }
 
     function attach(type, source) {
       var shader = gl.createShader(type);
@@ -194,6 +207,8 @@
       var g = rgb ? Number(rgb[2]) : 91;
       var b = rgb ? Number(rgb[3]) : 255;
       gl.uniform3f(gl.getUniformLocation(program, 'accent'), r / 255, g / 255, b / 255);
+      resize();
+      gl.viewport(0, 0, canvas.width, canvas.height);
       return true;
     }
 
@@ -263,6 +278,16 @@
       gl = null;
       if (illuminated) start();
     });
+    resize();
+    if (typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(function () {
+        resize();
+        if (illuminated && !raf) start();
+      });
+      ro.observe(canvas);
+    } else {
+      window.addEventListener('resize', resize);
+    }
 
     return {
       setActive: setActive,
@@ -272,6 +297,7 @@
         stopLoop();
         illuminated = false;
         active = false;
+        if (ro) { ro.disconnect(); ro = null; }
       }
     };
   }

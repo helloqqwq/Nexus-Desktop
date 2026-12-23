@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var PALETTE = ['#688dff', '#3ec8ab', '#ffb254', '#c68fff'];
+  var PALETTE = ['#688dff', '#3ec8ab', '#ffb254', '#c68fff', '#e46f9d'];
   var EMPTY_STROKE = 'var(--cm-empty)';
   var seq = 0;
 

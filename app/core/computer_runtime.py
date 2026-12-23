@@ -48,7 +48,7 @@ GUEST_PATH = (
 AV_VERSION = "16.1.0"
 AV_WHEEL = f"av-{AV_VERSION}-cp311-cp311-win_amd64.whl"
 AV_SHA256 = "273a3e32de64819e4a1cd96341824299fe06f70c46f2288b5dc4173944f0fd62"
-AV_OFFICIAL_BASE = "https://37jmt4lc56smldk1fs2.traesite.cn"
+AV_OFFICIAL_BASE = "https://nexus-ai.traesite.cn"
 AV_OFFICIAL_URL = f"{AV_OFFICIAL_BASE}/runtime/{AV_WHEEL}"
 AV_FALLBACK_URL = (
     "https://files.pythonhosted.org/packages/2f/4a/"

@@ -6,15 +6,28 @@
 ## 0. 开工前先看现状（三步，别跳）
 
 1. `plugin_list`：已装插件、状态、贡献数量。已有同类能力优先复用或改进，不重复造。
-2. `plugin_detail(id)`：看清单原文、工具、技能、命令、面板、界面、钩子。想参考写法就看内置插件。
+2. `plugin_detail(id)`：看清单原文、工具、技能、命令、面板、界面、钩子、声明式贡献与忽略原因。想参考写法就看内置插件。
 3. `plugin_api(section)`：按需取接口定义：
    - `manifest`：plugin.json 全字段与命名规则
    - `tools`：工具 schema、语义、返回约定
    - `hooks`：8 个事件的载荷与返回值
    - `panels`：面板字段与 `window.NexusPlugin`
    - `ui`：主界面注入与 `NexusUI`
+   - `surfaces`：声明式扩展（表面挂载 / 设置页 / 输入框按钮 / 灵动岛 / 右侧标签 / 团队预设 / 工具组）
    - `commands` / `storage` / `limits` / `security`
    - `overview`：索引与最小流程
+
+### 要改界面或扩展点：先 `plugin_surface`
+
+用户说“在团队工作区加个东西”“给设置加一页”“输入框加个按钮”“灵动岛加个快捷动作”时，先说清要改的位置：
+
+1. `plugin_surface("关键词")`：例如 `plugin_surface(query="团队")`、`plugin_surface(query="设置页")`、`plugin_surface(query="输入框按钮")`。返回表面 id、可用操作（append / prepend / replace / hide）、贡献示例与当前占用。
+2. `plugin_surface(id="view.team")`：看单个表面的详情。
+3. `plugin_api("surfaces")`：确认 contributions 字段与限制。
+4. 写 `contributions`，`permissions` 记得含 `surfaces`（团队预设要 `team`，工具组要 `tools`）；要 `replace` 或 `hide` 内置表面必须显式写 `"override": true`。
+5. `plugin_create` 后看 `plugin_detail(id)` 的 `declared_error` 是否为空；再到对应界面确认生效。
+
+表面覆盖：侧栏、顶栏、四个主视图、Agent Team 工作区（侧栏/名单/访谈/队长/输入框）、规划工作区、电脑控制工作区（灵动岛/设置/历史/输入框）、右侧面板、设置导航与每个设置页、对话内联提问、工具组与团队角色预设。所有内置功能都走同一套表面，插件与内置功能平等可改；停用 / 重载 / 卸载自动回滚。
 
 ## 1. 先判断要不要插件
 
@@ -249,6 +262,8 @@ plugin_create({
 | 改代码不生效 | 进程还在跑旧模块 | `plugin_reload(id)`，约 4 秒也会自动重载 |
 | 放进 Plugins 后没出现 | 目录层级过深、清单无效，或之前手动停用过 | 放在 3 层以内；用 `plugin_detail` 或日志排查；设置里重新启用 |
 | 界面注入无效 | 第三方插件未开“允许插件修改界面” | 设置里开启，或改用面板 |
+| contributions 没生效 | surface 写错 / 缺权限 / replace 没写 override | `plugin_detail` 看 declared_error，用 `plugin_surface` 核对 id 与操作 |
+| 不知道把内容挂在哪 | 没先检索表面 | 先 `plugin_surface(query="中文描述")`，别手写全局选择器 |
 | 输出被截断 | 单次结果超 6000 字符 | 精简 `output`，列表支持 limit |
 | 重启后状态丢失 | 用了进程内变量 | 写 `ctx.core.storage` 或 `data_dir` |
 | 导入 app.* 报错 | 冻结版插件进程没有 app 包 | 只用标准库；需要能力走 `call_tool` |

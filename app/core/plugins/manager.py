@@ -61,6 +61,8 @@ class PluginRecord:
     contributions: dict = field(default_factory=lambda: {
         "tools": {}, "skills": {}, "prompts": {}, "commands": {},
         "panels": {}, "ui": {}, "hooks": [],
+        "surfaces": {}, "settings": {}, "composer_actions": {}, "island_actions": {},
+        "right_tabs": {}, "team_presets": {}, "tool_groups": {},
     })
 
     @property
@@ -699,7 +701,10 @@ class PluginManager:
         record.contributions = {
             "tools": {}, "skills": {}, "prompts": {}, "commands": {},
             "panels": {}, "ui": {}, "hooks": [],
+            "surfaces": {}, "settings": {}, "composer_actions": {}, "island_actions": {},
+            "right_tabs": {}, "team_presets": {}, "tool_groups": {},
         }
+        record.declared_error = ""
         record.service_hooks.clear()
         record.static_registered = False
         record.loaded = False
@@ -833,6 +838,50 @@ class PluginManager:
             self._register_ui(record, dict(spec))
         for event in manifest.hooks:
             self._register_hook(record, event, handler=None)
+        self._register_contributions(record)
+
+    def _register_contributions(self, record: PluginRecord) -> None:
+        """登记声明式贡献（表面挂载 / 设置页 / 输入框动作 / 右侧标签 / 团队预设 / 工具组）。
+
+        第三方插件必须在 permissions 里声明对应权限；replace / hide 内置表面还需在条目里
+        显式写 override=true。不合法的条目由 manifest 归一化时跳过并写入 declared_error。
+        """
+        contrib = record.manifest.contributions or {}
+        issues = list(contrib.get("issues") or [])
+        perms = set(record.manifest.permissions or [])
+        builtin = record.manifest.builtin
+
+        def allow(perm: str) -> bool:
+            if builtin or perm in perms:
+                return True
+            issues.append(f"缺少权限声明 {perm}，已忽略该组贡献")
+            return False
+
+        ui_ok = allow("surfaces")
+        if ui_ok:
+            for item in contrib.get("surfaces") or []:
+                key = f"{item['surface']}:{item['id']}"
+                record.contributions["surfaces"][key] = dict(item)
+            for item in contrib.get("settings") or []:
+                record.contributions["settings"][item["id"]] = dict(item)
+            for item in contrib.get("composer_actions") or []:
+                record.contributions["composer_actions"][f"{item.get('surface', 'composer')}:{item['id']}"] = dict(item)
+            for item in contrib.get("island_actions") or []:
+                record.contributions["island_actions"][item["id"]] = dict(item)
+            for item in contrib.get("right_tabs") or []:
+                record.contributions["right_tabs"][item["id"]] = dict(item)
+        if allow("team"):
+            for item in contrib.get("team_presets") or []:
+                record.contributions["team_presets"][item["id"]] = dict(item)
+        if allow("tools"):
+            for item in contrib.get("tool_groups") or []:
+                for tool in item.get("tools") or []:
+                    record.contributions["tool_groups"].setdefault(item["surface"], [])
+                    if tool not in record.contributions["tool_groups"][item["surface"]]:
+                        record.contributions["tool_groups"][item["surface"]].append(tool)
+        if issues:
+            record.declared_error = "；".join(issues)[:800]
+            log.info("插件 %s 的贡献声明有被忽略的条目：%s", record.id, record.declared_error)
 
     def _load_inproc(self, record: PluginRecord) -> None:
         if record.loaded:
@@ -1092,6 +1141,15 @@ class PluginManager:
             return record.contributions["panels"].pop(key, None) is not None
         if kind == "ui":
             return record.contributions["ui"].pop(key, None) is not None
+        if kind in ("surface", "settings", "composer_action", "island_action",
+                    "right_tab", "team_preset", "tool_group"):
+            bucket = {
+                "surface": "surfaces", "settings": "settings",
+                "composer_action": "composer_actions", "island_action": "island_actions",
+                "right_tab": "right_tabs", "team_preset": "team_presets",
+                "tool_group": "tool_groups",
+            }[kind]
+            return record.contributions[bucket].pop(key, None) is not None
         return False
 
     # ---------------- 对外查询 ----------------
@@ -1145,9 +1203,15 @@ class PluginManager:
                 "panels": len(contrib["panels"]) or declared["panels"],
                 "ui": len(contrib["ui"]) or declared["ui"],
                 "hooks": len([h for h in contrib["hooks"] if h.get("event")]) or declared["hooks"],
+                "surfaces": len(contrib.get("surfaces") or {}) + len(contrib.get("settings") or {})
+                + len(contrib.get("composer_actions") or {}) + len(contrib.get("island_actions") or {})
+                + len(contrib.get("right_tabs") or {}),
+                "team_presets": len(contrib.get("team_presets") or {}),
+                "tool_groups": sum(len(v) for v in (contrib.get("tool_groups") or {}).values()),
             },
             "has_panel": bool(contrib["panels"]) or bool(declared["panels"]),
-            "has_ui": bool(contrib["ui"]) or bool(declared["ui"]),
+            "has_ui": bool(contrib["ui"]) or bool(declared["ui"]) or bool(contrib.get("surfaces")),
+            "declared_error": record.declared_error,
             "path": str(record.manifest.root),
             "data_dir": str(Path(self.config.dir) / "plugin_data" / record.id),
             "installed_at": record.installed_at,
@@ -1180,6 +1244,28 @@ class PluginManager:
             "ui": [{"id": item["id"], "label": item["label"]}
                    for item in contrib["ui"].values()],
             "hooks": [h["event"] for h in contrib["hooks"] if h.get("event")],
+            "contribution_summary": {
+                "surfaces": [
+                    {"surface": item["surface"], "id": item["id"], "action": item["action"],
+                     "title": item.get("title") or ""}
+                    for item in (contrib.get("surfaces") or {}).values()
+                ],
+                "settings": [{"id": item["id"], "title": item["title"]}
+                             for item in (contrib.get("settings") or {}).values()],
+                "composer_actions": [
+                    {"surface": item.get("surface", "composer"), "id": item["id"],
+                     "label": item["label"], "action": item["action"]}
+                    for item in (contrib.get("composer_actions") or {}).values()
+                ],
+                "island_actions": [{"id": item["id"], "label": item["label"]}
+                                   for item in (contrib.get("island_actions") or {}).values()],
+                "right_tabs": [{"id": item["id"], "title": item["title"]}
+                               for item in (contrib.get("right_tabs") or {}).values()],
+                "team_presets": [{"id": item["id"], "name": item["name"], "kind": item["kind"]}
+                                 for item in (contrib.get("team_presets") or {}).values()],
+                "tool_groups": dict(contrib.get("tool_groups") or {}),
+                "issues": list((record.manifest.contributions or {}).get("issues") or []),
+            },
         }
 
     def skills(self) -> list[dict]:
@@ -1289,6 +1375,118 @@ class PluginManager:
                     "js": item["js"],
                 })
         return out
+
+    def contributions(self) -> dict:
+        """聚合已启用插件的声明式贡献（供前端 NexusSlots 挂载与回滚）。"""
+        self.discover()
+        master = bool(self.config.get("plugins.enabled", True))
+        allow_ui = bool(self.config.get("plugins.allow_ui", True))
+        out: dict[str, list] = {
+            "surfaces": [], "settings": [], "composer_actions": [], "island_actions": [],
+            "right_tabs": [], "team_presets": [], "tool_groups": [],
+        }
+        records = sorted(self._records.values(),
+                         key=lambda r: (0 if r.source == "builtin" else 1, r.id))
+        for record in records:
+            if not record.enabled or record.state == "failed":
+                continue
+            user = record.source == "user"
+            if user and not master:
+                continue
+            ui_blocked = user and not allow_ui
+            meta = {
+                "plugin_id": record.id,
+                "plugin_name": record.manifest.name,
+                "builtin": record.manifest.builtin,
+            }
+            contrib = record.contributions
+            if not ui_blocked:
+                for item in (contrib.get("surfaces") or {}).values():
+                    out["surfaces"].append({**item, **meta})
+                for item in (contrib.get("settings") or {}).values():
+                    out["settings"].append({**item, **meta})
+                for item in (contrib.get("composer_actions") or {}).values():
+                    out["composer_actions"].append({**item, **meta})
+                for item in (contrib.get("island_actions") or {}).values():
+                    out["island_actions"].append({**item, **meta})
+                for item in (contrib.get("right_tabs") or {}).values():
+                    out["right_tabs"].append({**item, **meta})
+            for item in (contrib.get("team_presets") or {}).values():
+                out["team_presets"].append({**item, **meta})
+            for surface, tools in (contrib.get("tool_groups") or {}).items():
+                out["tool_groups"].append({"surface": surface, "tools": list(tools), **meta})
+        return out
+
+    def surface_usage(self) -> dict[str, list[dict]]:
+        """统计每个表面当前被哪些插件的贡献占用，用于 plugin_surface 查询与冲突排查。"""
+        self.discover()
+        usage: dict[str, list[dict]] = {}
+
+        def add(sid: str, row: dict) -> None:
+            usage.setdefault(sid, []).append(row)
+
+        for record in sorted(self._records.values(),
+                             key=lambda r: (0 if r.source == "builtin" else 1, r.id)):
+            if not record.enabled or record.state == "failed":
+                continue
+            contrib = record.contributions
+            base = {"plugin_id": record.id, "plugin_name": record.manifest.name}
+            for item in (contrib.get("surfaces") or {}).values():
+                add(item["surface"], {**base, "id": item["id"], "action": item["action"],
+                                      "title": item.get("title") or ""})
+            for item in (contrib.get("settings") or {}).values():
+                add("settings.nav", {**base, "id": item["id"], "action": "append",
+                                     "title": item.get("title") or ""})
+                add("settings.body", {**base, "id": item["id"], "action": "append",
+                                      "title": item.get("title") or ""})
+            for item in (contrib.get("composer_actions") or {}).values():
+                surf = item.get("surface") or "composer"
+                add(surf, {**base, "id": item["id"], "action": "append",
+                           "title": item.get("label") or ""})
+                add(surf + ".actions", {**base, "id": item["id"], "action": "append",
+                                        "title": item.get("label") or ""})
+            for item in (contrib.get("island_actions") or {}).values():
+                add("computer.island", {**base, "id": item["id"], "action": "append",
+                                        "title": item.get("label") or ""})
+            for item in (contrib.get("right_tabs") or {}).values():
+                add("right.tabs", {**base, "id": item["id"], "action": "append",
+                                   "title": item.get("title") or ""})
+            for item in (contrib.get("team_presets") or {}).values():
+                add("team.agent-presets", {**base, "id": item["id"], "action": "append",
+                                           "title": item.get("name") or ""})
+            for surface, tools in (contrib.get("tool_groups") or {}).items():
+                for tool in tools:
+                    add(surface, {**base, "id": tool, "action": "append", "title": tool})
+        return usage
+
+    def team_presets(self) -> list[dict]:
+        """已启用插件提供的团队角色预设。"""
+        self.discover()
+        if not self.config.get("plugins.enabled", True):
+            return []
+        out: list[dict] = []
+        for record in sorted(self._records.values(),
+                             key=lambda r: (0 if r.source == "builtin" else 1, r.id)):
+            if not record.enabled or record.state == "failed":
+                continue
+            for item in (record.contributions.get("team_presets") or {}).values():
+                out.append({**item, "plugin_id": record.id, "plugin_name": record.manifest.name})
+        return out
+
+    def team_tool_extras(self) -> list[str]:
+        """插件追加到团队 Agent 基础工具集的工具名。"""
+        self.discover()
+        if not self.config.get("plugins.enabled", True):
+            return []
+        names: list[str] = []
+        for record in sorted(self._records.values(),
+                             key=lambda r: (0 if r.source == "builtin" else 1, r.id)):
+            if not record.enabled or record.state == "failed":
+                continue
+            for tool in (record.contributions.get("tool_groups") or {}).get("team.tools") or []:
+                if tool not in names:
+                    names.append(tool)
+        return names
 
     def safe_exclude(self) -> set[str]:
         """安全模式下第三方插件的非只读工具全部隐藏。"""

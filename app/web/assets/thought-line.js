@@ -198,6 +198,12 @@
     var traceEl = null;
     var foldEl = null;
     var stepsEl = null;
+    var contentNode = null;
+
+    // 有待办步骤时展开待办列表（多级折叠）；没有待办时允许挂一段折叠内容（如思考正文）。
+    function traceAvailable() {
+      return steps.length > 0 || !!contentNode;
+    }
 
     function renderLabels() {
       var working = isWorkingNow();
@@ -222,7 +228,7 @@
     }
 
     function renderSteps() {
-      var hasTrace = steps.length > 0;
+      var hasTrace = traceAvailable();
       if (traceEl) {
         traceEl.remove();
         traceEl = null;
@@ -246,92 +252,99 @@
         traceEl.className = 'thought-line__trace';
         foldEl = document.createElement('div');
         foldEl.className = 'thought-line__fold';
-        stepsEl = document.createElement('div');
-        stepsEl.className = 'thought-line__steps';
-        var working = isWorkingNow();
-        steps.forEach(function (step, i) {
-          if (step && typeof step === 'object') {
-            var status = String(step.status || 'pending');
-            var key = step.key != null ? String(step.key) : ('s' + i);
-            var workNode = (step.work && step.work.nodeType) ? step.work : null;
-            var row = document.createElement('div');
-            row.className = 'thought-line__step thought-line__step--todo' + (workNode ? ' has-work' : '');
-            row.setAttribute('data-status', status);
-            if (stepOpen[key]) row.setAttribute('data-open', '');
-            var stepHead = document.createElement(workNode ? 'button' : 'div');
-            if (workNode) stepHead.type = 'button';
-            stepHead.className = 'thought-line__step-row';
-            if (workNode) stepHead.setAttribute('aria-expanded', stepOpen[key] ? 'true' : 'false');
-            var tmark = document.createElement('span');
-            tmark.className = 'thought-line__mark';
-            tmark.setAttribute('aria-hidden', 'true');
-            if (step.mark && step.mark.nodeType) {
-              tmark.classList.add('has-status-mark');
-              tmark.appendChild(step.mark);
-            } else if (status === 'done') tmark.appendChild(buildIcon('check'));
-            else if (status === 'doing') {
-              var tpulse = document.createElement('i');
-              tpulse.className = 'thought-line__pulse';
-              tmark.appendChild(tpulse);
-            } else {
-              var ring = document.createElement('span');
-              ring.className = 'thought-line__step-ring';
-              tmark.appendChild(ring);
+        if (steps.length > 0) {
+          stepsEl = document.createElement('div');
+          stepsEl.className = 'thought-line__steps';
+          var working = isWorkingNow();
+          steps.forEach(function (step, i) {
+            if (step && typeof step === 'object') {
+              var status = String(step.status || 'pending');
+              var key = step.key != null ? String(step.key) : ('s' + i);
+              var workNode = (step.work && step.work.nodeType) ? step.work : null;
+              var row = document.createElement('div');
+              row.className = 'thought-line__step thought-line__step--todo' + (workNode ? ' has-work' : '');
+              row.setAttribute('data-status', status);
+              if (stepOpen[key]) row.setAttribute('data-open', '');
+              var stepHead = document.createElement(workNode ? 'button' : 'div');
+              if (workNode) stepHead.type = 'button';
+              stepHead.className = 'thought-line__step-row';
+              if (workNode) stepHead.setAttribute('aria-expanded', stepOpen[key] ? 'true' : 'false');
+              var tmark = document.createElement('span');
+              tmark.className = 'thought-line__mark';
+              tmark.setAttribute('aria-hidden', 'true');
+              if (step.mark && step.mark.nodeType) {
+                tmark.classList.add('has-status-mark');
+                tmark.appendChild(step.mark);
+              } else if (status === 'done') tmark.appendChild(buildIcon('check'));
+              else if (status === 'doing') {
+                var tpulse = document.createElement('i');
+                tpulse.className = 'thought-line__pulse';
+                tmark.appendChild(tpulse);
+              } else {
+                var ring = document.createElement('span');
+                ring.className = 'thought-line__step-ring';
+                tmark.appendChild(ring);
+              }
+              var ttxt = document.createElement('span');
+              ttxt.className = 'thought-line__step-text';
+              ttxt.textContent = String(step.text == null ? '' : step.text);
+              stepHead.appendChild(tmark);
+              stepHead.appendChild(ttxt);
+              if (workNode) {
+                var tchev = document.createElement('span');
+                tchev.className = 'thought-line__step-chev';
+                tchev.setAttribute('aria-hidden', 'true');
+                tchev.textContent = '›';
+                stepHead.appendChild(tchev);
+              }
+              row.appendChild(stepHead);
+              if (workNode) {
+                var workWrap = document.createElement('div');
+                workWrap.className = 'thought-line__work';
+                var workInner = document.createElement('div');
+                workInner.className = 'thought-line__work-inner';
+                workInner.appendChild(workNode);
+                workWrap.appendChild(workInner);
+                row.appendChild(workWrap);
+                stepHead.addEventListener('click', function () {
+                  var nowOpen = !stepOpen[key];
+                  stepOpen[key] = nowOpen;
+                  if (nowOpen) row.setAttribute('data-open', '');
+                  else row.removeAttribute('data-open');
+                  stepHead.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
+                });
+              }
+              stepsEl.appendChild(row);
+              return;
             }
-            var ttxt = document.createElement('span');
-            ttxt.className = 'thought-line__step-text';
-            ttxt.textContent = String(step.text == null ? '' : step.text);
-            stepHead.appendChild(tmark);
-            stepHead.appendChild(ttxt);
-            if (workNode) {
-              var tchev = document.createElement('span');
-              tchev.className = 'thought-line__step-chev';
-              tchev.setAttribute('aria-hidden', 'true');
-              tchev.textContent = '›';
-              stepHead.appendChild(tchev);
+            var text = String(step == null ? '' : step);
+            var done = !working || i < steps.length - 1;
+            var srow = document.createElement('div');
+            srow.className = 'thought-line__step';
+            if (done) srow.setAttribute('data-done', '');
+            var mark = document.createElement('span');
+            mark.className = 'thought-line__mark';
+            mark.setAttribute('aria-hidden', 'true');
+            if (done) mark.appendChild(buildIcon('check'));
+            else {
+              var pulse = document.createElement('i');
+              pulse.className = 'thought-line__pulse';
+              mark.appendChild(pulse);
             }
-            row.appendChild(stepHead);
-            if (workNode) {
-              var workWrap = document.createElement('div');
-              workWrap.className = 'thought-line__work';
-              var workInner = document.createElement('div');
-              workInner.className = 'thought-line__work-inner';
-              workInner.appendChild(workNode);
-              workWrap.appendChild(workInner);
-              row.appendChild(workWrap);
-              stepHead.addEventListener('click', function () {
-                var nowOpen = !stepOpen[key];
-                stepOpen[key] = nowOpen;
-                if (nowOpen) row.setAttribute('data-open', '');
-                else row.removeAttribute('data-open');
-                stepHead.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
-              });
-            }
-            stepsEl.appendChild(row);
-            return;
-          }
-          var text = String(step == null ? '' : step);
-          var done = !working || i < steps.length - 1;
-          var srow = document.createElement('div');
-          srow.className = 'thought-line__step';
-          if (done) srow.setAttribute('data-done', '');
-          var mark = document.createElement('span');
-          mark.className = 'thought-line__mark';
-          mark.setAttribute('aria-hidden', 'true');
-          if (done) mark.appendChild(buildIcon('check'));
-          else {
-            var pulse = document.createElement('i');
-            pulse.className = 'thought-line__pulse';
-            mark.appendChild(pulse);
-          }
-          var txt = document.createElement('span');
-          txt.className = 'thought-line__step-text';
-          txt.textContent = text;
-          srow.appendChild(mark);
-          srow.appendChild(txt);
-          stepsEl.appendChild(srow);
-        });
-        foldEl.appendChild(stepsEl);
+            var txt = document.createElement('span');
+            txt.className = 'thought-line__step-text';
+            txt.textContent = text;
+            srow.appendChild(mark);
+            srow.appendChild(txt);
+            stepsEl.appendChild(srow);
+          });
+          foldEl.appendChild(stepsEl);
+        } else if (contentNode) {
+          var contentEl = document.createElement('div');
+          contentEl.className = 'thought-line__content';
+          contentEl.appendChild(contentNode);
+          foldEl.appendChild(contentEl);
+        }
         traceEl.appendChild(foldEl);
         root.appendChild(traceEl);
       }
@@ -339,7 +352,7 @@
     }
 
     function syncOpen() {
-      var hasTrace = steps.length > 0;
+      var hasTrace = traceAvailable();
       if (!cfg.collapsible) open = true;
       if (open && hasTrace) root.setAttribute('data-open', '');
       else root.removeAttribute('data-open');
@@ -538,7 +551,7 @@
     }
 
     head.addEventListener('click', function () {
-      if (steps.length > 0 && cfg.collapsible) {
+      if (traceAvailable() && cfg.collapsible) {
         userToggled = true;
         open = !open;
         syncOpen();
@@ -588,6 +601,12 @@
       },
       setSteps: function (list) {
         steps = Array.isArray(list) ? list.slice() : [];
+        renderSteps();
+        renderLabels();
+        place(false);
+      },
+      setContent: function (node) {
+        contentNode = (node && node.nodeType) ? node : null;
         renderSteps();
         renderLabels();
         place(false);

@@ -25,6 +25,8 @@ VENDORS = {
     "glm": "智谱 AI（中国）",
     "minimax": "MiniMax（中国）",
     "qwen": "阿里巴巴 / 阿里云（中国）",
+    "baseten": "Baseten（美国）",
+    "openrouter": "OpenRouter（聚合）",
     "custom": "自定义接口",
 }
 
@@ -172,6 +174,24 @@ PRICING = {
             },
             "qwen3-coder-plus": _rates(6.00, 1.20, 24.00),
             "qwen-max": _rates(2.40, 0.24, 9.60),
+            "deepseek-v4.1-flash-1017": _rates(2.00, 0.04, 8.00),
+            "deepseek-v4.1-flash-1214": _rates(2.00, 0.04, 8.00),
+        },
+    },
+    "baseten": {
+        "currency": "USD",
+        "updated": "2026-12-22",
+        "source": "https://frontierharness.org/",
+        "models": {
+            "deepseek-ai/deepseek-v4.1-flash-1017": _rates(0.30, 0.007, 1.20),
+        },
+    },
+    "openrouter": {
+        "currency": "USD",
+        "updated": "2026-12-22",
+        "source": "https://openrouter.ai/deepseek/deepseek-v4.1-flash-1017",
+        "models": {
+            "deepseek/deepseek-v4.1-flash-1017": _rates(0.098, 0.00294, 0.294),
         },
     },
     "custom": {

@@ -1,10 +1,10 @@
 {
-  "version": "0.4.1",
-  "notes": "修复全新安装时误报“Nexus 仍在运行”的问题；修复新手引导中厂商九宫格显示空白的问题。",
+  "version": "0.5.0",
+  "notes": "顶部灵动岛语音与电脑控制、Agent Team 单团队独立工作区、插件全量开放、模型电脑批量执行与更严格的 Agent 循环 V4 五阶段流程。",
   "installer": {
-    "name": "Nexus-Setup-0.4.1.exe",
-    "url": "https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.4.1/Nexus-Setup-0.4.1.exe",
-    "size": 49002880,
-    "sha256": "ff7a0656ea62000b1b5c73547ee3fb1bc84c17425c0a5f045b5fab8864873938"
+    "name": "Nexus-Setup-0.5.0.exe",
+    "url": "https://github.com/helloqqwq/Nexus-Desktop/releases/download/v0.5.0/Nexus-Setup-0.5.0.exe",
+    "size": 42492341,
+    "sha256": "b77043c14933e9c98618e9cd2a07805336a9bf923b96609bb4e0d7ba9edf120d"
   }
 }

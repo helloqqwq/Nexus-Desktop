@@ -7,7 +7,7 @@
   "author": "Nexus",
   "entry": "bundle.py",
   "activation": "startup",
-  "permissions": ["tools", "skills", "prompts", "panels"],
+  "permissions": ["tools", "skills", "prompts", "panels", "surfaces"],
   "panels": [
     {
       "id": "main",
@@ -22,7 +22,7 @@
   "prompts": [
     {
       "name": "插件创作",
-      "body": "When the user asks for a new plugin or a change to an existing one, load the plugin-authoring skill and follow it. Before writing files, call plugin_api for the authoritative field reference and plugin_detail to inspect an existing plugin. Do not guess manifest fields, panel bridge names, or hook payloads."
+      "body": "When the user asks for a new plugin or a change to an existing one, load the plugin-authoring skill and follow it. Before writing files, call plugin_api for the authoritative field reference, plugin_surface to find the exact UI surface or extension point (界面区域 / 设置页 / 输入框按钮 / 灵动岛 / 右侧面板 / 团队预设 / 工具组), and plugin_detail to inspect an existing plugin. Do not guess manifest fields, contribution fields, panel bridge names, or hook payloads."
     }
   ],
   "skills": [
@@ -33,5 +33,27 @@
       "when_to_use": "用户想新增或修改插件、给 Nexus 增加工具/面板/界面改造，或询问插件怎么写时",
       "path": "skills/plugin-authoring.md"
     }
-  ]
+  ],
+  "contributions": {
+    "composerActions": [
+      {
+        "id": "create-plugin",
+        "surface": "composer",
+        "label": "创作插件",
+        "title": "在输入框填入插件创作提示",
+        "icon": "◆",
+        "action": "insert",
+        "text": "帮我用 Nexus 插件系统做一个插件："
+      }
+    ],
+    "settings": [
+      {
+        "id": "plugin-authoring-guide",
+        "title": "插件创作",
+        "group": "groupPlugins",
+        "icon": "◆",
+        "html": "<div class=\"group\"><div class=\"group-title\">插件创作与全量扩展</div><div class=\"field-note\">Nexus 的界面区域、设置分组、输入框按钮、灵动岛、右侧面板、团队角色预设与工具组都可以通过插件修改：在 plugin.json 的 contributions 里声明 surfaces / settings / composerActions / islandActions / rightTabs / teamPresets / toolGroups 即可，替换或隐藏内置区域需要写 override: true。</div><div class=\"field-note\">直接对模型描述你想改的地方（例如「在团队工作区加一个横幅」「给设置加一页」「在输入框加个按钮」），它会先用 plugin_surface 检索表面，再写清单、热加载并自检；停用、重载或卸载插件时所有改动自动回滚。</div></div>"
+      }
+    ]
+  }
 }

@@ -32,6 +32,12 @@ from .core.browser import BrowserHost
 from .core.compress import COMPRESS_RATIO
 from .core.config import Config
 from .core.asr import SpeechRecognizer
+from .core.speaker import (
+    DEFAULT_THRESHOLD as VOICEPRINT_THRESHOLD,
+    SpeakerVerifier,
+    decode_fingerprint,
+    encode_fingerprint,
+)
 from .core import game_boost
 from .core.game_guard import GameGuard
 from .core.glow import ScreenGlow
@@ -138,10 +144,85 @@ ICON_PATH = WEB / "assets" / "nexus.ico"
 _APP_ICON_HICONS: tuple[int, int] | None = None
 ORB_SIZE = 43  # 悬浮球逻辑直径（px，约为旧版 86 的一半）
 FINAL_HOLD_SECONDS = 0.9  # 语音整句最终识别结果在气泡上停留的时长：先让用户看清准确文本，再交给模型
+BARGE_MIN_SPEECH_SECONDS = 0.15  # 处理中有效发声达到该时长即可进入打断识别（短促的「停」也能打断）
+VC_EXEC_WAIT_SECONDS = 5.0  # 打断后等待旧任务退出的时长，超时则把新指令排队等待旧任务结束再执行
 # 唤醒语前的常见口语前缀（「你好 Nexus」「嘿 Nexus」等），匹配时一并剥离
 _WAKE_PREFIXES = ("你好", "您好", "嘿", "嗨", "喂", "诶", "欸", "哎", "hello", "hi", "hey")
+# 唤醒语前后常见的语气词/起手词（「嗯，小白」「那个小白」），一并剥离后再匹配名字
+_WAKE_FILLERS = ("嗯", "呃", "额", "啊", "哦", "噢", "诶", "欸", "哎",
+                 "那个", "这个", "就是", "我说", "麻烦")
+_WAKE_LEAD_RE = re.compile(
+    r"^[\s，,。.！!？?、:：;；~～]*(?:(?:"
+    + "|".join(re.escape(x) for x in sorted(set(_WAKE_PREFIXES + _WAKE_FILLERS),
+                                         key=len, reverse=True))
+    + r")[\s，,。.！!？?、:：;；~～]*)*",
+    re.IGNORECASE,
+)
 # 待机唤醒的触发时长：唤醒最终还要过「整句含助手名字」的识别门，可以比正式会话更快触发
-WAKE_TRIGGER_SECONDS = 0.18
+WAKE_TRIGGER_SECONDS = 0.14
+# 待机唤醒专用 VAD 门限：比正式会话更灵敏，轻声/远场喊名字也能触发
+WAKE_SPEECH_ON = 0.045
+WAKE_RMS_MIN = 0.0015
+WAKE_NOISE_MARGIN = 0.045
+# 待机唤醒句尾停顿判定：比正式会话更短，喊完名字尽快识别并展开灵动岛
+WAKE_SILENCE_SECONDS = 0.42
+# 声纹门控按场景放宽：短语音（唤醒 / 打断）声纹嵌入不稳，环境与他人相似度通常在 0.15 以下；
+# 实测本人远场/短促语音相似度常在 0.27~0.49，严格 0.50 会把本人拦掉
+VOICEPRINT_RELAX = {"唤醒": 0.28, "打断": 0.30, "指令": 0.18}
+VOICEPRINT_FLOOR = {"唤醒": 0.22, "打断": 0.20, "指令": 0.30}
+# 明确的停止短语（打断时命中即立刻中断，不再等语义模型判别）
+_STOP_WORDS = ("停", "停止", "停下", "停一下", "停停停", "停手", "停下来", "暂停", "取消",
+               "取消掉", "算了", "别动", "别弄", "别弄了", "别点了", "别点", "别继续",
+               "不要继续", "退下", "结束", "stop", "cancel", "pause", "wait")
+_EARLY_STOP_WORDS = ("停", "停止", "停下", "停一下", "停停停", "停手", "停下来", "暂停",
+                     "取消", "取消掉", "别动", "别弄", "别弄了", "别点了", "别点", "别继续",
+                     "不要继续", "stop", "cancel", "pause", "wait")
+_STOP_LEAD = ("小白", "nexus", "助手", "你", "快", "赶紧", "马上", "先", "给我", "请",
+              "唉", "哎", "喂", "嗯")
+_STOP_TAIL = ("了", "吧", "啊", "呀", "一下", "下", "嘛", "哦", "助手")
+
+
+def _looks_like_stop(text: str, strict: bool = False) -> bool:
+    """判断一句话是否是明确的「停下」意图。
+
+    strict=True 用于实时片段：只认短促、无歧义的停止词（停 / 停下 / 别弄了 / 暂停…），
+    用于在模型执行中提前打断；拼接型长句仍交给整句识别后的语义判别。
+    """
+    norm = re.sub(r"[\W_]+", "", str(text or "").lower())
+    if not norm or len(norm) > 20:
+        return False
+    core = _EARLY_STOP_WORDS if strict else _STOP_WORDS
+    work = norm
+    changed = True
+    while work and changed:
+        changed = False
+        for token in _STOP_LEAD:
+            if work.startswith(token) and len(work) > len(token):
+                work = work[len(token):]
+                changed = True
+                break
+    for token in _STOP_TAIL:
+        if work.endswith(token) and len(work) > len(token):
+            work = work[:-len(token)]
+    trimmed = work
+    while trimmed:
+        hit = False
+        for token in sorted(core, key=len, reverse=True):
+            if trimmed.startswith(token):
+                trimmed = trimmed[len(token):]
+                hit = True
+                for tail in _STOP_TAIL:
+                    if trimmed.startswith(tail):
+                        trimmed = trimmed[len(tail):]
+                        break
+                break
+        if not hit:
+            break
+    if trimmed == "":
+        return True
+    if strict:
+        return False
+    return len(norm) <= 14 and any(token in norm for token in core)
 
 
 def _wake_norm(text: str) -> str:
@@ -153,38 +234,49 @@ def _wake_split(text: str, name: str) -> tuple[bool, str]:
     """判断语音文本是否以助手名字（唤醒语）开头。
 
     返回 (是否命中唤醒语, 唤醒语后面的剩余指令)；剩余为空表示只喊了名字。
-    允许「你好/嘿/嗨/hi」等口语前缀，英文名不区分大小写与标点。
+    允许「你好/嘿/嗨/嗯/那个/hi」等口语前缀与语气词，英文名不区分大小写与标点；
+    容忍识别把中文名字拉长/重复（小白白、小小白）以及连续呼喊（小白，小白）。
     """
     raw = str(text or "")
     norm_name = _wake_norm(name)
-    pairs = [(idx, ch.lower()) for idx, ch in enumerate(raw) if ch.isalnum()]
-    norm = "".join(ch for _, ch in pairs)
-    if not norm_name or not norm:
+    if not norm_name or not _wake_norm(raw):
         return False, ""
-    offset = 0
-    if not norm.startswith(norm_name):
-        offset = -1
-        for prefix in _WAKE_PREFIXES:
-            pn = _wake_norm(prefix)
-            if norm.startswith(pn + norm_name):
-                offset = len(pn)
+    lead = _WAKE_LEAD_RE.match(raw)
+    tail = raw[lead.end():] if lead else raw
+    pairs = [(idx, ch.lower()) for idx, ch in enumerate(tail) if ch.isalnum()]
+    norm = "".join(ch for _, ch in pairs)
+
+    def _after(cut: int) -> tuple[bool, str]:
+        rest = tail[cut:].strip(" \t\r\n，,。.！!？?、:：;；~～")
+        # 允许重复呼喊名字（如「小白，小白，打开记事本」「小白小白」）
+        while rest:
+            again, sub = _wake_split(rest, name)
+            if not again:
                 break
-        if offset < 0:
-            return False, ""
-    end = offset + len(norm_name)
-    if end >= len(norm):
-        return True, ""
-    cut = pairs[end - 1][0] + 1
-    rest = raw[cut:].strip(" \t\r\n，,。.！!？?、:：;；~～")
-    # 允许重复呼喊名字（如「小白，小白，打开记事本」「小白小白」）
-    while rest:
-        again, sub = _wake_split(rest, name)
-        if not again:
-            break
-        if not sub:
+            if not sub:
+                return True, ""
+            rest = sub
+        return True, rest
+
+    if norm.startswith(norm_name):
+        end = len(norm_name)
+        # 容忍末字被识别拉长：小白白 / 小白白白（最多多吃 2 个重复字）
+        extra = 0
+        while end < len(norm) and norm[end] == norm_name[-1] and extra < 2:
+            end += 1
+            extra += 1
+        if end >= len(norm):
             return True, ""
-        rest = sub
-    return True, rest
+        return _after(pairs[end - 1][0] + 1)
+    # 容忍识别把中文字拉长/重复：小白白、小小白（仅纯中文名字启用，避免英文名误命中）
+    clean_name = name.strip()
+    if len(clean_name) >= 2 and all("\u4e00" <= ch <= "\u9fff" for ch in clean_name):
+        pat = r"[\s，,。.！!？?、:：;；~～]*".join(
+            re.escape(ch) + "{1,3}" for ch in clean_name)
+        found = re.match(pat, tail)
+        if found:
+            return _after(found.end())
+    return False, ""
 
 MOD_ALT = 0x0001
 MOD_CONTROL = 0x0002
@@ -493,6 +585,10 @@ class NexusApp:
             register_schedule_tools(registry, self.scheduler)
         self.scheduler.set_runner(self.run_scheduled_task)
         self.speech = SpeechRecognizer(config.dir, self._voice_progress)
+        # 声纹识别：只识别核心用户声音（模型按需下载，指纹存加密配置）
+        self.speaker = SpeakerVerifier(config.dir, self._voiceprint_progress)
+        self._voiceprint_lock = threading.Lock()
+        self._voiceprint_enrolling = False
         self.terminals = TerminalHub(self.push)
         self.embedded = BrowserHost(lambda: _hwnd(MAIN_TITLE))
         self.sandbox_view = SandboxViewHost(lambda: _hwnd(MAIN_TITLE))
@@ -515,8 +611,11 @@ class NexusApp:
         # 顶部灵动岛（Siri ORB 液态外壳）+ 内置气泡对话：用户与模型的话都从灵动岛冒出来
         self.island_chat = IslandChatModel()
         self.island = DynamicIslandWindow(on_click=self._island_clicked, chat=self.island_chat)
-        # 应用设置里的波浪 / 呼吸环配色
+        # 应用设置里的波浪 / 呼吸环配色与录屏支持
         self.island.set_wave_palette(str(config.get("ui.island_wave_palette") or "classic"))
+        self.island.set_recording_support(bool(config.get("ui.island_recording_support", True)))
+        self._palette_preview_gen = 0
+        self._palette_preview_active = False
         self._island_state = "idle"
         self._island_hidden = False
         self._vc_lock = threading.Lock()
@@ -527,7 +626,9 @@ class NexusApp:
         self._vc_cancel_requested = False
         self._vc_live_text = ""
         self._vc_live_open = False
+        self._vc_pending: dict | None = None  # 打断旧任务时仍在收尾：新指令排队，旧任务结束后自动执行
         self._vc_utt_id = 0  # 句子代次：新句子/打断后使旧的识别结果失效
+        self._vc_ignore_utt = -1  # 已被实时停止词提前打断的句子代次：整句音频到达后不再重复处理
         self._vc_run_text = ""  # 当前语音任务原文（处理中语义意图判别的语境）
         self._vc_step = ""  # 当前任务最近一步动作（tool_start 的工具名）
         self._vc_waiting_at = 0.0  # 进入待命聆听的时刻（用于 5 秒未发言自动收起）
@@ -732,6 +833,9 @@ class NexusApp:
         if self.speech.ready():
             threading.Thread(target=self.speech.warmup, daemon=True,
                              name="nexus-asr-warmup").start()
+        if self.speaker.ready():
+            threading.Thread(target=self.speaker.warmup, daemon=True,
+                             name="nexus-speaker-warmup").start()
         version = self._version()
         onboarded = bool(self.config.get("ui.onboarded"))
         last_seen = str(self.config.get("ui.last_seen_version") or "")
@@ -1587,6 +1691,9 @@ class NexusApp:
             _move_window(hwnd, wx + ww - w - 24, wy + wh - hh - 24)
 
     def _orb_clicked(self) -> None:
+        if getattr(self, "_control_active", False):
+            log.debug("AI 正在控制桌面，忽略悬浮球点击")
+            return
         if self._quick_visible:
             self.hide_quick()
         else:
@@ -2115,6 +2222,207 @@ class NexusApp:
         self.push({"type": "voice_state", "downloading": True,
                    "percent": percent, "text": text})
 
+    # ---------------- 声纹门控 ----------------
+    def _voiceprint_progress(self, percent: int, text: str) -> None:
+        last = getattr(self, "_voiceprint_progress_last", None)
+        if last and last[0] == text and percent - last[1] < 5 and percent < 100:
+            return
+        self._voiceprint_progress_last = (text, percent)
+        self._push_voiceprint_event("downloading", text, percent)
+
+    def _voiceprint_fp(self) -> str:
+        return str(self.config.get("ui.voiceprint_fingerprint") or "").strip()
+
+    def _voiceprint_accept(self, samples, where: str = "") -> bool:
+        """声纹门控：启用且已录入指纹时，只放行与核心用户声纹匹配的语音。"""
+        try:
+            if not bool(self.config.get("ui.voiceprint_enabled", True)):
+                return True
+            fp_text = self._voiceprint_fp()
+            if not fp_text:
+                return True
+            speaker = getattr(self, "speaker", None)
+            if speaker is None or not speaker.ready():
+                return True
+            fp = decode_fingerprint(fp_text)
+            if fp is None:
+                return True
+            base_threshold = float(self.config.get("ui.voiceprint_threshold") or VOICEPRINT_THRESHOLD)
+            threshold = base_threshold
+            relax = VOICEPRINT_RELAX.get(where)
+            if relax:
+                # 唤醒/打断音频很短、指令常受远场影响，按场景放宽阈值，避免本人被误拦截
+                threshold = max(VOICEPRINT_FLOOR.get(where, 0.20), base_threshold - relax)
+            ok, sim = speaker.verify(samples, fp, threshold)
+            if not ok:
+                log.info("声纹门控拦截（%s）：相似度 %.3f 低于阈值 %.2f，忽略非核心用户声音",
+                         where or "语音", sim, threshold)
+                return False
+            if relax and sim < base_threshold:
+                log.info("声纹门控放宽放行（%s）：相似度 %.3f（场景阈值 %.2f，默认 %.2f）",
+                         where or "语音", sim, threshold, base_threshold)
+            else:
+                log.debug("声纹门控通过（%s）：相似度 %.3f", where or "语音", sim)
+            return True
+        except Exception:
+            log.debug("声纹门控异常，按放行处理", exc_info=True)
+            return True
+
+    def _push_voiceprint_event(self, phase: str, message: str = "", percent: int = 0) -> None:
+        try:
+            payload = {"type": "voiceprint_event", "phase": phase,
+                       "message": message, "percent": int(percent)}
+            payload.update(self.voiceprint_state())
+            self.push(payload)
+        except Exception:
+            log.debug("推送声纹事件失败", exc_info=True)
+
+    def voiceprint_state(self) -> dict:
+        try:
+            enabled = bool(self.config.get("ui.voiceprint_enabled", True))
+            enrolled = bool(self._voiceprint_fp())
+            model_ready = bool(self.speaker.ready())
+            threshold = float(self.config.get("ui.voiceprint_threshold") or VOICEPRINT_THRESHOLD)
+            return {
+                "enabled": enabled,
+                "enrolled": enrolled,
+                "model_ready": model_ready,
+                "model_downloading": bool(self.speaker.downloading()),
+                "enrolling": bool(getattr(self, "_voiceprint_enrolling", False)),
+                "active": bool(enabled and enrolled and model_ready),
+                "threshold": threshold,
+            }
+        except Exception:
+            return {"enabled": False, "enrolled": False, "model_ready": False,
+                    "model_downloading": False, "enrolling": False, "active": False,
+                    "threshold": VOICEPRINT_THRESHOLD}
+
+    def voiceprint_enroll(self) -> dict:
+        with self._voiceprint_lock:
+            if self._voiceprint_enrolling:
+                return {"ok": False, "error": t("正在录入声纹，请稍候",
+                                                "Voiceprint enrollment in progress")}
+            self._voiceprint_enrolling = True
+        threading.Thread(target=self._voiceprint_enroll_worker, daemon=True,
+                         name="nexus-voiceprint-enroll").start()
+        return {"ok": True, **self.voiceprint_state()}
+
+    def voiceprint_clear(self) -> dict:
+        with self._voiceprint_lock:
+            if self._voiceprint_enrolling:
+                return {"ok": False, "error": t("正在录入声纹，请稍候",
+                                                "Voiceprint enrollment in progress")}
+        self.config.set("ui.voiceprint_fingerprint", "")
+        self.config.save()
+        self._push_voiceprint_event("cleared", t("已清除声纹指纹", "Voiceprint cleared"), 0)
+        return {"ok": True, **self.voiceprint_state()}
+
+    def _record_voiceprint_samples(self, seconds: float = 5.0):
+        """录制一段用于声纹录入的原始音频（16k 单声道）。"""
+        try:
+            import numpy as np
+            import sounddevice as sd
+        except ImportError:
+            return None, t("缺少录音组件，无法录入声纹", "Recording component is missing")
+        stream = None
+        try:
+            stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1,
+                                    dtype="float32", blocksize=BLOCK)
+            stream.start()
+            chunks: list = []
+            total = 0
+            need = int(float(seconds) * SAMPLE_RATE)
+            last_pct = -1
+            while total < need and not self._quitting:
+                data, _overflow = stream.read(BLOCK)
+                mono = np.asarray(data, dtype=np.float32).reshape(-1)
+                chunks.append(mono.copy())
+                total += len(mono)
+                pct = int(min(100, total * 100 / max(1, need)))
+                if pct // 10 != last_pct:
+                    last_pct = pct // 10
+                    self._push_voiceprint_event(
+                        "recording",
+                        t("正在录入声纹，请连续说几句话…",
+                          "Recording your voiceprint — keep speaking…"), pct)
+            if not chunks:
+                return None, t("没有录到声音", "No audio was captured")
+            return np.concatenate(chunks).reshape(-1), ""
+        except Exception as exc:
+            log.warning("声纹录入录音失败：%s", exc)
+            return None, t(f"无法启动麦克风：{exc}", f"Cannot start microphone: {exc}")
+        finally:
+            if stream is not None:
+                try:
+                    stream.stop()
+                    stream.close()
+                except Exception:
+                    pass
+
+    def _voiceprint_enroll_worker(self) -> None:
+        try:
+            # 录入前释放麦克风：先停掉语音会话、主界面录音与待机唤醒监听
+            try:
+                if self._vc_active or self._vc_capture is not None or self._island_state != "idle":
+                    self._voice_control_cancel(quiet=True)
+            except Exception:
+                pass
+            try:
+                if self._mic is not None or self._voice_timer is not None:
+                    self.cancel_voice()
+            except Exception:
+                pass
+            self._preempt_wake_stream(timeout=1.5)
+            if not self.speaker.ready():
+                self._push_voiceprint_event("downloading",
+                                            t("正在下载声纹模型…", "Downloading voiceprint model…"), 0)
+                if not self.speaker.ensure_model():
+                    self._push_voiceprint_event(
+                        "error",
+                        t("声纹模型下载失败，请检查网络后重试",
+                          "Failed to download the voiceprint model. Check your network and retry."), 0)
+                    return
+            self.speaker.warmup()
+            self._preempt_wake_stream(timeout=1.5)
+            self._push_voiceprint_event(
+                "recording",
+                t("请连续说几句话，例如：你好，我是这台电脑的主要使用者",
+                  "Please speak a few sentences, e.g. Hello, I am the main user of this computer"), 0)
+            samples, error = self._record_voiceprint_samples(5.0)
+            if samples is None:
+                self._push_voiceprint_event("error",
+                                            error or t("录音失败", "Recording failed"), 0)
+                return
+            self._push_voiceprint_event("processing",
+                                        t("正在生成声纹指纹…", "Building voiceprint fingerprint…"), 100)
+            vec = self.speaker.enroll(samples)
+            if vec is None:
+                self._push_voiceprint_event(
+                    "error",
+                    t("没有录到清晰的人声，请靠近麦克风再试一次",
+                      "No clear speech captured. Move closer to the microphone and try again."), 100)
+                return
+            self.config.set("ui.voiceprint_fingerprint", encode_fingerprint(vec))
+            self.config.set("ui.voiceprint_enabled", True)
+            self.config.save()
+            try:
+                self.push({"type": "settings_changed", "settings": self.api.get_state()["settings"],
+                           "language": get_language()})
+            except Exception:
+                log.debug("推送声纹设置变化失败", exc_info=True)
+            self._push_voiceprint_event(
+                "done",
+                t("声纹指纹已录入，之后只识别你的声音",
+                  "Voiceprint enrolled. Only your voice will be recognized."), 100)
+        except Exception as exc:
+            log.exception("声纹录入失败")
+            self._push_voiceprint_event("error",
+                                        t(f"声纹录入失败：{exc}", f"Voiceprint enrollment failed: {exc}"), 0)
+        finally:
+            with self._voiceprint_lock:
+                self._voiceprint_enrolling = False
+            self._push_voiceprint_event("state", "", 100)
+
     def _start_recording(self) -> bool:
         self._mic_starting = True
         self._preempt_wake_stream()
@@ -2355,12 +2663,84 @@ class NexusApp:
         except Exception:
             log.debug("刷新托盘菜单失败", exc_info=True)
 
+    def _cancel_palette_preview(self, reset_state: bool = False) -> None:
+        """取消配色预览，避免影响正式语音会话/唤醒。"""
+        if not getattr(self, "_palette_preview_active", False):
+            return
+        self._palette_preview_gen = getattr(self, "_palette_preview_gen", 0) + 1
+        self._palette_preview_active = False
+        if reset_state and self._island_state == "listening":
+            self._set_island_state("idle")
+
+    def preview_wave_palette(self, value: str) -> None:
+        """波浪颜色实时生效：空闲时自动展开灵动岛展示聆听波浪，约 2.4 秒后恢复收起。
+
+        连续切换配色时会刷新预览计时并立即热更新颜色；正在语音会话/任务运行时只热更新配色，
+        不打断当前状态。前端电脑控制工作区的灵动岛复制品通过 island_state / settings_changed
+        事件与真实灵动岛保持同步。
+        """
+        value = normalize_wave_palette(str(value or "classic"))
+        try:
+            self.island.set_wave_palette(value)
+        except Exception:
+            log.debug("设置灵动岛配色失败", exc_info=True)
+        if getattr(self, "_island_hidden", False) or getattr(self, "_quitting", False):
+            log.info("灵动岛配色预览跳过（%s）：灵动岛已隐藏或正在退出", value)
+            return
+        try:
+            if self._vc_active or self._vc_capture is not None or self._running:
+                log.info("灵动岛配色预览跳过（%s）：语音会话或任务运行中 active=%s running=%s",
+                         value, bool(self._vc_active), bool(self._running))
+                return
+            previewing = bool(getattr(self, "_palette_preview_active", False))
+            if self._island_state != "idle" and not previewing:
+                log.info("灵动岛配色预览跳过（%s）：当前状态 %s 非空闲", value, self._island_state)
+                return
+            if getattr(self, "_voiceprint_enrolling", False):
+                log.info("灵动岛配色预览跳过（%s）：正在录入声纹", value)
+                return
+        except Exception:
+            log.debug("灵动岛配色预览状态检查失败", exc_info=True)
+            return
+        self._palette_preview_gen = getattr(self, "_palette_preview_gen", 0) + 1
+        gen = self._palette_preview_gen
+        self._palette_preview_active = True
+        log.info("灵动岛配色预览展开：%s（约 2.4 秒后收起）", value)
+        self._set_island_state("listening")
+        try:
+            self.island.set_level(0.32)
+        except Exception:
+            pass
+
+        def restore() -> None:
+            time.sleep(2.4)
+            try:
+                with self._vc_lock:
+                    if gen != self._palette_preview_gen:
+                        return
+                    if self._vc_active or self._vc_capture is not None or self._running:
+                        return
+                    if self._island_state == "listening":
+                        self._palette_preview_active = False
+                        self._set_island_state("idle")
+            except Exception:
+                self._palette_preview_active = False
+
+        threading.Thread(target=restore, daemon=True, name="nexus-palette-preview").start()
+
     def _set_island_state(self, state: str) -> None:
         if state not in ("idle", "listening", "thinking", "acting", "waiting"):
             state = "idle"
         self._island_state = state
         if state in ("waiting", "listening"):
             self._vc_waiting_at = time.perf_counter()
+        # 模型思考/执行中：让持续监听切到更灵敏的打断模式（短停顿、低门限）
+        try:
+            cap = self._vc_capture
+            if cap is not None:
+                cap.set_barge_mode(state in ("thinking", "acting"))
+        except Exception:
+            log.debug("切换打断模式失败", exc_info=True)
         try:
             self.island.set_state(state)
             if state != "listening":
@@ -2401,6 +2781,8 @@ class NexusApp:
             "perms": permissions_state(cfg),
             "wave_palette": normalize_wave_palette(str(cfg.get("ui.island_wave_palette") or "classic")),
             "wave_palettes": wave_palette_list(),
+            "island_recording_support": bool(cfg.get("ui.island_recording_support", True)),
+            "voiceprint": self.voiceprint_state(),
         }
 
     def computer_state(self) -> dict:
@@ -2522,6 +2904,8 @@ class NexusApp:
                 return False
             if not bool(self.config.get("ui.wake_word_enabled", True)):
                 return False
+            if getattr(self, "_voiceprint_enrolling", False):
+                return False
             if str(self.config.get("mode") or "supervised").lower() == "safe":
                 return False
             if self._vc_active or self._vc_capture is not None or self._island_state != "idle":
@@ -2544,8 +2928,6 @@ class NexusApp:
         except ImportError:
             return
         WAKE_MAX_SECONDS = 6.0
-        # 待机唤醒只等一小段停顿就识别，缩短喊完名字到界面展开的等待
-        WAKE_SILENCE_SECONDS = 0.55
         stream = None
         pre_blocks: deque = deque()
         pre_max = max(1, int(math.ceil(PRE_ROLL_SECONDS * SAMPLE_RATE / BLOCK)))
@@ -2554,7 +2936,8 @@ class NexusApp:
         speech_time = 0.0
         silence = 0.0
         elapsed = 0.0
-        gate = SpeechGate()
+        gate = SpeechGate(speech_on=WAKE_SPEECH_ON, rms_min=WAKE_RMS_MIN,
+                          margin=WAKE_NOISE_MARGIN)
         chunks: list = []
         while not self._quitting:
             try:
@@ -2632,6 +3015,9 @@ class NexusApp:
                 pre_blocks.clear()
                 if samples is None or len(samples) < int(0.10 * SAMPLE_RATE):
                     continue
+                # 声纹门控：只响应核心用户的声音，其他人喊名字也不会唤醒
+                if not self._voiceprint_accept(samples, "唤醒"):
+                    continue
                 try:
                     text = self.speech.recognize(samples)
                 except Exception:
@@ -2643,6 +3029,7 @@ class NexusApp:
                 name = self._wake_name()
                 is_wake, rest = _wake_split(text, name)
                 if not is_wake:
+                    log.info("待机唤醒未命中「%s」：%s", name, text[:60])
                     continue
                 log.info("待机唤醒命中「%s」：%s", name, text[:60])
                 # 唤醒前先释放监听流，随后由正式语音会话接管麦克风
@@ -2669,8 +3056,12 @@ class NexusApp:
         with self._vc_lock:
             if self._vc_active or self._vc_capture is not None:
                 return
-            if self._island_state not in ("idle", "waiting", "thinking"):
+            state_ok = self._island_state in ("idle", "waiting", "thinking")
+            if not state_ok and not (getattr(self, "_palette_preview_active", False)
+                                     and self._island_state == "listening"):
                 return
+        if getattr(self, "_palette_preview_active", False):
+            self._cancel_palette_preview(reset_state=True)
         if self._running:
             return
         if str(self.config.get("mode") or "supervised").lower() == "safe":
@@ -2717,6 +3108,10 @@ class NexusApp:
             log.debug("推送唤醒回应失败", exc_info=True)
 
     def _island_clicked(self) -> None:
+        # AI 正在接管鼠标控制桌面时，误点到自己（灵动岛/悬浮球）不应触发语音切换或打断任务
+        if getattr(self, "_control_active", False):
+            log.debug("AI 正在控制桌面，忽略灵动岛点击")
+            return
         threading.Thread(target=self._island_toggle_voice, daemon=True,
                          name="nexus-island-click").start()
 
@@ -2728,6 +3123,12 @@ class NexusApp:
         if state == "listening":
             if capture is not None:
                 capture.finish()
+                return
+            if getattr(self, "_palette_preview_active", False):
+                # 配色预览期间点击灵动岛：取消预览并开始真实语音会话
+                self._cancel_palette_preview(reset_state=True)
+                self._voice_control_begin()
+                return
             return
         if state in ("thinking", "acting"):
             self._vc_interrupt_run()
@@ -2774,6 +3175,8 @@ class NexusApp:
 
     def _voice_control_begin(self, pre_expanded: bool = False) -> None:
         """开始持续监听会话。pre_expanded：唤醒时界面已先行展开（等待/思考态），不再要求空闲状态。"""
+        if getattr(self, "_palette_preview_active", False):
+            self._cancel_palette_preview(reset_state=not pre_expanded)
         with self._vc_lock:
             if self._vc_capture is not None or self._vc_active:
                 return
@@ -2806,6 +3209,8 @@ class NexusApp:
             self._vc_token += 1
             token = self._vc_token
             self._vc_utt_id = 0
+            self._vc_pending = None
+            self._vc_ignore_utt = -1
             self._vc_live_text = ""
             self._vc_live_open = False
             capture = VoiceControlCapture(
@@ -2847,10 +3252,45 @@ class NexusApp:
                 pass
 
     def _vc_partial(self, samples, token: int) -> None:
-        """录音期间的实时片段识别：累积结果推送到独立气泡窗。"""
+        """录音期间的实时片段识别。
+
+        聆听态：累积结果推送到独立气泡窗；
+        处理中（thinking/acting）：不显示实时气泡，只用来提前发现「停 / 取消」等短促停止词，
+        命中后不等句尾停顿立即打断当前任务。
+        """
         with self._vc_lock:
-            if token != self._vc_token or not self._vc_live_open:
+            if token != self._vc_token or not self._vc_active:
                 return
+            live_open = self._vc_live_open
+            state = self._island_state
+            utt = self._vc_utt_id
+            ignored = (utt == self._vc_ignore_utt)
+        if not live_open:
+            if state not in ("thinking", "acting") or ignored:
+                return
+            try:
+                early = self.speech.recognize(samples)
+            except Exception:
+                log.debug("打断实时识别失败", exc_info=True)
+                return
+            early = (early or "").strip()
+            if not early or not _looks_like_stop(early, strict=True):
+                return
+            with self._vc_lock:
+                if (token != self._vc_token or utt != self._vc_utt_id or not self._vc_active
+                        or self._island_state not in ("thinking", "acting")):
+                    return
+                self._vc_ignore_utt = utt
+            log.info("实时识别命中停止短语，提前打断：%s", early[:40])
+            self._vc_barge_interrupt(token)
+            try:
+                self.push({"type": "island_chat", "phase": "user", "text": early})
+                self.push({"type": "island_chat", "phase": "notice",
+                           "text": t("已停止", "Stopped")})
+            except Exception:
+                log.debug("推送停止提示失败", exc_info=True)
+            self._vc_back_to_waiting(token)
+            return
         try:
             text = self.speech.recognize(samples)
         except Exception:
@@ -2880,6 +3320,7 @@ class NexusApp:
             if token != self._vc_token or not self._vc_active:
                 return
             self._vc_utt_id += 1
+            self._vc_ignore_utt = -1
             self._vc_live_text = ""
             state = self._island_state
             if state in ("thinking", "acting"):
@@ -2919,6 +3360,10 @@ class NexusApp:
         - ignore：旁人交谈、环境杂音、自言自语等与助手无关的话。
         判别调用失败时按 command 处理：宁可多打断一次，也不漏掉用户真实指令。
         """
+        # 明确的停止短语本地立即判定，不等模型，保证「停」类打断毫秒级生效
+        if _looks_like_stop(text):
+            log.info("命中停止短语，直接判定 STOP：%s", str(text or "")[:60])
+            return "stop"
         task = str(getattr(self, "_vc_run_text", "") or "").strip()[:200]
         step = str(getattr(self, "_vc_step", "") or "").strip()[:80]
         name = self._wake_name()
@@ -2951,7 +3396,7 @@ class NexusApp:
                 "只输出一个标签：STOP、COMMAND 或 IGNORE。",
             ]
         try:
-            raw = LLMClient(self.config, {"timeout": 8}).complete(
+            raw = LLMClient(self.config, {"timeout": 3}).complete(
                 [
                     {"role": "system",
                      "content": "只做语音意图分类，严格只输出一个标签，不要解释。"},
@@ -2980,15 +3425,40 @@ class NexusApp:
                 return
             utt = self._vc_utt_id
             self._vc_live_open = False
+            if utt == self._vc_ignore_utt:
+                # 这句已在实时片段里命中停止词并提前打断，整句音频不再重复处理
+                self._vc_ignore_utt = -1
+                return
             state = self._island_state
-        log.info("语音控制一句话结束（%d 采样），开始识别", len(samples))
-        # 处理中识别候选语音时不切换界面状态，确认要打断后再变
-        if state not in ("thinking", "acting"):
-            self._set_island_state("thinking")
+            seconds = float(getattr(self._vc_capture, "last_speech_seconds", 0.0) or 0.0)
+            self._vc_candidate_seconds = seconds
+        log.info("语音控制一句话结束（%d 采样，有效发声 %.2fs），开始识别", len(samples), seconds)
+        # 打断控制多级门控：处理中（thinking/acting）时有效发声不足 0.5 秒的短促声音不进入打断流程，
+        # 后续还会经过能量（采集门限）与声纹（_vc_recognize）校验
+        if state in ("thinking", "acting") and 0.0 < seconds < BARGE_MIN_SPEECH_SECONDS:
+            log.info("处理中有效发声 %.2fs 不足 %.2fs，忽略不打断", seconds, BARGE_MIN_SPEECH_SECONDS)
+            return
         threading.Thread(target=self._vc_recognize, args=(samples, token, utt),
                          daemon=True, name="nexus-vc-asr").start()
 
     def _vc_recognize(self, samples, token: int, utt: int) -> None:
+        with self._vc_lock:
+            stale = (token != self._vc_token or utt != self._vc_utt_id
+                     or not self._vc_active)
+            barge = bool(self._running and self._vc_run_id
+                         and self._island_state in ("thinking", "acting"))
+        if stale:
+            return
+        # 打断/指令多级门控：能量门限在采集阶段，声纹门控在这里（只放行核心用户的声音），
+        # 声纹不匹配时处理中不打断、聆听中不识别，直接忽略
+        if not self._voiceprint_accept(samples, "打断" if barge else "指令"):
+            return
+        if not barge:
+            # 声纹通过后才进入思考/识别状态，非核心用户说话不会让灵动岛闪一下
+            with self._vc_lock:
+                state_now = self._island_state
+            if state_now not in ("thinking", "acting"):
+                self._set_island_state("thinking")
         try:
             text = self.speech.recognize(samples)
         except Exception:
@@ -3094,20 +3564,26 @@ class NexusApp:
                     or self._island_state != "thinking"):
                 return
         # 打断旧任务后旧 run 可能还在收尾（取消信号要走到下一个检查点才生效）：
-        # 短暂等待它真正退出，避免新指令被「正在执行其他任务」误拒
-        deadline = time.perf_counter() + 3.0
-        busy = bool(self._running)
-        while busy and time.perf_counter() < deadline:
-            time.sleep(0.04)
+        # 先短暂等待它退出；超时则把新指令排队，旧任务一结束就自动执行，绝不丢弃新指令。
+        deadline = time.perf_counter() + VC_EXEC_WAIT_SECONDS
+        while True:
+            queued = False
             with self._vc_lock:
                 if token != self._vc_token or utt != self._vc_utt_id or not self._vc_active:
                     return
-            busy = bool(self._running)
-        if busy:
-            msg = t("正在执行其他任务，请稍候再试", "Another task is running; try again shortly")
-            self.push({"type": "island_chat", "phase": "notice", "text": msg})
-            self._vc_back_to_waiting(token)
-            return
+                busy = bool(self._running)
+                if busy and time.perf_counter() >= deadline:
+                    self._vc_pending = {"text": text, "token": token, "utt": utt}
+                    queued = True
+            if queued:
+                log.info("旧任务仍在收尾，语音指令已排队等待执行：%s", text[:80])
+                self.push({"type": "island_chat", "phase": "notice",
+                           "text": t("正在停止上一项任务，随后执行你的指令",
+                                     "Stopping the previous task, then running your command")})
+                return
+            if not busy:
+                break
+            time.sleep(0.04)
         run_id = "voice-" + uuid.uuid4().hex[:10]
         with self._vc_lock:
             if token != self._vc_token or utt != self._vc_utt_id:
@@ -3140,6 +3616,31 @@ class NexusApp:
             self._notify(t("语音控制", "Voice control"), err)
             self._vc_back_to_waiting(token)
 
+    def _consume_vc_pending(self) -> None:
+        """旧任务彻底退出后执行排队中的语音指令：打断旧任务时的新指令不再被丢弃。"""
+        if self._running:
+            return
+        with self._vc_lock:
+            pending = self._vc_pending
+            self._vc_pending = None
+            if pending is None or not self._vc_active or self._vc_capture is None:
+                return
+            if (pending.get("token") != self._vc_token
+                    or pending.get("utt") != self._vc_utt_id):
+                return
+            token = pending.get("token")
+            utt = pending.get("utt")
+        text = str(pending.get("text") or "").strip()
+        if not text:
+            return
+        log.info("旧任务已结束，开始执行排队中的语音指令：%s", text[:80])
+        self._set_island_state("thinking")
+
+        def runner() -> None:
+            self._vc_execute(text, token, utt)
+
+        threading.Thread(target=runner, daemon=True, name="nexus-vc-pending").start()
+
     def _vc_error(self, message: str, token: int) -> None:
         if token != self._vc_token:
             return
@@ -3156,6 +3657,7 @@ class NexusApp:
             capture, self._vc_capture = self._vc_capture, None
             self._vc_active = False
             self._vc_live_open = False
+            self._vc_pending = None
             self._vc_run_id = ""
             self._vc_run_text = ""
             self._vc_step = ""
@@ -3176,6 +3678,7 @@ class NexusApp:
             self._vc_run_id = ""
             self._vc_active = False
             self._vc_live_open = False
+            self._vc_pending = None
             self._vc_run_text = ""
             self._vc_step = ""
         if capture is not None:
@@ -3686,6 +4189,11 @@ class NexusApp:
                     self._notify_done(session_id)
                 if self._run_id == run_id:
                     self._run_id = ""
+                # 旧任务退出后自动接续打断期间排队的新语音指令
+                try:
+                    self._consume_vc_pending()
+                except Exception:
+                    log.debug("执行排队语音指令失败", exc_info=True)
 
         threading.Thread(target=worker, daemon=True, name="nexus-agent").start()
         return {"ok": True, "session_id": session_id, "run_id": run_id}
@@ -4325,6 +4833,40 @@ class NexusApp:
         self._cancel_plan_asks()
         return {"ok": True}
 
+    def team_import_plan(self) -> dict:
+        """读取规划工作区数据（三份规划文档与最近规划对话），供 Agent Team 组建导入。"""
+        docs: list[dict] = []
+        try:
+            folder = Path(self.config.output_dir) / "规划文档"
+            if folder.is_dir():
+                for path in sorted(folder.glob("*.md")):
+                    try:
+                        content = path.read_text(encoding="utf-8").strip()
+                    except OSError:
+                        continue
+                    if content:
+                        docs.append({"title": path.stem, "path": str(path),
+                                     "content": content[:12000]})
+        except Exception:
+            log.debug("读取规划文档失败", exc_info=True)
+        merged = "\n\n".join(f'# {d["title"]}\n{d["content"]}' for d in docs)
+        history_lines: list[str] = []
+        try:
+            with self._plan_lock:
+                history = [dict(item) for item in self._plan_history]
+        except Exception:
+            history = []
+        for item in history[-12:]:
+            content = str(item.get("content") or "").strip()
+            if not content:
+                continue
+            role = "用户" if item.get("role") == "user" else "规划助手"
+            history_lines.append(f"{role}：{content[:800]}")
+        if history_lines:
+            merged = (merged + "\n\n# 规划对话记录\n" + "\n".join(history_lines)).strip()
+        return {"ok": True, "documents": docs, "text": merged[:24000],
+                "chars": len(merged), "count": len(docs)}
+
 
 class NexusApi:
     """暴露给网页的接口。"""
@@ -4430,6 +4972,7 @@ class NexusApi:
                 "hotkey": cfg.get("ui.hotkey") or "ctrl+alt+space",
                 "voice_hotkey": cfg.get("ui.voice_hotkey") or "ctrl+alt+v",
                 "voice_ready": self._app.speech.ready(),
+                "voiceprint": self._app.voiceprint_state(),
                 "autostart": bool(cfg.get("ui.autostart")),
                 "mode": cfg.get("mode") or "supervised",
                 "extra_prompt": cfg.get("prompt.extra") or "",
@@ -4453,6 +4996,7 @@ class NexusApi:
                 "perms": permissions_state(cfg),
                 "island_wave_palette": normalize_wave_palette(
                     str(cfg.get("ui.island_wave_palette") or "classic")),
+                "island_recording_support": bool(cfg.get("ui.island_recording_support", True)),
                 "update_repo": cfg.get("update.repo") or "",
                 "update_base_url": cfg.get("update.base_url") or "",
                 "update_auto_check": bool(cfg.get("update.auto_check", True)),
@@ -4495,7 +5039,19 @@ class NexusApi:
         return {"ok": True}
 
     def computer_clear(self) -> dict:
+        if getattr(self, "_compressing", False):
+            return {"ok": False, "error": t("正在压缩上下文，请稍候再清空",
+                                            "Context compression is running; try again shortly")}
         return self._app.computer_clear()
+
+    def voiceprint_state(self) -> dict:
+        return self._app.voiceprint_state()
+
+    def voiceprint_enroll(self) -> dict:
+        return self._app.voiceprint_enroll()
+
+    def voiceprint_clear(self) -> dict:
+        return self._app.voiceprint_clear()
 
     def confirm_reply(self, payload: dict) -> dict:
         return self._app.confirm_reply(payload or {})
@@ -4905,11 +5461,23 @@ class NexusApi:
             value = normalize_wave_palette(str(patch.get("island_wave_palette") or "classic"))
             cfg.set("ui.island_wave_palette", value)
             try:
-                app.island.set_wave_palette(value)
+                # 实时生效并自动展开灵动岛预览新配色
+                app.preview_wave_palette(value)
             except Exception:
                 log.debug("应用波浪配色失败", exc_info=True)
+        if "island_recording_support" in patch:
+            enabled = bool(patch.get("island_recording_support"))
+            cfg.set("ui.island_recording_support", enabled)
+            try:
+                # 热切换 WDA 抓屏排除：关闭后录屏/截图软件可捕获灵动岛
+                app.island.set_recording_support(enabled)
+                log.info("灵动岛录屏支持已%s", "开启" if enabled else "关闭")
+            except Exception:
+                log.debug("应用灵动岛录屏支持失败", exc_info=True)
         if "wake_word" in patch:
             cfg.set("ui.wake_word_enabled", bool(patch.get("wake_word")))
+        if "voiceprint_enabled" in patch:
+            cfg.set("ui.voiceprint_enabled", bool(patch.get("voiceprint_enabled")))
         if "perms" in patch and isinstance(patch.get("perms"), dict):
             from .core.tools import PERMISSION_GROUPS
             incoming = patch.get("perms") or {}
@@ -5396,7 +5964,8 @@ class NexusApi:
                 "ok": True, "used": 0, "limit": limit, "percent": 0.0,
                 "threshold": max(512, int(limit * COMPRESS_RATIO)),
                 "summary_tokens": 0, "messages": 0, "summarized": False,
-                "breakdown": {"system": 0, "tools": 0, "messages": 0},
+                "breakdown": {"files": 0, "conversation": 0, "tools": 0,
+                              "prompt": 0, "summary": 0},
             }
         return {"ok": True, **app.agent.context_usage(sid)}
 
@@ -6565,19 +7134,38 @@ class NexusApi:
                     str(payload.get("id") or payload.get("team_id") or ""), payload)
             if action == "delete":
                 return manager.delete_team(str(payload.get("id") or payload.get("team_id") or ""))
+            if action == "onboard_reply":
+                return manager.onboard_reply(payload)
+            if action == "bootstrap":
+                return manager.bootstrap_team(payload)
+            if action == "agent_chat":
+                return manager.agent_chat(
+                    str(payload.get("team_id") or payload.get("id") or ""),
+                    str(payload.get("agent_id") or "lead"),
+                    str(payload.get("text") or ""),
+                    brainstorm=bool(payload.get("brainstorm")),
+                    session_id=int(payload.get("session_id") or 0),
+                    attachments=payload.get("attachments")
+                    if isinstance(payload.get("attachments"), list) else [])
             if action == "run":
                 team_id = str(payload.get("id") or payload.get("team_id") or "")
+                instruction = str(payload.get("instruction") or "")
                 if payload.get("wait"):
                     return manager.run_team(team_id, tasks=payload.get("tasks"), wait=True,
-                                            session_id=int(payload.get("session_id") or 0))
+                                            session_id=int(payload.get("session_id") or 0),
+                                            instruction=instruction)
                 return manager.start_team(team_id, tasks=payload.get("tasks"),
-                                          session_id=int(payload.get("session_id") or 0))
+                                          session_id=int(payload.get("session_id") or 0),
+                                          instruction=instruction)
             if action == "stop":
                 return manager.stop_team(str(payload.get("id") or payload.get("team_id") or ""))
         except Exception as exc:
             log.exception("Agent Team 操作失败：%s", action)
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
         return {"ok": False, "error": "未知操作"}
+
+    def team_import_plan(self) -> dict:
+        return self._app.team_import_plan()
 
     # ---------- 插件 ----------
     def plugins(self, action: str = "list", payload: dict | None = None) -> dict:
@@ -6656,7 +7244,10 @@ class NexusApi:
             if action == "panels":
                 return {"ok": True, "items": manager.panels(payload.get("plugin_id"))}
             if action == "ui_assets":
-                return {"ok": True, "items": manager.ui_assets()}
+                return {"ok": True, "items": manager.ui_assets(),
+                        "contributions": manager.contributions()}
+            if action == "contributions":
+                return {"ok": True, **manager.contributions()}
             if action == "ui_call":
                 return manager.ui_call(
                     str(payload.get("plugin_id") or ""),

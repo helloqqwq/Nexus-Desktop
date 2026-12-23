@@ -18,7 +18,7 @@
 </head>
 <body>
   <div class="app" id="app">
-    <aside class="sidebar" id="sidebar">
+    <aside class="sidebar" id="sidebar" data-nx-slot="app.sidebar">
       <div class="side-head">
         <div class="brand" id="brandBtn" title="Nexus">
           <span class="brand-ring"></span><span class="brand-dot"></span>
@@ -37,7 +37,7 @@
         <span class="new-chat-key">Ctrl N</span>
       </button>
 
-      <nav class="side-nav">
+      <nav class="side-nav" data-nx-slot="sidebar.nav">
         <button class="nav-item active" data-view="chat" data-i18n-aria="对话" aria-label="对话">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 7.5A3.5 3.5 0 0 1 7.5 4h9A3.5 3.5 0 0 1 20 7.5v6a3.5 3.5 0 0 1-3.5 3.5H9l-4 3v-3.2A3.5 3.5 0 0 1 4 13.5z"/>
@@ -88,12 +88,12 @@
           <div class="side-sort-sep"></div>
           <button class="side-sort-row" type="button" data-sort="workspace"><span data-i18n="工作区分类">工作区分类</span><span class="side-sort-check"></span></button>
         </div>
-        <div class="side-list" id="sideSessions">
+        <div class="side-list" id="sideSessions" data-nx-slot="sidebar.sessions">
           <div class="side-empty" data-i18n="还没有对话">还没有对话</div>
         </div>
       </div>
 
-      <div class="side-foot">
+      <div class="side-foot" data-nx-slot="sidebar.footer">
         <button class="side-mode" id="sideModeBtn" data-i18n-title="切换运行模式" title="切换运行模式">
           <span class="side-mode-dot"></span>
           <span class="side-mode-text" data-i18n="受限制">受限制</span>
@@ -103,17 +103,14 @@
             <circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>
           </svg>
         </button>
-        <div class="avatar" id="modeAvatar" data-i18n-title="当前状态" title="当前状态">
-          <span class="avatar-mark"></span><i class="avatar-status"></i>
-        </div>
       </div>
 
       <div class="side-gooey" id="sideGooey"></div>
     </aside>
 
     <main class="main">
-      <header class="topbar" id="topbar">
-        <div class="topbar-left">
+      <header class="topbar" id="topbar" data-nx-slot="app.topbar">
+        <div class="topbar-left" data-nx-slot="topbar.left">
           <button class="icon-btn" id="sidebarToggle" data-i18n-title="展开侧栏（Ctrl+B）" title="展开侧栏（Ctrl+B）" data-i18n-aria="展开侧栏" aria-label="展开侧栏">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>
@@ -129,9 +126,9 @@
               <span id="wsChipName" data-i18n="选择工作区">选择工作区</span>
             </button>
           </div>
-          <div class="plugin-bar" id="pluginBar" hidden></div>
+          <div class="plugin-bar" id="pluginBar" data-nx-slot="topbar.pluginbar" hidden></div>
         </div>
-        <div class="topbar-actions">
+        <div class="topbar-actions" data-nx-slot="topbar.actions">
           <button class="icon-btn" id="rpToggle" data-i18n-title="文件面板" title="文件面板" data-i18n-aria="文件面板" aria-label="文件面板">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M15 4.5v15"/>
@@ -159,10 +156,10 @@
 
       <div class="plugin-window-layer" id="pluginWindowLayer"></div>
 
-      <section class="view" id="viewChat">
+      <section class="view" id="viewChat" data-nx-slot="view.chat">
         <div class="messages" id="messages">
-          <div class="thread" id="thread">
-            <div class="empty" id="empty">
+          <div class="thread" id="thread" data-nx-slot="chat.thread">
+            <div class="empty" id="empty" data-nx-slot="chat.empty">
               <div class="empty-mark">
                 <span class="mark-ring"></span><span class="mark-dot"></span>
               </div>
@@ -174,12 +171,12 @@
         </div>
 
         <div class="composer-wrap">
-          <div class="composer" id="composer">
+          <div class="composer" id="composer" data-nx-slot="composer">
             <canvas class="prompt-bar__light" id="composerLight" width="896" height="200" aria-hidden="true"></canvas>
             <div class="skill-bar" id="skillBar" hidden></div>
             <div class="attach-bar" id="attachmentBar" hidden></div>
             <textarea id="input" rows="1" data-i18n-placeholder="说说你想做什么…（/ 命令，@ 引用文件）" placeholder="说说你想做什么…（/ 命令，@ 引用文件）" spellcheck="false"></textarea>
-            <div class="composer-actions">
+            <div class="composer-actions" data-nx-slot="composer.actions">
               <button class="icon-btn plus" id="plusBtn" data-i18n-title="添加文件或截图" title="添加文件或截图" data-i18n-aria="添加" aria-label="添加">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
               </button>
@@ -230,7 +227,7 @@
               </button>
             </div>
 
-            <div class="pop-menu plus-menu" id="plusMenu" hidden>
+            <div class="pop-menu plus-menu" id="plusMenu" data-nx-slot="composer.plus-menu" hidden>
               <div class="menu-title" id="plusSkillTitle" data-i18n="技能" hidden>技能</div>
               <div id="plusSkillList"></div>
               <div class="menu-sep" id="plusSkillSep" hidden></div>
@@ -275,26 +272,26 @@
         </div>
       </section>
 
-      <section class="view" id="viewHistory" hidden>
+      <section class="view" id="viewHistory" data-nx-slot="view.history" hidden>
         <div class="history-head">
-          <div class="seg" id="histTabs">
+          <div class="seg" id="histTabs" data-nx-slot="history.tabs">
             <button class="seg-btn active" data-kind="sessions">对话</button>
             <button class="seg-btn" data-kind="files">文件</button>
             <button class="seg-btn" data-kind="tools">排查记录</button>
             <button class="seg-btn" data-kind="schedules">定时任务</button>
           </div>
         </div>
-        <div class="history-list" id="historyList"></div>
+        <div class="history-list" id="historyList" data-nx-slot="history.list"></div>
       </section>
 
-      <section class="view" id="viewSettings" hidden>
+      <section class="view" id="viewSettings" data-nx-slot="view.settings" hidden>
         <div class="settings-layout">
           <div class="settings-side">
-          <div class="settings-search">
+          <div class="settings-search" data-nx-slot="settings.search">
             <input id="settingsSearch" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="搜索设置项" placeholder="搜索设置项">
             <div class="settings-search-results" id="settingsSearchResults" hidden></div>
           </div>
-          <nav class="settings-nav" id="settingsNav">
+          <nav class="settings-nav" id="settingsNav" data-nx-slot="settings.nav">
             <button class="settings-nav-item active" data-target="groupAccount" data-i18n="账号与语言">账号与语言</button>
             <button class="settings-nav-item" data-target="groupModel" data-i18n="模型与 API">模型与 API</button>
             <button class="settings-nav-item" data-target="groupSkills" data-i18n="技能与提示词">技能与提示词</button>
@@ -309,8 +306,8 @@
           </nav>
           </div>
           <div class="settings" id="settingsBody">
-            <div class="settings-pages">
-            <section class="settings-page" data-page="groupAccount">
+            <div class="settings-pages" data-nx-slot="settings.body">
+            <section class="settings-page" data-page="groupAccount" data-nx-slot="settings.page.account">
               <div class="settings-head">
                 <div class="settings-title" data-i18n="账号与语言">账号与语言</div>
                 <div class="settings-sub" data-i18n="你的称呼、助手名称与界面语言">你的称呼、助手名称与界面语言</div>
@@ -352,7 +349,7 @@
             </div>
             </section>
 
-            <section class="settings-page" data-page="groupModel" hidden>
+            <section class="settings-page" data-page="groupModel" data-nx-slot="settings.page.model" hidden>
               <div class="settings-head">
                 <div class="settings-title" data-i18n="模型与 API">模型与 API</div>
                 <div class="settings-sub" data-i18n="可同时配置多家厂商，主界面随时切换模型">可同时配置多家厂商，主界面随时切换模型</div>
@@ -465,7 +462,7 @@
             </div>
             </section>
 
-            <section class="settings-page" data-page="groupSkills" hidden>
+            <section class="settings-page" data-page="groupSkills" data-nx-slot="settings.page.skills" hidden>
               <div class="settings-head">
                 <div class="settings-title" data-i18n="技能与提示词">技能与提示词</div>
                 <div class="settings-sub" data-i18n="技能是一段可复用的工作方法：用 / 调用，也可以让模型按描述自动匹配">技能是一段可复用的工作方法：用 / 调用，也可以让模型按描述自动匹配</div>
@@ -509,7 +506,7 @@
               </div>
             </section>
 
-            <section class="settings-page" data-page="groupPlugins" hidden>
+            <section class="settings-page" data-page="groupPlugins" data-nx-slot="settings.page.plugins" hidden>
               <div class="settings-head">
                 <div class="settings-title" data-i18n="插件">插件</div>
                 <div class="settings-sub" data-i18n="把插件文件夹或 .zip 放进 Plugins 目录，几秒内自动加载；工具、技能、提示词、命令、面板与主界面改动都可以由插件提供">把插件文件夹或 .zip 放进 Plugins 目录，几秒内自动加载；工具、技能、提示词、命令、面板与主界面改动都可以由插件提供</div>
@@ -564,7 +561,7 @@
               </div>
             </section>
 
-            <section class="settings-page" data-page="groupMemory" hidden>
+            <section class="settings-page" data-page="groupMemory" data-nx-slot="settings.page.memory" hidden>
               <div class="settings-head">
                 <div class="settings-title" data-i18n="记忆">记忆</div>
                 <div class="settings-sub" data-i18n="模型会把你明确说过的偏好记在这里，下次对话自动带上">模型会把你明确说过的偏好记在这里，下次对话自动带上</div>
@@ -589,7 +586,7 @@
               </div>
             </section>
 
-            <section class="settings-page" data-page="groupMode" hidden>
+            <section class="settings-page" data-page="groupMode" data-nx-slot="settings.page.mode" hidden>
               <div class="settings-head">
                 <div class="settings-title" data-i18n="运行时模式">运行时模式</div>
                 <div class="settings-sub" data-i18n="决定我能做多少事、哪些操作需要你确认">决定我能做多少事、哪些操作需要你确认</div>
@@ -607,7 +604,7 @@
             </div>
             </section>
 
-            <section class="settings-page" data-page="groupShortcut" hidden>
+            <section class="settings-page" data-page="groupShortcut" data-nx-slot="settings.page.shortcut" hidden>
               <div class="settings-head">
                 <div class="settings-title" data-i18n="快捷键与启动">快捷键与启动</div>
                 <div class="settings-sub" data-i18n="唤起方式、语音模型与开机启动">唤起方式、语音模型与开机启动</div>
@@ -638,7 +635,7 @@
             </div>
             </section>
 
-            <section class="settings-page" data-page="groupNotifyLook" hidden>
+            <section class="settings-page" data-page="groupNotifyLook" data-nx-slot="settings.page.appearance" hidden>
               <div class="settings-head">
                 <div class="settings-title" data-i18n="通知与外观">通知与外观</div>
                 <div class="settings-sub" data-i18n="提醒、主题与强调色">提醒、主题与强调色</div>
@@ -668,7 +665,7 @@
             </div>
             </section>
 
-            <section class="settings-page" data-page="groupFiles" hidden>
+            <section class="settings-page" data-page="groupFiles" data-nx-slot="settings.page.files" hidden>
               <div class="settings-head">
                 <div class="settings-title" data-i18n="文件与数据">文件与数据</div>
                 <div class="settings-sub" data-i18n="数据统计、备份迁移与输出目录">数据统计、备份迁移与输出目录</div>
@@ -764,7 +761,7 @@
               </div>
             </section>
 
-            <section class="settings-page" data-page="groupPerf" hidden>
+            <section class="settings-page" data-page="groupPerf" data-nx-slot="settings.page.perf" hidden>
               <div class="settings-head">
                 <div class="settings-title" data-i18n="性能">性能</div>
                 <div class="settings-sub" data-i18n="后端、整个应用与系统的实时占用">后端、整个应用与系统的实时占用</div>
@@ -842,7 +839,7 @@
             </div>
             </section>
 
-            <section class="settings-page" data-page="groupAbout" hidden>
+            <section class="settings-page" data-page="groupAbout" data-nx-slot="settings.page.about" hidden>
               <div class="settings-head">
                 <div class="settings-title" data-i18n="关于与更新">关于与更新</div>
                 <div class="settings-sub" data-i18n="版本、数据目录与更新">版本、数据目录与更新</div>
@@ -879,8 +876,8 @@
           </div>
         </div>
       </section>
-      <section class="view computer-workspace" id="viewComputer" hidden>
-        <header class="computer-head">
+      <section class="view computer-workspace" id="viewComputer" data-nx-slot="view.computer" hidden>
+        <header class="computer-head" data-nx-slot="computer.head">
           <div class="computer-head-left">
             <span class="computer-mark" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="11.5" rx="2.6" opacity=".55"/><rect x="8" y="6.4" width="8" height="2.8" rx="1.4" fill="currentColor" stroke="none"/><path d="M9 19.5h6M12 16v3.5" opacity=".8"/></svg>
@@ -900,9 +897,9 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V6.5A2.5 2.5 0 0 1 6.5 4H9M15 4h2.5A2.5 2.5 0 0 1 20 6.5V9M20 15v2.5a2.5 2.5 0 0 1-2.5 2.5H15M9 20H6.5A2.5 2.5 0 0 1 4 17.5V15M8 12h8M12 8v8"/></svg>
               <span data-i18n="压缩上下文">压缩上下文</span>
             </button>
-            <button class="btn ghost sm" id="computerClearBtn" type="button" data-i18n-title="清空电脑控制记录" title="清空电脑控制记录">
+            <button class="btn ghost sm" id="computerClearBtn" type="button" data-i18n-title="清空当前上下文" title="清空当前上下文">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M9.5 7V4.8h5V7M7 7l.8 12.2h8.4L17 7M10 11v4.6M14 11v4.6"/></svg>
-              <span data-i18n="清空记录">清空记录</span>
+              <span data-i18n="清空当前上下文">清空当前上下文</span>
             </button>
           </div>
         </header>
@@ -918,13 +915,21 @@
               <strong data-i18n="灵动岛 · 电脑控制">灵动岛 · 电脑控制</strong>
               <span data-i18n="点击这里或屏幕顶部的灵动岛开始说话；按 Esc 可随时接管电脑。">点击这里或屏幕顶部的灵动岛开始说话；按 Esc 可随时接管电脑。</span>
             </div>
+            <div class="nx-slot-island" data-nx-slot="computer.island"></div>
+            <div class="computer-vp-banner" id="computerVoiceprintBanner" hidden>
+              <div class="computer-vp-banner__text">
+                <b id="computerVoiceprintBannerTitle" data-i18n="还没有录入您的声纹">还没有录入您的声纹</b>
+                <span id="computerVoiceprintBannerDesc" data-i18n="录入核心用户声纹后，只识别您的声音，自动过滤其他人说话">录入核心用户声纹后，只识别您的声音，自动过滤其他人说话</span>
+              </div>
+              <button class="btn primary sm" id="computerVoiceprintStartBtn" type="button" data-i18n="开始，录入您的声纹">开始，录入您的声纹</button>
+            </div>
             <div class="computer-live" id="computerLive" hidden><span class="computer-live__dot"></span><span id="computerLiveText"></span></div>
           </div>
-          <div class="computer-tabs" role="tablist">
+          <div class="computer-tabs" role="tablist" data-nx-slot="computer.tabs">
             <button class="computer-tab is-active" type="button" role="tab" data-ctab="settings" aria-selected="true" data-i18n="组件设置">组件设置</button>
             <button class="computer-tab" type="button" role="tab" data-ctab="history" aria-selected="false" data-i18n="历史对话">历史对话</button>
           </div>
-          <div class="computer-panel computer-settings" id="computerPanelSettings" role="tabpanel">
+          <div class="computer-panel computer-settings" id="computerPanelSettings" data-nx-slot="computer.settings" role="tabpanel">
             <div class="computer-card">
               <div class="computer-card-head">
                 <b data-i18n="灵动岛外观">灵动岛外观</b>
@@ -933,6 +938,9 @@
               <div class="computer-field">
                 <span class="computer-field-label" data-i18n="波浪颜色">波浪颜色</span>
                 <div class="wave-swatches" id="computerWaveSwatches"></div>
+              </div>
+              <div class="computer-switch-list">
+                <label class="computer-switch"><span><b data-i18n="关闭窗口透明化">关闭窗口透明化</b><em data-i18n="默认开启：关闭抓屏排除，让录屏与截图软件可捕获桌面与灵动岛；关闭后灵动岛重新从录屏中隐藏">默认开启：关闭抓屏排除，让录屏与截图软件可捕获桌面与灵动岛；关闭后灵动岛重新从录屏中隐藏</em></span><input id="computerIslandRecording" type="checkbox"></label>
               </div>
             </div>
             <div class="computer-card">
@@ -955,6 +963,23 @@
                 <label class="computer-switch"><span><b data-i18n="文件写入">文件写入</b><em data-i18n="新建、修改、删除文件与办公文档">新建、修改、删除文件与办公文档</em></span><input id="permFsWrite" type="checkbox"></label>
                 <label class="computer-switch"><span><b data-i18n="命令执行">命令执行</b><em data-i18n="运行命令行与脚本">运行命令行与脚本</em></span><input id="permShell" type="checkbox"></label>
                 <label class="computer-switch"><span><b data-i18n="联网搜索">联网搜索</b><em data-i18n="搜索网页与抓取网页正文">搜索网页与抓取网页正文</em></span><input id="permWeb" type="checkbox"></label>
+              </div>
+            </div>
+            <div class="computer-card">
+              <div class="computer-card-head">
+                <b data-i18n="声纹门控">声纹门控</b>
+                <span data-i18n="只识别核心用户的声音，过滤其他人说话与杂音">只识别核心用户的声音，过滤其他人说话与杂音</span>
+              </div>
+              <div class="computer-switch-list">
+                <label class="computer-switch"><span><b data-i18n="只识别我的声音">只识别我的声音</b><em data-i18n="用声纹指纹验证说话人，只响应核心用户的指令、唤醒与打断">用声纹指纹验证说话人，只响应核心用户的指令、唤醒与打断</em></span><input id="computerVoiceprintEnabled" type="checkbox"></label>
+              </div>
+              <div class="computer-field">
+                <span class="computer-field-label" data-i18n="声纹指纹">声纹指纹</span>
+                <span class="computer-voiceprint-status" id="computerVoiceprintStatus"></span>
+              </div>
+              <div class="computer-voiceprint-actions">
+                <button class="btn ghost" id="computerVoiceprintEnroll" type="button" data-i18n="开始，录入您的声纹">开始，录入您的声纹</button>
+                <button class="btn ghost" id="computerVoiceprintClear" type="button" data-i18n="清除声纹">清除声纹</button>
               </div>
             </div>
             <div class="computer-card">
@@ -984,7 +1009,7 @@
               </div>
             </div>
           </div>
-          <div class="computer-panel computer-history" id="computerPanelHistory" role="tabpanel" hidden>
+          <div class="computer-panel computer-history" id="computerPanelHistory" data-nx-slot="computer.history" role="tabpanel" hidden>
             <div class="computer-log-wrap">
               <div class="computer-log-head">
                 <span data-i18n="控制记录">控制记录</span>
@@ -1001,15 +1026,163 @@
               </div>
             </div>
           </div>
-          <div class="computer-composer">
+          <div class="computer-composer" data-nx-slot="computer.composer">
             <textarea id="computerInput" rows="1" placeholder="输入指令，例如：打开记事本 / 帮我查一下今天的天气（Enter 发送）" data-i18n-placeholder="输入指令，例如：打开记事本 / 帮我查一下今天的天气（Enter 发送）"></textarea>
             <button class="btn ghost" id="computerStopBtn" type="button" hidden data-i18n="停止">停止</button>
             <button class="btn primary" id="computerSendBtn" type="button" data-i18n="发送">发送</button>
           </div>
         </div>
       </section>
-      <div class="plan-workspace" id="planWorkspace" hidden aria-hidden="true" role="region" aria-labelledby="planTitle">
-    <header class="plan-head">
+      <section class="view team-workspace" id="viewTeam" data-nx-slot="view.team" hidden>
+        <div class="team-layout">
+          <aside class="team-sidepanel" data-nx-slot="team.sidepanel">
+            <div class="team-side-head">
+              <span class="team-badge">Agent Team</span>
+            </div>
+            <div class="team-side-roster" id="teamSideRoster" hidden>
+              <div class="team-side-team-info">
+                <b id="teamSideName"></b>
+                <span id="teamSideGoal"></span>
+              </div>
+              <div class="team-roster" id="teamRoster" data-nx-slot="team.roster"></div>
+            </div>
+            <div class="team-side-empty" id="teamSideEmpty" hidden>
+              <b data-i18n="还没有团队">还没有团队</b>
+              <span data-i18n="在右侧完成几个问题后，队长会组建团队，成员会显示在这里，点击即可单独对话。">在右侧完成几个问题后，队长会组建团队，成员会显示在这里，点击即可单独对话。</span>
+            </div>
+          </aside>
+          <div class="team-mainpanel">
+            <div class="team-captain-stage" id="teamCaptainStage">
+              <div class="team-onboarding" id="teamOnboarding" data-nx-slot="team.onboarding">
+                <div class="team-chat-pane">
+                  <div class="team-chat-head">
+                    <div>
+                      <b data-i18n="队长">队长</b>
+                      <span data-i18n="组建团队前，先回答几个问题">组建团队前，先回答几个问题</span>
+                    </div>
+                  </div>
+                  <div class="team-chat-messages" id="teamOnboardMessages"></div>
+                </div>
+              </div>
+              <div class="team-built" id="teamBuilt" hidden>
+                <div class="team-built-head">
+                  <div class="team-built-info">
+                    <b id="teamBuiltName"></b>
+                    <span id="teamBuiltGoal"></span>
+                  </div>
+                </div>
+                <div class="team-built-body" id="teamCaptainPane" data-nx-slot="team.captain">
+                  <div class="team-chat-pane">
+                    <div class="team-chat-head">
+                      <div><b id="teamChatTitle" data-i18n="队长">队长</b><span id="teamChatSub"></span></div>
+                      <span class="team-brainstorm-badge" id="teamBrainstormBadge" hidden data-i18n="头脑风暴 · 规划模式">头脑风暴 · 规划模式</span>
+                    </div>
+                    <div class="team-chat-messages" id="teamChatMessages"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="composer-wrap team-composer-wrap" id="teamComposerWrap">
+                <div class="composer" id="teamComposer" data-nx-slot="team.composer">
+                  <canvas class="prompt-bar__light" id="teamComposerLight" width="896" height="200" aria-hidden="true"></canvas>
+                  <div class="skill-bar" id="teamSkillBar" hidden></div>
+                  <div class="attach-bar" id="teamAttachmentBar" hidden></div>
+                  <textarea id="teamChatInput" rows="1" spellcheck="false" placeholder="和队长或员工 Agent 说话…" data-i18n-placeholder="和队长或员工 Agent 说话…"></textarea>
+                  <div class="composer-actions" data-nx-slot="team.composer.actions">
+                    <button class="icon-btn plus" id="teamPlusBtn" type="button" data-i18n-title="添加文件或截图" title="添加文件或截图" data-i18n-aria="添加" aria-label="添加">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                    </button>
+                    <button class="quick-pill" id="teamModelPill" type="button" data-i18n-title="模型与思考等级" title="模型与思考等级">
+                      <img class="pill-icon" id="teamModelPillIcon" alt="" hidden>
+                      <span id="teamModelPillText">DeepSeek Flash</span>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10l5 5 5-5"/></svg>
+                    </button>
+                    <button class="effort-pick" id="teamEffortBtn" type="button" data-i18n-title="思考等级" title="思考等级" aria-haspopup="dialog" aria-expanded="false" aria-label="思考等级">
+                      <span id="teamEffortBtnText">High</span>
+                    </button>
+                    <span class="composer-divider"></span>
+                    <button class="voice-pill" id="teamVoiceBtn" type="button" data-state="idle" aria-pressed="false" data-i18n-title="语音输入（本地识别）" title="语音输入（本地识别）" data-i18n-aria="语音输入" aria-label="语音输入">
+                      <span class="voice-pill__capsule" aria-hidden="true"></span>
+                      <canvas class="voice-pill__wave" id="teamVoiceWave" aria-hidden="true"></canvas>
+                      <span class="voice-pill__cancel" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6C15 6 9.00001 10.4189 9 12C8.99999 13.5812 15 18 15 18"/></svg>
+                        <span data-i18n="取消">取消</span>
+                      </span>
+                      <span class="voice-pill__time" id="teamVoiceTime" aria-hidden="true">0:00</span>
+                      <span class="voice-pill__glyph">
+                        <span class="voice-pill__mic">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M7 6.5C7 4.01472 9.01472 2 11.5 2C13.9853 2 16 4.01472 16 6.5V11.5C16 13.9853 13.9853 16 11.5 16C9.01472 16 7 13.9853 7 11.5V6.5Z"/>
+                            <path d="M11.5 19H11.0828C7.57267 19 4.57706 16.4623 4 13M11.5 19H11.9172C15.4273 19 18.4229 16.4623 19 13M11.5 19V22"/>
+                          </svg>
+                        </span>
+                        <span class="voice-pill__stop" aria-hidden="true"></span>
+                      </span>
+                    </button>
+                    <button class="icon-btn soft" id="teamShotBtn" type="button" data-i18n-title="截图提问" title="截图提问" data-i18n-aria="截图提问" aria-label="截图提问">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1-1.6h6.6l1 1.6h1.2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/>
+                        <circle cx="12" cy="12.5" r="3.2"/>
+                      </svg>
+                    </button>
+                    <button class="icon-btn soft" id="teamRegionBtn" type="button" data-i18n-title="区域截图" title="区域截图" data-i18n-aria="区域截图" aria-label="区域截图">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2.4"/>
+                        <path d="M8 2v4M16 2v4M8 18v4M16 18v4M2 8h4M18 8h4M2 16h4M18 16h4"/>
+                      </svg>
+                    </button>
+                    <span class="composer-spacer"></span>
+                    <button class="send-btn" id="teamChatSendBtn" type="button" data-i18n-title="发送（Enter）" title="发送（Enter）" data-i18n-aria="发送" aria-label="发送">
+                      <svg class="prompt-bar__glyph" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 4L19 11L12.35 11L12.35 20L11.65 20L11.65 11L5 11Z"></path>
+                      </svg>
+                    </button>
+                  </div>
+                  <div class="pop-menu plus-menu" id="teamPlusMenu" hidden>
+                    <div class="menu-title" data-i18n="技能">技能</div>
+                    <div id="teamPlusSkillList">
+                      <button type="button" class="menu-row" id="teamBrainstormSkill" title="加入后与队长一起逐步想方案（规划模式）">
+                        <span class="trig-icon">✦</span>
+                        <span data-i18n="头脑风暴">头脑风暴</span>
+                        <b class="menu-check"></b>
+                      </button>
+                    </div>
+                    <div class="menu-sep"></div>
+                    <button class="menu-row" data-act="file">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
+                      <span data-i18n="引用本地文件…">引用本地文件…</span>
+                    </button>
+                    <button class="menu-row" data-act="shot">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1-1.6h6.6l1 1.6h1.2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
+                      <span data-i18n="截取整个屏幕">截取整个屏幕</span>
+                    </button>
+                    <button class="menu-row" data-act="region">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2.4"/><path d="M8 2v4M16 2v4M8 18v4M16 18v4M2 8h4M18 8h4M2 16h4M18 16h4"/></svg>
+                      <span data-i18n="框选屏幕区域">框选屏幕区域</span>
+                    </button>
+                  </div>
+                  <div class="pop-menu model-menu" id="teamModelMenu" hidden>
+                    <div class="menu-title" data-i18n="模型">模型</div>
+                    <div id="teamModelMenuList" class="model-menu-list"></div>
+                  </div>
+                  <div class="prompt-bar__menu effort-menu" id="teamEffortMenu" hidden role="dialog" aria-label="思考等级" aria-modal="false">
+                    <div class="prompt-bar__level"><span id="teamEffortLevel">High</span></div>
+                    <div class="prompt-bar__effort-track" id="teamEffortTrack" role="slider" tabindex="0"
+                         aria-label="思考等级" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0" aria-valuetext="High">
+                      <span class="prompt-bar__rail">
+                        <span class="prompt-bar__fill"><span class="prompt-bar__tint" id="teamEffortTint"></span></span>
+                        <span class="prompt-bar__thumb"></span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div class="composer-status" id="teamComposerStatus"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <div class="plan-workspace" id="planWorkspace" data-nx-slot="view.plan" hidden aria-hidden="true" role="region" aria-labelledby="planTitle">
+    <header class="plan-head" data-nx-slot="plan.toolbar">
       <div class="plan-head-left">
         <span class="plan-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.6A2.6 2.6 0 0 1 7.1 4h5.8l3.6 3.6v9.8a2.6 2.6 0 0 1-2.6 2.6H7.1a2.6 2.6 0 0 1-2.6-2.6z" opacity=".55"/><path d="M12.8 4.2v3.4a1 1 0 0 0 1 1h3.2" opacity=".8"/><path d="M7.4 11.2h4.9M7.4 14.4h3.1" opacity=".9"/><path d="M18.3 10.3l.82 1.98 1.98.82-1.98.82-.82 1.98-.82-1.98-1.98-.82 1.98-.82z" fill="currentColor" stroke="none"/></svg>
@@ -1072,16 +1245,16 @@
         <div class="plan-orb-hint" id="orbPlanHint" data-i18n="点击说话，或直接打字">点击说话，或直接打字</div>
       </div>
       <div class="plan-scroll" id="planScroll">
-        <div class="plan-hero" id="planHero">
+        <div class="plan-hero" id="planHero" data-nx-slot="plan.hero">
           <h1 data-i18n="先聊几句，把要做的事想清楚">先聊几句，把要做的事想清楚</h1>
           <p class="plan-hero-desc" data-i18n="这里只做规划，不执行操作。和模型逐项审查需求、确认方案并生成三份规划文档；带入主对话时只带文档，不带入这里的对话上下文。">这里只做规划，不执行操作。和模型逐项审查需求、确认方案并生成三份规划文档；带入主对话时只带文档，不带入这里的对话上下文。</p>
-          <div class="plan-suggestions" id="planSuggestions"></div>
+          <div class="plan-suggestions" id="planSuggestions" data-nx-slot="plan.suggestions"></div>
         </div>
-        <div class="plan-thread" id="planThread" hidden></div>
+        <div class="plan-thread" id="planThread" data-nx-slot="plan.thread" hidden></div>
       </div>
     </main>
     <footer class="plan-composer-wrap">
-      <div class="plan-composer">
+      <div class="plan-composer" data-nx-slot="plan.composer">
         <textarea id="planInput" rows="1" spellcheck="false" data-i18n-placeholder="说说你想做什么，先一起把思路理清…" placeholder="说说你想做什么，先一起把思路理清…"></textarea>
         <div class="plan-composer-actions">
           <span class="plan-composer-hint" data-i18n="规划只用于对话梳理，不会执行任何操作">规划只用于对话梳理，不会执行任何操作</span>
@@ -1098,19 +1271,19 @@
   </div>
     </main>
 
-    <aside class="rightpanel" id="rightPanel" hidden>
+    <aside class="rightpanel" id="rightPanel" data-nx-slot="right.panel" hidden>
       <div class="rp-resizer" id="rpResizer" role="separator" tabindex="0"
            data-i18n-title="拖动调整面板宽度（双击恢复默认）"
            data-i18n-aria="调整面板宽度" aria-label="调整面板宽度" aria-orientation="vertical"></div>
       <div class="rp-tabs">
-        <div class="rp-tabs-scroll" id="rpTabs"></div>
+        <div class="rp-tabs-scroll" id="rpTabs" data-nx-slot="right.tabs"></div>
         <button class="rp-tab-add" id="rpTabAdd" data-i18n-title="新建标签页" title="新建标签页" data-i18n-aria="新建标签页" aria-label="新建标签页">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3.4v9.2M3.4 8h9.2"/></svg>
         </button>
         <button class="icon-btn rp-panel-close" id="rpClose" data-i18n-title="关闭面板" title="关闭面板" data-i18n-aria="关闭面板" aria-label="关闭面板">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>
         </button>
-        <div class="rp-menu" id="rpTabMenu" hidden>
+        <div class="rp-menu" id="rpTabMenu" data-nx-slot="right.menu" hidden>
           <button class="rp-menu-item" data-kind="sandbox">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.8" width="12" height="9.2" rx="1.6"/><path d="M5.4 14h5.2M8 12v2"/><path d="m6.2 6 2.1 1.6L6.2 9.2"/></svg>
             <span data-i18n="模型电脑">模型电脑</span>
@@ -1131,13 +1304,9 @@
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.4" y="2.4" width="4.8" height="4.8" rx="1.2"/><rect x="8.8" y="2.4" width="4.8" height="4.8" rx="1.2"/><rect x="2.4" y="8.8" width="4.8" height="4.8" rx="1.2"/><path d="M11.2 8.9v4.5M8.95 11.15h4.5"/></svg>
             <span>插件</span>
           </button>
-          <button class="rp-menu-item" data-kind="team">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5.4" r="2.2"/><path d="M2.2 13c.4-2 1.9-3.2 3.8-3.2s3.4 1.2 3.8 3.2"/><circle cx="11.2" cy="6.2" r="1.7"/><path d="M10.6 9.9c1.7.1 2.9 1.1 3.2 2.9"/></svg>
-            <span>Agent Team</span>
-          </button>
         </div>
       </div>
-      <div class="rp-views" id="rpViews">
+      <div class="rp-views" id="rpViews" data-nx-slot="right.views">
       <section class="rp-view active" id="rpViewEditor" data-kind="editor">
       <div class="rp-preview" id="rpPreview">
         <div class="rp-preview-head" id="rpPreviewHead" hidden>
@@ -1484,6 +1653,7 @@
   <script src="assets/voice-pill.js"></script>
   <script src="assets/context-meter.js"></script>
   <script src="assets/glide-select.js"></script>
+  <script src="assets/slots.js"></script>
   <script src="assets/app.js"></script>
 </body>
 </html>

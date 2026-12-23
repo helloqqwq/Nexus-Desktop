@@ -8,14 +8,23 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ... import __version__ as NEXUS_VERSION
+from .surfaces import (
+    MAX_CONTRIB_ITEMS,
+    MAX_SURFACE_CSS,
+    MAX_SURFACE_HTML,
+    MAX_SURFACE_JS,
+    get_surface,
+)
 
 API_VERSION = 1
 ID_RE = re.compile(r"^[a-z][a-z0-9_.-]{1,63}$")
 TOOL_RE = re.compile(r"^[a-z][a-z0-9_]{1,48}$")
 COMMAND_RE = re.compile(r"^[a-z][a-z0-9_-]{1,48}$")
 PANEL_RE = re.compile(r"^[a-z][a-z0-9_-]{0,48}$")
+CONTRIB_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,40}$")
 
-PERMISSIONS = {"tools", "skills", "prompts", "commands", "panels", "hooks", "ui"}
+PERMISSIONS = {"tools", "skills", "prompts", "commands", "panels", "hooks", "ui",
+               "surfaces", "team"}
 HOOK_EVENTS = {
     "turn_start", "turn_end", "tool_pre", "tool_post",
     "tool_start", "tool_end", "assistant_done", "error",
@@ -26,6 +35,20 @@ MAX_TOOL_DESC = 4000
 MAX_PROMPT_BODY = 20000
 MAX_UI_ASSET = 512 * 1024
 MAX_UI_TOTAL = 1024 * 1024
+MAX_CONTRIB_TOTAL = 1024 * 1024
+
+
+def _empty_contributions() -> dict:
+    return {
+        "surfaces": [],
+        "settings": [],
+        "composer_actions": [],
+        "island_actions": [],
+        "right_tabs": [],
+        "team_presets": [],
+        "tool_groups": [],
+        "issues": [],
+    }
 
 
 class PluginError(Exception):
@@ -289,6 +312,230 @@ def _normalize_ui(root: Path, raw) -> list[dict]:
     return out
 
 
+def _contrib_asset(root: Path, item: dict, key: str, limit: int,
+                   budget: list[int], issues: list[str], where: str) -> str:
+    """读取贡献项里的 html/css/js：支持内联字段与 *file 文件路径。"""
+    text = item.get(key)
+    if text is None:
+        raw_file = item.get(f"{key}_file")
+        if raw_file:
+            if ".." in str(raw_file).replace("\\", "/").split("/"):
+                issues.append(f"{where}：{key}_file 路径不合法")
+                return ""
+            path = root / str(raw_file)
+            try:
+                path = path.resolve()
+                path.relative_to(root.resolve())
+            except (OSError, ValueError):
+                issues.append(f"{where}：{key}_file 越出插件目录")
+                return ""
+            if not path.is_file():
+                issues.append(f"{where}：找不到 {raw_file}")
+                return ""
+            try:
+                text = path.read_text(encoding="utf-8-sig", errors="replace")
+            except OSError:
+                issues.append(f"{where}：读取 {raw_file} 失败")
+                return ""
+    text = str(text or "")
+    if len(text) > limit:
+        issues.append(f"{where}：{key} 超过 {limit // 1024}KB，已忽略")
+        return ""
+    budget[0] -= len(text)
+    if budget[0] < 0:
+        issues.append(f"{where}：贡献资源合计超过 {MAX_CONTRIB_TOTAL // 1024}KB，已忽略")
+        return ""
+    return text
+
+
+def _contrib_id(item: dict, fallback: str) -> str:
+    raw = str(item.get("id") or fallback or "").strip().lower()
+    raw = re.sub(r"[^a-z0-9_-]+", "-", raw).strip("-")
+    if not raw or not re.match(r"^[a-z]", raw):
+        raw = "item-" + hashlib.md5(str(item).encode("utf-8")).hexdigest()[:6]
+    return raw[:41]
+
+
+def _normalize_contributions(root: Path, raw) -> dict:
+    """解析 contributions 声明；不合法的条目跳过并记录原因，不影响插件其余能力。"""
+    out = _empty_contributions()
+    issues: list[str] = out["issues"]
+    if not isinstance(raw, dict):
+        return out
+    budget = [MAX_CONTRIB_TOTAL]
+
+    surfaces = raw.get("surfaces")
+    for idx, item in enumerate(surfaces if isinstance(surfaces, list) else []):
+        if len(out["surfaces"]) >= MAX_CONTRIB_ITEMS:
+            issues.append("surfaces 条目超过上限，其余已忽略")
+            break
+        if not isinstance(item, dict):
+            continue
+        sid = str(item.get("surface") or "").strip()
+        where = f"surfaces[{idx}]({sid or '?'})"
+        surface = get_surface(sid)
+        if surface is None:
+            issues.append(f"{where}：未知表面，请先用 plugin_surface 查询")
+            continue
+        action = str(item.get("action") or "append").strip().lower()
+        if action not in surface["actions"]:
+            issues.append(f"{where}：该表面不支持 {action}（可用：{'/'.join(surface['actions'])}）")
+            continue
+        if action in ("replace", "hide") and not bool(item.get("override")):
+            issues.append(f"{where}：{action} 内置表面需要显式声明 override=true")
+            continue
+        html = _contrib_asset(root, item, "html", MAX_SURFACE_HTML, budget, issues, where)
+        css = _contrib_asset(root, item, "css", MAX_SURFACE_CSS, budget, issues, where)
+        js = _contrib_asset(root, item, "js", MAX_SURFACE_JS, budget, issues, where)
+        if not html.strip() and not js.strip() and action != "hide":
+            issues.append(f"{where}：缺少 html 或 js")
+            continue
+        out["surfaces"].append({
+            "surface": sid,
+            "id": _contrib_id(item, f"block-{idx}"),
+            "action": action,
+            "title": _text(item.get("title"), 60),
+            "html": html,
+            "css": css,
+            "js": js,
+            "override": bool(item.get("override")),
+        })
+
+    settings = raw.get("settings")
+    for idx, item in enumerate(settings if isinstance(settings, list) else []):
+        if len(out["settings"]) >= MAX_CONTRIB_ITEMS:
+            issues.append("settings 条目超过上限，其余已忽略")
+            break
+        if not isinstance(item, dict):
+            continue
+        cid = _contrib_id(item, f"page-{idx}")
+        where = f"settings[{idx}]({cid})"
+        html = _contrib_asset(root, item, "html", MAX_SURFACE_HTML, budget, issues, where)
+        if not html.strip():
+            issues.append(f"{where}：缺少 html")
+            continue
+        out["settings"].append({
+            "id": cid,
+            "title": _text(item.get("title") or cid, 40) or cid,
+            "group": str(item.get("group") or "groupPlugins").strip()[:40] or "groupPlugins",
+            "icon": _text(item.get("icon"), 2),
+            "html": html,
+            "css": _contrib_asset(root, item, "css", MAX_SURFACE_CSS, budget, issues, where),
+            "js": _contrib_asset(root, item, "js", MAX_SURFACE_JS, budget, issues, where),
+        })
+
+    def _actions(key: str, surfaces_allowed: tuple[str, ...], default_surface: str) -> list[dict]:
+        rows: list[dict] = []
+        raw_items = raw.get(key)
+        for idx, item in enumerate(raw_items if isinstance(raw_items, list) else []):
+            if len(rows) >= MAX_CONTRIB_ITEMS:
+                issues.append(f"{key} 条目超过上限，其余已忽略")
+                break
+            if not isinstance(item, dict):
+                continue
+            cid = _contrib_id(item, f"action-{idx}")
+            where = f"{key}[{idx}]({cid})"
+            action = str(item.get("action") or "insert").strip().lower()
+            if action not in ("insert", "tool", "event"):
+                issues.append(f"{where}：action 只能是 insert/tool/event")
+                continue
+            surface = str(item.get("surface") or default_surface).strip()
+            if surfaces_allowed and surface not in surfaces_allowed:
+                issues.append(f"{where}：surface 只能是 {'/'.join(surfaces_allowed)}")
+                continue
+            row = {
+                "id": cid,
+                "title": _text(item.get("title") or item.get("label") or cid, 60),
+                "label": _text(item.get("label") or item.get("title") or cid, 8) or cid[:8],
+                "icon": _text(item.get("icon"), 2),
+                "action": action,
+                "text": _text(item.get("text"), 2000),
+                "tool": "",
+                "args": item.get("args") if isinstance(item.get("args"), dict) else {},
+                "event": _text(item.get("event") or f"nexus:{key}:{cid}", 80),
+            }
+            if surfaces_allowed:
+                row["surface"] = surface
+            if action == "tool":
+                tool = str(item.get("tool") or "").strip().lower()
+                if not TOOL_RE.match(tool):
+                    issues.append(f"{where}：tool 需要填写本插件的工具名")
+                    continue
+                row["tool"] = tool
+            if action == "insert" and not row["text"]:
+                issues.append(f"{where}：insert 需要 text")
+                continue
+            rows.append(row)
+        return rows
+
+    out["composer_actions"] = _actions("composerActions", ("composer", "team.composer"), "composer")
+    out["island_actions"] = _actions("islandActions", (), "")
+
+    tabs = raw.get("rightTabs")
+    for idx, item in enumerate(tabs if isinstance(tabs, list) else []):
+        if len(out["right_tabs"]) >= MAX_CONTRIB_ITEMS:
+            issues.append("rightTabs 条目超过上限，其余已忽略")
+            break
+        if not isinstance(item, dict):
+            continue
+        cid = _contrib_id(item, f"tab-{idx}")
+        where = f"rightTabs[{idx}]({cid})"
+        html = _contrib_asset(root, item, "html", MAX_SURFACE_HTML, budget, issues, where)
+        if not html.strip():
+            issues.append(f"{where}：缺少 html")
+            continue
+        out["right_tabs"].append({
+            "id": cid,
+            "title": _text(item.get("title") or cid, 40) or cid,
+            "icon": _text(item.get("icon"), 2),
+            "html": html,
+            "css": _contrib_asset(root, item, "css", MAX_SURFACE_CSS, budget, issues, where),
+            "js": _contrib_asset(root, item, "js", MAX_SURFACE_JS, budget, issues, where),
+        })
+
+    presets = raw.get("teamPresets")
+    for idx, item in enumerate(presets if isinstance(presets, list) else []):
+        if len(out["team_presets"]) >= MAX_CONTRIB_ITEMS:
+            issues.append("teamPresets 条目超过上限，其余已忽略")
+            break
+        if not isinstance(item, dict):
+            continue
+        cid = _contrib_id(item, f"preset-{idx}")
+        name = _text(item.get("name") or cid, 40) or cid
+        out["team_presets"].append({
+            "id": cid,
+            "name": name,
+            "description": _text(item.get("description"), 300),
+            "kind": _text(item.get("kind") or "general", 20).lower() or "general",
+            "role": _text(item.get("role") or name, 60) or name,
+            "task": _text(item.get("task"), 400),
+            "system": _text(item.get("system"), 4000),
+            "skills": [str(s).strip() for s in (item.get("skills") or []) if str(s).strip()][:8],
+            "model": _text(item.get("model"), 80),
+        })
+
+    groups = raw.get("toolGroups")
+    for idx, item in enumerate(groups if isinstance(groups, list) else []):
+        if len(out["tool_groups"]) >= MAX_CONTRIB_ITEMS:
+            issues.append("toolGroups 条目超过上限，其余已忽略")
+            break
+        if not isinstance(item, dict):
+            continue
+        where = f"toolGroups[{idx}]"
+        surface = str(item.get("surface") or "").strip()
+        if surface != "team.tools":
+            issues.append(f"{where}：当前只支持把工具追加到 team.tools")
+            continue
+        tools = [str(t).strip().lower() for t in (item.get("tools") or [])
+                 if TOOL_RE.match(str(t).strip().lower())]
+        if not tools:
+            issues.append(f"{where}：缺少合法工具名")
+            continue
+        out["tool_groups"].append({"surface": surface, "tools": tools[:20]})
+
+    return out
+
+
 @dataclass
 class PluginManifest:
     id: str
@@ -313,6 +560,7 @@ class PluginManifest:
     panels: list[dict] = field(default_factory=list)
     ui: list[dict] = field(default_factory=list)
     hooks: list[str] = field(default_factory=list)
+    contributions: dict = field(default_factory=_empty_contributions)
     builtin: bool = False
     protected: bool = False           # 默认插件：不可停用、不可删除
     root: Path = Path(".")
@@ -330,6 +578,7 @@ class PluginManifest:
 
     @property
     def contribution_count(self) -> dict[str, int]:
+        contrib = self.contributions or {}
         return {
             "tools": len(self.tools),
             "skills": len(self.skills),
@@ -338,6 +587,11 @@ class PluginManifest:
             "panels": len(self.panels),
             "ui": len(self.ui),
             "hooks": len(self.hooks),
+            "surfaces": len(contrib.get("surfaces") or []) + len(contrib.get("settings") or [])
+            + len(contrib.get("composer_actions") or []) + len(contrib.get("island_actions") or [])
+            + len(contrib.get("right_tabs") or []),
+            "team_presets": len(contrib.get("team_presets") or []),
+            "tool_groups": len(contrib.get("tool_groups") or []),
         }
 
 
@@ -446,6 +700,7 @@ def load_manifest(root: Path, builtin: bool = False) -> PluginManifest:
         panels=_normalize_panels(root, raw.get("panels")),
         ui=_normalize_ui(root, raw.get("ui")),
         hooks=hooks,
+        contributions=_normalize_contributions(root, raw.get("contributions")),
         builtin=bool(builtin),
         protected=bool(builtin and raw.get("protected")),
         root=root,

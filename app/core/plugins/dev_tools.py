@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from ..tools.registry import Registry, Tool
+from . import surfaces as surface_catalog
 
 MAX_FILES = 30
 MAX_FILE_BYTES = 128 * 1024
@@ -14,7 +15,7 @@ MAX_FILE_BYTES = 128 * 1024
 # 给模型的权威接口速查。每节控制在单次工具结果上限以内，按 section 取用。
 API_SECTIONS: dict[str, str] = {
     "overview": """Nexus 插件 API v1 速查（按 section 取详情）
-section: overview | manifest | tools | hooks | panels | ui | commands | storage | limits | security
+section: overview | manifest | tools | hooks | panels | ui | surfaces | commands | storage | limits | security
 
 基本结构
 - 插件目录：<数据目录>/Plugins/<任意文件夹>/；便携版为 <Nexus.exe 同级>/Plugins/<任意文件夹>/。
@@ -27,8 +28,16 @@ section: overview | manifest | tools | hooks | panels | ui | commands | storage 
 
 先看现状
 - plugin_list：已安装插件、状态、贡献数量。
-- plugin_detail(id)：清单原文、工具、技能、命令、面板、界面、钩子。
+- plugin_detail(id)：清单原文、工具、技能、命令、面板、界面、钩子、声明式贡献与忽略原因。
+- plugin_surface(query)：按关键词检索可扩展的表面（界面区域 / 设置页 / 输入框动作 / 团队预设 / 工具组），返回表面 id、可用操作、示例与当前占用。
 - plugin_api(section)：本节及以下接口定义。
+
+要做界面改造，先走表面流程
+1. plugin_api("surfaces") 看清 contributions 协议。
+2. plugin_surface("你想改的中文描述或模块名") 找到表面 id；不知道叫什么就搜关键词（团队、设置、输入框、灵动岛、右侧面板…）。
+3. 在 plugin.json 写 contributions（surface 挂载 / settings 设置页 / composerActions / islandActions / rightTabs / teamPresets / toolGroups），permissions 记得含 "surfaces"（团队预设要 "team"，工具组要 "tools"）。
+4. 要替换或隐藏内置表面，条目里显式写 "override": true。
+5. plugin_create 后 plugin_detail 检查 declared_error 是否为空，再打开对应界面确认生效。
 
 最小可用流程
 1. plugin_api("manifest") 确认字段。
@@ -44,7 +53,7 @@ section: overview | manifest | tools | hooks | panels | ui | commands | storage 
 - api：缺省 1。
 - entry：插件内相对路径，默认 main.py；文件必须存在。
 - activation："on-demand"（默认）| "startup"；声明 hooks 时强制 startup。
-- permissions：tools/skills/prompts/commands/panels/hooks/ui 的子集，仅声明展示，写全便于排查。
+- permissions：tools/skills/prompts/commands/panels/hooks/ui/surfaces/team 的子集；第三方插件写 contributions 必须声明 surfaces（团队预设声明 team，工具组声明 tools），否则该组贡献会被忽略。
 - requires：{"nexus": ">=0.5.0", "plugins": ["其他id"] 或 {"其他id": ">=1.0.0"} 或 [{"id": "其他id", "version": ">=1.0.0"}]，支持版本约束；"services": ["scheduler"]}。启用插件时会自动启用未启用的前置依赖，缺少依赖或版本不符会进入失败状态并在插件树中显示；被依赖的插件停用/卸载前会要求确认并级联停用依赖它的插件。
 - hooks：["assistant_done"] 等事件名数组（见 hooks 节）。
 - protected：仅内置插件使用。
@@ -56,6 +65,15 @@ section: overview | manifest | tools | hooks | panels | ui | commands | storage 
 - commands：[{name, description, parameters}]
 - panels：[{id, title, path, width, height, toolbar, icon}]
 - ui：[{id, label, css, js}] 或 [{id, label, css_body, js_body}]
+- contributions：声明式扩展（详见 plugin_api("surfaces")）
+  - surfaces：[{surface, id, action(append|prepend|replace|hide), title, html|html_file, css|css_file, js|js_file, override}]
+  - settings：[{id, title, group, icon, html, css, js}]（追加设置页，自动进设置导航）
+  - composerActions：[{id, surface(composer|team.composer), label, title, action(insert|tool|event), text, tool, args}]
+  - islandActions：[{id, label, title, action(insert|tool|event), text, tool, args}]
+  - rightTabs：[{id, title, icon, html, css, js}]（右侧面板标签页）
+  - teamPresets：[{id, name, description, kind, role, task, system, skills, model}]（组队时交给队长的角色预设）
+  - toolGroups：[{surface:"team.tools", tools:["工具名"]}]（把插件工具追加进所有团队 Agent 的基础工具集）
+  - replace / hide 内置表面必须显式写 override=true；停用/重载/卸载自动回滚。
 
 命名规则
 - 工具：^[a-z][a-z0-9_]{1,48}$
@@ -156,7 +174,44 @@ NexusUI 提供
 建议
 - 选择器统一加插件前缀，例如 [data-nx-notes]，避免影响主界面。
 - 只做轻量增强（角标、颜色、快捷按钮），不要重排主布局。
-- 必须提供关闭入口或依赖设置总开关，保证可回滚。""",
+- 必须提供关闭入口或依赖设置总开关，保证可回滚。
+- 想往某个具体界面区域挂内容，优先用 contributions.surfaces + plugin_surface 查询，而不是手写全局选择器。""",
+
+    "surfaces": """声明式扩展（surface）：把插件内容挂到 Nexus 的任意可改区域
+先用 plugin_surface(query) 查表面，再用 plugin_detail(id) 看现状，最后写 contributions。
+每个表面有稳定 id（如 view.team、composer.actions、settings.page.plugins、computer.island、right.tabs）。
+
+操作 action
+- append / prepend：在表面内追加一个块（推荐）。
+- replace：替换内置表面内容（必须写 "override": true）。
+- hide：隐藏内置表面（必须写 "override": true）。
+- 第三方插件必须在 permissions 含 "surfaces"；还受设置里 plugins.enabled 与 plugins.allow_ui 控制。
+- 停用 / 重载 / 卸载 / 覆盖升级时自动回滚所有挂载。
+
+contributions 字段（可多组同时用，单项 ≤40 条，资源合计 ≤1MB）
+- surfaces：[{surface, id, action, title, html 或 html_file, css 或 css_file, js 或 js_file, override}]
+  - html ≤120KB；css ≤120KB；js ≤200KB。
+  - css 会自动限定在该块内；含 @media / @keyframes 等 @ 规则时按原样注入，请自行给选择器加插件前缀。
+  - js 在隔离作用域执行：参数 (root, NexusUI)，root 是本次挂载的容器；NexusUI 与 ui 注入相同（onCleanup/addStyle/listen/interval/timeout/callPlugin/config/storage/callTool/activity/toast/pluginId…）。
+  - 例：{"surface":"composer.actions","id":"my-btn","action":"append","html":"<button type=\\"button\\">一键整理</button>","js":"root.querySelector('button').onclick=function(){NexusUI.toast('ok')};"}
+- settings：[{id, title, group, icon, html, css, js}]：自动加入设置导航（settings.nav）与设置内容区（settings.body），点击显示页面；group 缺省 groupPlugins。
+- composerActions：[{id, surface:"composer"|"team.composer", label ≤8 字, title, icon, action, text, tool, args}]
+  - action=insert：把 text 写入对应输入框；action=tool：调用本插件工具（通过 callTool，结果显示 toast）；action=event：派发 window 事件 nexus:composer-action:<id>。
+- islandActions：[{id, label, title, action, text, tool, args}]：显示在电脑控制工作区灵动岛下方；insert 把 text 填入电脑控制输入框。
+- rightTabs：[{id, title, icon, html, css, js}]：在右侧面板新增标签页，点击即可查看 html；js 同样拿到 (root, NexusUI)。
+- teamPresets：[{id, name, description, kind, role, task, system, skills, model}]：组队访谈自动组建团队时，作为可用角色预设写进队长提示词。
+- toolGroups：[{surface:"team.tools", tools:["工具名"]}]：把已声明的工具追加到所有团队角色的基础工具集（需 permissions 含 tools）。
+
+权限与冲突
+- 所有内置功能（设置分组、Agent Team、电脑控制、规划工作区、输入框、右侧面板、灵动岛等）都走同一套表面，插件与内置功能平等可改。
+- 多个插件改同一表面时：内置插件先、第三方按 id 排序依次应用；append 全部保留，replace 后者覆盖前者，hide 优先生效；plugin_surface 会列出当前占用。
+- 未知 surface、非法 action、缺 override、缺权限都会跳过并记录在 plugin_detail 的 declared_error 里，不影响其他能力。
+
+示例（最小可用）
+{"api":1,"id":"com.you.ui","permissions":["tools","surfaces"],
+ "contributions":{"surfaces":[{"surface":"view.team","id":"banner","action":"append",
+   "html":"<div class=\\"nx-banner\\">我的团队横幅</div>",
+   "css":".nx-banner{padding:8px 12px;font-size:12px;color:var(--text-2);}"}]}}""",
 
     "commands": """斜杠命令（manifest.commands）
 字段：{name（^[a-z][a-z0-9_-]{1,48}$）, description ≤600, parameters}。
@@ -205,6 +260,44 @@ NexusUI 提供
 }
 
 
+def _surface_line(item: dict) -> str:
+    actions = "/".join(item.get("actions") or [])
+    occupied = item.get("occupied_by") or []
+    if occupied:
+        occ = "、".join(
+            f'{row.get("plugin_name") or row.get("plugin_id")}:{row.get("id")}'
+            f'({row.get("action")})' for row in occupied[:4]
+        )
+        if len(occupied) > 4:
+            occ += f" 等 {len(occupied)} 项"
+    else:
+        occ = "无"
+    flag = " [动态]" if item.get("dynamic") else ""
+    return (f'- {item.get("id")} | {item.get("title")}{flag} | {item.get("kind")} | '
+            f'操作: {actions} | 锚点: {item.get("anchor") or "-"} | 占用: {occ}')
+
+
+def _surface_text(item: dict, occupied: list[dict]) -> str:
+    actions = "/".join(item.get("actions") or [])
+    lines = [
+        f'表面：{item.get("id")} | {item.get("title")}（{item.get("kind")}）',
+        f'说明：{item.get("description") or ""}',
+        f'可用操作：{actions}',
+        f'DOM 锚点：{item.get("anchor") or "-"}' + ("（运行时动态生成）" if item.get("dynamic") else ""),
+    ]
+    if item.get("note"):
+        lines.append(f'提示：{item["note"]}')
+    if occupied:
+        lines.append("当前占用：" + "；".join(
+            f'{row.get("plugin_name") or row.get("plugin_id")} → {row.get("id")}'
+            f'（{row.get("action")}）' for row in occupied))
+    else:
+        lines.append("当前占用：无")
+    lines.append("贡献示例：" + (item.get("example") or ""))
+    lines.append('完整写法见 plugin_api("surfaces")；replace / hide 需要 override=true。')
+    return "\n".join(lines)
+
+
 def _safe_rel(name: str) -> str:
     text = str(name or "").replace("\\", "/").strip().lstrip("/")
     if not text or ".." in text.split("/"):
@@ -218,10 +311,11 @@ def register(reg: Registry, manager) -> None:
         lines = []
         for item in items:
             counts = item.get("contributions") or {}
+            surface_note = f" / 表面 {counts.get('surfaces', 0)}" if counts.get("surfaces") else ""
             lines.append(
                 f"{item['id']} | {item['name']} {item['version']} | "
                 f"{item['source']} | {item['state']} | "
-                f"工具 {counts.get('tools', 0)} / 技能 {counts.get('skills', 0)}"
+                f"工具 {counts.get('tools', 0)} / 技能 {counts.get('skills', 0)}{surface_note}"
             )
         return {"ok": True, "items": items,
                 "output": "\n".join(lines) or "还没有安装插件",
@@ -262,7 +356,79 @@ def register(reg: Registry, manager) -> None:
         hooks = result.get("hooks") or []
         if hooks:
             lines.append("钩子：" + "、".join(hooks))
+        summary = result.get("contribution_summary") or {}
+        surf_rows = summary.get("surfaces") or []
+        if surf_rows:
+            lines.append("表面挂载：" + "、".join(
+                f"{row.get('surface')}[{row.get('action')}]" for row in surf_rows))
+        page_rows = summary.get("settings") or []
+        if page_rows:
+            lines.append("设置页：" + "、".join(row.get("title") or row.get("id") for row in page_rows))
+        actions = summary.get("composer_actions") or []
+        if actions:
+            lines.append("输入框动作：" + "、".join(
+                f"{row.get('surface')}:{row.get('label')}" for row in actions))
+        if summary.get("island_actions"):
+            lines.append("灵动岛动作：" + "、".join(
+                row.get("label") or row.get("id") for row in summary["island_actions"]))
+        if summary.get("right_tabs"):
+            lines.append("右侧标签：" + "、".join(
+                row.get("title") or row.get("id") for row in summary["right_tabs"]))
+        if summary.get("team_presets"):
+            lines.append("团队预设：" + "、".join(
+                row.get("name") or row.get("id") for row in summary["team_presets"]))
+        groups = summary.get("tool_groups") or {}
+        if groups:
+            lines.append("工具组：" + "；".join(
+                f"{key} → {'、'.join(val)}" for key, val in groups.items()))
+        if summary.get("issues"):
+            lines.append("被忽略的贡献：" + "；".join(summary["issues"]))
         return dict(result, output="\n".join(lines))
+
+    def plugin_surface(args: dict) -> dict:
+        """检索可扩展表面：按关键词/类型/操作查，或按 id 看详情与占用。"""
+        usage = manager.surface_usage()
+        sid = str(args.get("id") or "").strip()
+        if sid:
+            item = surface_catalog.describe(sid)
+            if item is None:
+                return {"ok": False, "error": f"未知表面：{sid}",
+                        "hint": "先用 plugin_surface(query=\"关键词\") 搜索，或 section=kinds 看分类",
+                        "output": f"没有这个表面：{sid}"}
+            item["occupied_by"] = usage.get(sid, [])
+            item["hint"] = ("replace/hide 需要条目里写 override=true；"
+                            "第三方插件 permissions 需含 surfaces（团队预设 team / 工具组 tools）")
+            return {"ok": True, "surface": item, "occupied_by": item["occupied_by"],
+                    "example": item["example"], "output": _surface_text(item, item["occupied_by"])}
+        query = str(args.get("query") or "").strip()
+        kind = str(args.get("kind") or "").strip().lower()
+        action = str(args.get("action") or "").strip().lower()
+        if kind == "kinds":
+            return {"ok": True, "kinds": list(surface_catalog.SURFACE_KINDS),
+                    "output": "表面分类：" + "、".join(surface_catalog.SURFACE_KINDS)}
+        rows = surface_catalog.search_surfaces(query, kind=kind, action=action,
+                                               limit=int(args.get("limit") or 20))
+        items = []
+        for row in rows:
+            item = surface_catalog.describe(row["id"]) or row
+            item["occupied_by"] = usage.get(row["id"], [])
+            items.append(item)
+        if query and not items:
+            tip = ("没有匹配的表面。换更短的关键词再查（例如：团队、设置、输入框、灵动岛、右侧、规划、"
+                   "工具、侧栏、顶栏、历史），或 kind= 过滤：shell/view/region/composer/settings/team/plan/computer/panel/overlay/tool_group/backend")
+            return {"ok": True, "items": [], "query": query, "output": tip, "hint": tip}
+        head = (f'匹配 {len(items)} 个表面（query="{query}"'
+                + (f'，kind={kind}' if kind else '') + "）。先 plugin_api(\"surfaces\") 看写法，"
+                "再按示例写 contributions：" if query else
+                f"全部 {len(items)} 个可扩展表面（先用 query 搜索更省事）：")
+        lines = [head]
+        for item in items:
+            lines.append(_surface_line(item))
+        if len(items) == 1:
+            lines.append("示例：" + items[0].get("example", ""))
+        return {"ok": True, "items": items, "query": query,
+                "count": len(items), "output": "\n".join(lines),
+                "sections": list(API_SECTIONS)}
 
     def plugin_api(args: dict) -> dict:
         section = str(args.get("section") or "overview").strip().lower()
@@ -328,6 +494,15 @@ def register(reg: Registry, manager) -> None:
                                 ("panels", "panels"), ("ui", "ui"), ("hooks", "hooks")):
             if manifest.get(key):
                 permissions.add(permission)
+        contrib = manifest.get("contributions")
+        if isinstance(contrib, dict):
+            if any(contrib.get(k) for k in ("surfaces", "settings", "composerActions",
+                                            "islandActions", "rightTabs")):
+                permissions.add("surfaces")
+            if contrib.get("teamPresets"):
+                permissions.add("team")
+            if contrib.get("toolGroups"):
+                permissions.add("tools")
         manifest["permissions"] = sorted(permissions)
         if "setup" in files.get("main.py", "") and not manifest.get("tools") \
                 and not manifest.get("commands") and not manifest.get("hooks"):
@@ -384,6 +559,8 @@ def register(reg: Registry, manager) -> None:
                     p.get("id", "") for p in manifest.get("panels") or []))
             if manifest.get("hooks"):
                 notes.append("钩子：" + "、".join(manifest.get("hooks") or []))
+            if isinstance(contrib, dict) and counts.get("surfaces"):
+                notes.append(f"界面/扩展贡献：{counts.get('surfaces')} 项")
             if enable and counts.get("tools"):
                 notes.append("新工具从下一轮对话开始可调用")
             return {
@@ -457,6 +634,27 @@ def register(reg: Registry, manager) -> None:
             "required": ["id"],
         },
         handler=plugin_detail,
+        tag="plugin",
+        read_only=True,
+    ))
+    reg.add(Tool(
+        name="plugin_surface",
+        description=(
+            "检索 Nexus 可被插件修改的表面（界面区域 / 设置页 / 输入框按钮 / 灵动岛 / 右侧面板 / "
+            "团队角色预设 / 工具组）。用户描述模糊时先用关键词搜（如“团队”“设置”“输入框”“灵动岛”），"
+            "拿到表面 id、可用操作、贡献示例与当前占用，再写 contributions。"
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "中文或英文关键词，如 团队 / 设置页 / 输入框 / 侧栏"},
+                "id": {"type": "string", "description": "直接查看某个表面 id 的详情与占用"},
+                "kind": {"type": "string", "description": "按分类过滤：shell/view/region/composer/settings/team/plan/computer/panel/overlay/tool_group/backend；kinds 列出全部分类"},
+                "action": {"type": "string", "enum": ["append", "prepend", "replace", "hide"], "description": "按允许的操作过滤"},
+                "limit": {"type": "integer", "description": "最多返回条数，默认 20"},
+            },
+        },
+        handler=plugin_surface,
         tag="plugin",
         read_only=True,
     ))

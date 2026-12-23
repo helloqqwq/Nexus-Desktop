@@ -210,9 +210,13 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         try:
             cfg2 = _Config(tmp)
             items = _providers.catalog()
-            assert len(items) == 9, f"厂商数量：{len(items)}"
-            assert len({i["id"] for i in items}) == 9, "厂商 id 重复"
+            assert len(items) == 11, f"厂商数量：{len(items)}"
+            assert len({i["id"] for i in items}) == 11, "厂商 id 重复"
             assert all(i.get("models") for i in items if i["id"] != "custom"), "内置厂商缺少模型"
+            ark_models = [m["id"] for m in (_providers.get("ark") or {}).get("models") or []]
+            assert "deepseek-v4-1-flash-261017" in ark_models, "方舟缺少 1017 快照"
+            baseten_models = [m["id"] for m in (_providers.get("baseten") or {}).get("models") or []]
+            assert "deepseek-ai/DeepSeek-V4.1-Flash-1017" in baseten_models, "Baseten 缺少 1017 快照"
             cfg2.set_provider_key("kimi", "selftest-key-kimi")
             cfg2.save_provider("kimi", {"models": ["kimi-k3.1-pro"]})
             assert cfg2.provider_has_key("kimi")
@@ -237,7 +241,7 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             assert "my-legacy-model" in cfg3.provider_models(), cfg3.provider_models()
             dumped = cfg2.as_dict()
             assert "key" not in dumped["llm"]["providers"]["kimi"], "前端仍能拿到 Key"
-            return "9 家目录、多 Key 隔离与自定义协议正常"
+            return "11 家目录（含 1017 快照）、多 Key 隔离与自定义协议正常"
         finally:
             _shutil.rmtree(tmp, ignore_errors=True)
 
@@ -816,11 +820,11 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
                 pass
 
     def island_voice_control():
-        """灵动岛渲染与语音控制模式：帧形状/缓存/仅桌面工具/免确认。"""
+        """灵动岛渲染与语音控制模式：帧形状/缓存/基础文件与 shell 工具/免确认。"""
         import numpy as np
         from app.core import llm as llm_mod
         from app.core.agent import Agent
-        from app.core.island import IslandRenderer
+        from app.core.island import DynamicIslandWindow, IslandRenderer
         from app.core.prompts import build_voice_system_prompt
         from app.core.tools import VOICE_CONTROL_TOOLS
 
@@ -845,8 +849,18 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         assert np.array_equal(listen, listen_b), "相同输入帧应一致（缓存不影响结果）"
         moved = r.render(1.0, 1.0, 1.0, 3.2, 0.5, backdrop=backdrop, backdrop_id=1)
         assert not np.array_equal(listen, moved), "时间推进时液态波浪应变化"
+        # 录屏支持/无实时背景时走程序化背景回退，不应崩溃且保持四角透明
+        no_bg = r.render(1.0, 1.0, 1.0, 2.0, 0.5, backdrop=None)
+        assert no_bg.shape == (r.h, r.w, 4) and no_bg[0, 0, 3] == 0 and no_bg[-1, -1, 3] == 0
+        # 灵动岛录屏支持热切换：默认排除抓屏；开启后允许捕获；关闭后恢复排除
+        di = DynamicIslandWindow()
+        assert di.capture_exclude is True and di.recording_support is False
+        di.set_recording_support(True)
+        assert di.capture_exclude is False and di.recording_support is True
+        di.set_recording_support(False)
+        assert di.capture_exclude is True and di.recording_support is False
 
-        # 2) 语音控制模式：仅暴露桌面工具、免确认、精简提示
+        # 2) 语音控制模式：桌面工具 + 基础文件读写与 shell、免确认、精简提示
         prompt = build_voice_system_prompt("手册正文")
         assert "Computer Use 手册" in prompt and "手册正文" in prompt and "desktop_cli" in prompt
         ag = Agent(config, store, safety, registry)
@@ -875,11 +889,13 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             store.delete_session(sid)
         names = seen.get("names") or set()
         assert {"desktop_cli", "ui_windows", "ui_act", "screenshot_capture", "release_control",
-                "web_search", "web_fetch", "fs_read", "fs_search", "fs_write"} <= names, names
+                "web_search", "web_fetch", "fs_read", "fs_search", "fs_write", "fs_edit",
+                "shell_run", "shell_exec"} <= names, names
         assert names <= set(VOICE_CONTROL_TOOLS), \
             f"语音控制暴露了允许范围外的工具：{names - set(VOICE_CONTROL_TOOLS)}"
-        assert not ({"shell_run", "shell_exec", "fs_delete", "ask_user"} & names), names
+        assert not ({"fs_delete", "ask_user"} & names), names
         assert "灵动岛" in seen.get("system", "") and "Computer Use 手册" in seen.get("system", "")
+        assert "shell_exec" in seen.get("system", ""), "语音提示应说明可直接使用 shell 工具"
 
         # 3) 电脑控制工作区会话与主对话隔离：不进入最近对话/历史列表，清空记录保留会话
         csid = store.create_session("电脑控制工作区", "supervised", "", kind="computer")
@@ -894,7 +910,7 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             assert store.count_messages(csid) == 0 and store.get_session(csid), "清空记录应保留会话本身"
         finally:
             store.delete_session(csid)
-        return "灵动岛胶囊/液态展开渲染正常；语音模式仅暴露桌面工具且免确认；电脑控制会话与主对话隔离"
+        return "灵动岛胶囊/液态展开渲染正常；语音模式具备基础文件与 shell 工具且免确认；电脑控制会话与主对话隔离"
 
     def loop_v4_gate():
         """V4 流程约束：提示词驱动，代码只在交付时提醒（验证/审查/零改动）。"""
@@ -983,6 +999,15 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         assert not is_simple_task("重构整个项目的错误处理"), "重构应判为复杂任务"
         assert not is_simple_task("从零搭建一个完整应用，先做系统架构设计和模块拆分"), \
             "完整应用与架构设计应判为复杂任务"
+        assert not is_simple_task("帮我写一个待办事项网页"), "开发网页应判为完整流程"
+        assert not is_simple_task("做一个贪吃蛇小游戏"), "做小游戏应判为完整流程"
+        assert not is_simple_task("开始吧", context="刚才聊到做一个电商网站，需要商品管理、订单管理和后台接口"), \
+            "闲聊后切换到项目工作、只说开始吧也应判为完整流程"
+        assert not is_simple_task("帮我实现这个功能", context="我们刚讨论了订单导出功能"), \
+            "从闲聊切入功能开发应判为完整流程"
+        assert is_simple_task("今天天气怎么样"), "普通闲聊应判为轻量任务"
+        assert is_simple_task("开始吧", context="今天心情不错，我们聊聊电影吧"), \
+            "闲聊上下文中的开始不应误判为工作"
         quick = V4State()
         quick.simple = True
         quick.observe("fs_write", {"path": "a.py"}, {"ok": True})
@@ -1007,7 +1032,7 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         assert not easy.review_required(), "简单任务不应强制独立审查"
 
         # 每次 run 都要把 V4 工具重新绑定到新的状态对象。
-        from app.core.loop_v4.state import register_tools
+        from app.core.loop_v4.state import prompt_suffix, register_tools, user_override
         from app.core.tools.registry import Registry as _Registry
         reg2 = _Registry()
         first = V4State()
@@ -1017,6 +1042,37 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         reg2.dispatch("declare_intent",
                       {"goal": "g", "phase": "build", "done_when": "d"})
         assert second.intent and not first.intent, "第二轮 declare_intent 写到了旧状态"
+
+        # 五阶段交付门禁：缺阶段时不能直接交付；实际动作也可作为阶段证据。
+        flow = V4State()
+        assert flow.missing_stages() == ["think", "plan", "build", "review"], flow.missing_stages()
+        flow.note_text("[think] 理解需求 → 用户确认")
+        flow.observe("ask_user", {"question": "确认需求？"}, {"ok": True, "answer": "确认"})
+        flow.note_text("[plan] 规划并落盘三份文档 → 用户对齐")
+        flow.observe("fs_write", {"path": "docs/项目设计文档.md"}, {"ok": True})
+        flow.note_text("[build] 实现功能 → 完成改动")
+        flow.observe("fs_write", {"path": "a.py"}, {"ok": True})
+        flow.note_text("[review] 审查 → 通过")
+        flow.note_subagent({"ok": True, "agents": [{"agent": "review", "summary": "pass"}]})
+        assert flow.missing_stages() == [], flow.missing_stages()
+        # 用户明确要求跳过流程的强主见指令才豁免；普通语气/请求内容不算。
+        assert user_override("不用走五步了，直接按我的方式做")
+        assert user_override("别写文档也别审查，直接做")
+        assert user_override("skip the planning docs and just do it")
+        assert not user_override("帮我写一个网站")
+        assert not user_override("快点做，直接做吧")
+        assert not user_override("请按我的要求做一个管理后台")
+        ov = V4State()
+        ov.override = True
+        assert ov.missing_stages() == []
+        assert not ov.verification_required()
+        ov.observe("fs_write", {"path": "x.py"}, {"ok": True})
+        assert not ov.review_required()
+        # 提示词：默认严格五步、不自行降级、不八股；用户强主见覆盖时给出豁免说明。
+        full_prompt = prompt_suffix(simple=False)
+        assert "默认执行纪律" in full_prompt and "不要八股" in full_prompt
+        assert "确实只是单点小改动/问答时才可以简化" not in full_prompt
+        assert "用户明确指定" in prompt_suffix(simple=False, override=True)
         return "流程约束与状态机通过"
 
     def loop_v4_agents():
@@ -2646,7 +2702,6 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         import shutil as _shutil
 
         from app.core.config import Config as _Config
-        from app.core.llm import LLMClient
         from app.core.store import Store as _Store
 
         base = config.output_dir / "_selftest_tokens"
@@ -2660,29 +2715,30 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
             sid = store2.create_session("计量")
             empty = agent2.context_usage(sid)
             assert empty["used"] > 4000, empty
-            assert empty["breakdown"]["system"] > 0, empty
+            cats = ("files", "conversation", "tools", "prompt", "summary")
+            assert set(empty["breakdown"]) == set(cats), empty
+            assert empty["breakdown"]["prompt"] > 0, empty
             assert empty["breakdown"]["tools"] > 0, empty
-            # 与 Agent._fixed_cost 保持一致：当前权限模式会过滤工具。
+            assert sum(empty["breakdown"].values()) == empty["used"], empty
+            system_tokens, tools_tokens, envelope, _core = agent2._fixed_cost("")
             # 工具数量增长后本地固定开销已超过 10K，测试用量必须高于该值，
             # 否则实现会按既有规则认定供应商少报并回退到 estimate。
-            from app.core.tools import exclude_for
-            tools = registry.schemas(exclude=exclude_for(
-                str(cfg2.get("mode") or "supervised"), registry))
-            envelope = LLMClient(cfg2).envelope(tools)
             store2.add_message(sid, "user", "你好")
             store2.add_message(sid, "assistant", "好的", {
                 "usage": {"input": 20000, "output": 50, "cache_read": 2000,
                           "cache_write": 0, "total": 22050},
-                "envelope": envelope, "surface": empty["breakdown"]["system"],
-                "estimate": empty["used"],
+                "envelope": envelope, "surface": system_tokens,
+                "tools": tools_tokens, "estimate": empty["used"],
             })
             used = agent2.context_usage(sid)
             assert used["source"] == "usage", used
             assert used["used"] >= 20000, used
+            assert sum(used["breakdown"].values()) == used["used"], used
             cfg2.set("llm.model", "selftest-other-model")
             fallback = agent2.context_usage(sid)
             assert fallback["source"] == "estimate", fallback
-            return "系统提示词/工具 schema 与真实 usage 锚点均计入"
+            assert sum(fallback["breakdown"].values()) == fallback["used"], fallback
+            return "五类上下文分解与真实 usage 锚点均计入"
         finally:
             if store2:
                 store2.close()
@@ -3439,6 +3495,47 @@ def selftest(config: Config, store: Store, safety: Safety, registry) -> int:
         assert not due(True, "", "", "0.4.0"), "版本记录缺失应静默补齐"
         return "升级 / 首启后 / 已看过三种情况判定正常"
 
+    def plugin_surfaces():
+        """插件全量表面：目录、检索、内置同套贡献与 DOM 锚点。"""
+        from app.core.plugins import surfaces as _surfaces
+
+        ids = {item["id"] for item in _surfaces.all_surfaces()}
+        assert {"view.team", "view.computer", "view.plan", "settings.page.plugins",
+                "composer.actions", "team.composer", "computer.island", "right.tabs",
+                "team.agent-presets", "team.tools"} <= ids, ids
+        assert registry.get("plugin_surface") is not None, "plugin_surface 未注册"
+        res = registry.dispatch("plugin_surface", {"query": "团队"})
+        assert res.get("ok") and any(i["id"] == "view.team" for i in res.get("items") or []), res
+        one = registry.dispatch("plugin_surface", {"id": "view.team"})
+        assert one.get("ok") and "override" in one.get("output", ""), one
+        miss = registry.dispatch("plugin_surface", {"query": "完全不存在的表面zzz"})
+        assert miss.get("ok") and not miss.get("items"), miss
+        api = registry.dispatch("plugin_api", {"section": "surfaces"})
+        assert api.get("ok") and "contributions" in api.get("output", ""), api
+        assert {"surfaces", "manifest", "commands"} <= set(api.get("sections") or []), api
+        contribs = registry.plugins.contributions()
+        usage = registry.plugins.surface_usage()
+        assert "team.agent-presets" in usage, usage.keys()
+        presets = registry.plugins.team_presets()
+        assert any(p["id"] == "builtin-reviewer" for p in presets), presets
+        creator = registry.plugins._record("core-plugin-creator")
+        if creator and creator.enabled:
+            assert any(s["plugin_id"] == "core-plugin-creator" for s in contribs["settings"]), contribs["settings"]
+            assert any(a["plugin_id"] == "core-plugin-creator" for a in contribs["composer_actions"])
+        usage_rec = registry.plugins._record("core-usage")
+        if usage_rec and usage_rec.enabled:
+            assert any(t["plugin_id"] == "core-usage" for t in contribs["right_tabs"]), contribs["right_tabs"]
+        html = (Path(__file__).resolve().parent / "web" / "index.html").read_text(encoding="utf-8")
+        slots = set()
+        for chunk in html.split('data-nx-slot="')[1:]:
+            slots.add(chunk.split('"', 1)[0])
+        missing = [i for i in ids
+                   if not i.startswith("tools.") and i not in ("team.agent-presets", "team.tools")
+                   and ".ask." not in i and i not in slots]
+        assert not missing, f"表面缺少 DOM 锚点：{missing}"
+        return f"{len(ids)} 个可扩展表面已锚定，plugin_surface 检索与声明式贡献协议就绪"
+
+    check("插件全量表面", plugin_surfaces)
     check("会话工作区", workspace_flow)
     check("当前指令只进入上下文一次", current_instruction_once)
     check("上下文计量", token_meter)

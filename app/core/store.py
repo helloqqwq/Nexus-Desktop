@@ -884,7 +884,9 @@ class Store:
                 return {
                     "usage": usage,
                     "envelope": str(meta.get("envelope") or ""),
+                    "core": str(meta.get("core") or ""),
                     "surface": int(meta.get("surface") or 0),
+                    "tools": int(meta.get("tools") or 0),
                     "estimate": int(meta.get("estimate") or 0),
                 }
         return None

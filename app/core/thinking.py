@@ -30,6 +30,11 @@ def _norm_model(model: str | None) -> str:
     return str(model or "").strip().lower()
 
 
+def _is_deepseek_v4(model: str | None) -> bool:
+    """DeepSeek V4 / V4.1 系列（含各厂商的日期快照与带前缀模型 id）。"""
+    return "deepseek-v4" in _norm_model(model)
+
+
 def _qwen_family(model: str) -> str:
     m = _norm_model(model)
     compact = re.sub(r"[^a-z0-9.]", "", m)
@@ -50,6 +55,9 @@ def capabilities(provider: str, model: str = "", kind: str = "openai") -> dict:
         # 文档有效值：low / high / max（另有别名映射）。
         return {"levels": ["off", "low", "high", "max"], "default": "high"}
     if p == "ark":
+        if _is_deepseek_v4(m):
+            # 方舟 Chat API 对 DeepSeek V4.1 Flash 快照支持 none / low / high / max。
+            return {"levels": ["off", "low", "high", "max"], "default": "high"}
         return {
             "levels": ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
             "default": "high",
@@ -85,6 +93,9 @@ def capabilities(provider: str, model: str = "", kind: str = "openai") -> dict:
     if p == "mimo":
         return {"levels": ["off", "on"], "default": "on"}
     if p == "qwen":
+        if _is_deepseek_v4(m):
+            # 百炼 DeepSeek V4.1 Flash 支持 low / high / max，默认 high。
+            return {"levels": ["off", "low", "high", "max"], "default": "high"}
         family = _qwen_family(model)
         if family == "qwen4":
             return {"levels": ["off", "low", "high", "xhigh"], "default": "high"}
@@ -92,9 +103,15 @@ def capabilities(provider: str, model: str = "", kind: str = "openai") -> dict:
             return {"levels": ["off", "low", "medium", "xhigh"], "default": "xhigh"}
         return {"levels": ["off", "on"], "default": "on"}
     if p == "siliconflow":
-        if "deepseek-v4-flash" in m:
+        if _is_deepseek_v4(m):
             return {"levels": ["high", "max"], "default": "high"}
         return {"levels": ["low", "medium", "high", "max"], "default": "high"}
+    if p == "baseten":
+        return {"levels": ["off", "low", "high", "max"], "default": "high"}
+    if p == "openrouter":
+        if _is_deepseek_v4(m):
+            return {"levels": ["off", "low", "high", "max"], "default": "high"}
+        return {"levels": ["off", "low", "medium", "high", "xhigh", "max"], "default": "high"}
     # 自定义厂商与未知厂商：按协议类型给出通用档位。
     if k == "anthropic":
         return {"levels": ["off", "low", "medium", "high", "max"], "default": "high"}
@@ -194,6 +211,9 @@ def build_params(provider: str, model: str = "", kind: str = "openai",
             return {"thinking": {"type": "disabled"}}
         return {"thinking": {"type": "enabled"}, "reasoning_effort": lvl}
     if p == "ark":
+        if _is_deepseek_v4(m):
+            # 方舟 Chat API 用 reasoning_effort 调节思考长度，none 表示关闭。
+            return {"reasoning_effort": "none" if lvl == "off" else lvl}
         if lvl == "off":
             return {"thinking": {"type": "disabled"}}
         return {"thinking": {"type": "enabled"}, "reasoning_effort": lvl}
@@ -224,6 +244,10 @@ def build_params(provider: str, model: str = "", kind: str = "openai",
             return {"thinking": {"type": "disabled"}}
         return {"thinking": {"type": "enabled"}}
     if p == "qwen":
+        if _is_deepseek_v4(m):
+            if lvl == "off":
+                return {"enable_thinking": False}
+            return {"enable_thinking": True, "reasoning_effort": lvl}
         family = _qwen_family(model)
         if family in ("qwen4", "qwen38"):
             if lvl == "off":
@@ -233,9 +257,13 @@ def build_params(provider: str, model: str = "", kind: str = "openai",
             return {"enable_thinking": False}
         return {"enable_thinking": True}
     if p == "siliconflow":
-        if "deepseek-v4-flash" in m:
+        if _is_deepseek_v4(m):
             return {"reasoning_effort": lvl}
         return {"thinking_budget": SILICONFLOW_BUDGETS.get(lvl, 16384)}
+    if p == "baseten":
+        return {"reasoning_effort": "none" if lvl == "off" else lvl}
+    if p == "openrouter":
+        return {"reasoning": {"effort": "none" if lvl == "off" else lvl}}
     # 自定义 / 未知厂商：按协议类型组装。
     if k == "anthropic":
         if lvl == "off":

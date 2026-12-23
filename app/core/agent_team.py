@@ -6,8 +6,7 @@
   （保存在数据目录 teams/<team_id>.json）；
 - 运行团队时各组/成员并行工作，同批次成员可用 agent_message 互发简短消息；
 - 全部成员结束后由主 Agent 汇总各组报告，给出团队级结论与下一步建议；
-- 用户可在右侧 Agent Team 面板手动创建/运行，也可由主对话 Agent 通过
-  `agent_team` 工具创建并运行。
+- 用户可在独立的 Agent Team 工作区通过队长访谈组建并运行单个团队。
 """
 from __future__ import annotations
 
@@ -15,6 +14,7 @@ import copy
 import json
 import logging
 import os
+import re
 import threading
 import time
 import uuid
@@ -27,8 +27,8 @@ from .llm import Cancelled, LLMClient, LLMError
 from .loop_v4 import agents as v4_agents
 from .safety import Safety, reset_workspace, set_workspace
 from .store import Store
-from .tools import agent_tools
-from .tools.registry import Registry, Tool
+from .tools import agent_tools, exclude_for, permission_excludes
+from .tools.registry import Registry
 
 log = logging.getLogger("nexus.team")
 
@@ -41,7 +41,7 @@ MAX_STEPS = {"explore": 10, "plan": 8, "query": 12, "review": 14,
 MAX_PARALLEL = 6
 MAX_GROUPS = 12
 MAX_MEMBERS_PER_GROUP = 8
-MAX_TEAMS = 100
+MAX_TEAMS = 1
 MAX_CONTEXT_MESSAGES = 40
 MAX_CONTEXT_CHARS = 24000
 MAX_REPORT_CHARS = 6000
@@ -50,6 +50,12 @@ MAX_MESSAGES_PER_AGENT_RUN = 3
 MAX_MAILBOX_TOTAL = 60
 MAX_TRACE_ITEMS = 24
 MAX_TEAM_LOG = 160
+
+# 任何团队成员都必须具备的最基础能力：读/写/改/查文件与 shell。
+TEAM_BASELINE_TOOLS = frozenset({
+    "fs_read", "fs_write", "fs_edit", "fs_list", "fs_search", "fs_glob",
+    "shell_run", "shell_exec",
+})
 
 KIND_LABELS = {
     "explore": "只读调研",
@@ -61,6 +67,28 @@ KIND_LABELS = {
 }
 
 PEER_TOOL_SCHEMA = agent_tools.PEER_TOOL_SCHEMA
+
+
+def _extract_json(text: str):
+    """从模型回复中提取 JSON 对象，容忍 ```json 代码块与前后说明文字。"""
+    raw = str(text or "").strip()
+    if not raw:
+        return None
+    if raw.startswith("```"):
+        raw = re.sub(r"^```[a-zA-Z]*\s*", "", raw)
+        raw = re.sub(r"\s*```$", "", raw.strip())
+    try:
+        return json.loads(raw)
+    except Exception:
+        pass
+    start = raw.find("{")
+    end = raw.rfind("}")
+    if start >= 0 and end > start:
+        try:
+            return json.loads(raw[start:end + 1])
+        except Exception:
+            return None
+    return None
 
 
 def _now() -> float:
@@ -111,19 +139,34 @@ def _history_messages(context: list[dict]) -> list[dict]:
 
 def _compose_task(group: dict, member: dict, team: dict) -> str:
     parts = []
+    instruction = str(team.get("_instruction") or "").strip()
+    if instruction:
+        parts.append("## 用户最新指令（优先响应）\n" + instruction)
     task = str(member.get("task") or "").strip() or str(group.get("task") or "").strip()
     if task:
         parts.append("## 你本次的任务\n" + task)
     goal = str(team.get("goal") or "").strip()
     if goal:
         parts.append("## 团队总目标\n" + goal)
+    onboarding = team.get("onboarding") if isinstance(team.get("onboarding"), dict) else {}
+    if onboarding:
+        bits = []
+        if onboarding.get("repo_type") or onboarding.get("repo_value"):
+            bits.append(f'代码仓库：{onboarding.get("repo_type") or ""} '
+                        f'{onboarding.get("repo_value") or ""}'.strip())
+        if onboarding.get("project_type"):
+            bits.append(f'项目类型：{onboarding.get("project_type")}')
+        if onboarding.get("focus"):
+            bits.append(f'团队关注重点：{onboarding.get("focus")}')
+        if bits:
+            parts.append("## 项目背景\n" + "\n".join(bits))
     if not parts:
         return ""
     return "\n\n".join(parts)
 
 
 def _agent_system_prompt(team: dict, group: dict, member: dict,
-                         peers: list[tuple[str, str]]) -> str:
+                         peers: list[tuple[str, str]], skills_block: str = "") -> str:
     lead = team.get("lead") or {}
     read_roots = "; ".join(str(p) for p in team.get("_read_roots", [])[:6]) or "(none)"
     write_roots = "; ".join(str(p) for p in team.get("_write_roots", [])[:6]) or "(none)"
@@ -140,6 +183,16 @@ def _agent_system_prompt(team: dict, group: dict, member: dict,
         f'- Your group: {group.get("name")}',
         f'- Your identity: {member.get("name")} — {member.get("role") or "团队成员"}',
         f'- Your role type: {member.get("kind")} ({KIND_LABELS.get(member.get("kind"), "")})',
+    ]
+    custom = str(member.get("system") or "").strip()
+    if custom:
+        lines += ["", "## 你的身份与工作提示（队长配置）", custom]
+    model = str(member.get("model") or "").strip()
+    if model:
+        lines.append(f"- Prefer model: {model}")
+    if skills_block:
+        lines += ["", "## 已加载技能（按需遵守）", skills_block]
+    lines += [
         "",
         "## Rules",
         "- Do only your assigned task; do not expand scope or redo other groups' work.",
@@ -178,8 +231,9 @@ def _agent_system_prompt(team: dict, group: dict, member: dict,
     return "\n".join(lines)
 
 
-def _lead_system_prompt(team: dict) -> str:
+def _lead_system_prompt(team: dict, skills_block: str = "") -> str:
     lead = team.get("lead") or {}
+    onboarding = team.get("onboarding") if isinstance(team.get("onboarding"), dict) else {}
     lines = [
         f'You are {lead.get("name") or "主 Agent"} ({lead.get("role") or "项目负责人"}), '
         f'the lead agent of the Agent Team "{team.get("name")}".',
@@ -190,10 +244,17 @@ def _lead_system_prompt(team: dict) -> str:
         f'- Team: {team.get("name")}',
         f'- Goal: {team.get("goal") or "(see tasks)"}',
     ]
+    if onboarding:
+        lines.append(f'- Project background: {json.dumps(onboarding, ensure_ascii=False)[:1500]}')
     for group in team.get("groups") or []:
         members = ", ".join(
             f'{m.get("name")}（{m.get("role") or m.get("kind")}）' for m in group.get("agents") or [])
         lines.append(f'- Group {group.get("name")}: {members or "（无成员）"}')
+    custom = str(lead.get("system") or "").strip()
+    if custom:
+        lines += ["", "## 你的身份与工作提示（队长配置）", custom]
+    if skills_block:
+        lines += ["", "## 已加载技能（按需遵守）", skills_block]
     lines += [
         "",
         "## Rules",
@@ -385,6 +446,19 @@ class TeamManager:
         return out
 
     # ---------------- 创建 / 编辑 / 列表 ----------------
+    @staticmethod
+    def _clean_skills(raw) -> list[str]:
+        if not isinstance(raw, list):
+            return []
+        out: list[str] = []
+        for item in raw:
+            name = _text(item, 80)
+            if name and name not in out:
+                out.append(name)
+            if len(out) >= 8:
+                break
+        return out
+
     def _new_person(self, raw: dict, idx: int, prefix: str = "A") -> dict:
         if not isinstance(raw, dict):
             raw = {}
@@ -404,6 +478,9 @@ class TeamManager:
             "role": role,
             "kind": kind,
             "task": _text(raw.get("task"), 1200),
+            "system": str(raw.get("system") or raw.get("prompt") or "").strip()[:4000],
+            "skills": self._clean_skills(raw.get("skills")),
+            "model": _text(raw.get("model"), 80),
             "max_steps": max_steps,
             "status": "idle",
             "context": [],
@@ -431,14 +508,16 @@ class TeamManager:
         with self._lock:
             existing = list(self.list_teams().get("teams") or [])
             if len(existing) >= MAX_TEAMS:
-                return {"ok": False, "error": f"团队数量已达上限（{MAX_TEAMS} 个）"}
+                return {"ok": False, "error": "只能创建一个 Agent Team，当前已存在一个团队"}
 
         raw_lead = payload.get("lead") if isinstance(payload.get("lead"), dict) else {}
         lead = {
             "id": "lead",
             "name": _text(raw_lead.get("name") or "主 Agent", 40) or "主 Agent",
             "role": _text(raw_lead.get("role") or "项目负责人", 160) or "项目负责人",
-            "system": _text(raw_lead.get("system"), 1000),
+            "system": str(raw_lead.get("system") or raw_lead.get("prompt") or "").strip()[:4000],
+            "skills": self._clean_skills(raw_lead.get("skills")),
+            "model": _text(raw_lead.get("model"), 80),
             "status": "idle",
             "context": [],
             "last_report": "",
@@ -479,11 +558,16 @@ class TeamManager:
             })
 
         now = _now()
+        onboarding = payload.get("onboarding") if isinstance(payload.get("onboarding"), dict) else {}
         team = {
             "id": "team-" + uuid.uuid4().hex[:8],
             "name": name,
             "goal": goal,
             "workspace": workspace,
+            "mode": _text(payload.get("mode"), 24) or ("captain" if onboarding else "classic"),
+            "focus": _text(payload.get("focus") or onboarding.get("focus"), 40),
+            "repo": _text(payload.get("repo") or onboarding.get("repo_value"), 400),
+            "onboarding": copy.deepcopy(onboarding),
             "created_by": "agent" if created_by == "agent" else "user",
             "created_at": now,
             "updated_at": now,
@@ -522,7 +606,15 @@ class TeamManager:
             if raw_lead.get("role"):
                 team["lead"]["role"] = _text(raw_lead.get("role"), 160)
             if "system" in raw_lead:
-                team["lead"]["system"] = _text(raw_lead.get("system"), 1000)
+                team["lead"]["system"] = str(raw_lead.get("system") or "").strip()[:4000]
+            if "skills" in raw_lead:
+                team["lead"]["skills"] = self._clean_skills(raw_lead.get("skills"))
+            if "model" in raw_lead:
+                team["lead"]["model"] = _text(raw_lead.get("model"), 80)
+        if "focus" in payload:
+            team["focus"] = _text(payload.get("focus"), 40)
+        if "onboarding" in payload and isinstance(payload.get("onboarding"), dict):
+            team["onboarding"] = copy.deepcopy(payload.get("onboarding") or {})
         raw_groups = payload.get("groups")
         if isinstance(raw_groups, list):
             if len(raw_groups) > MAX_GROUPS:
@@ -552,6 +644,12 @@ class TeamManager:
                             old["kind"] = raw_member.get("kind")
                         if "task" in raw_member:
                             old["task"] = _text(raw_member.get("task"), 1200)
+                        if "system" in raw_member:
+                            old["system"] = str(raw_member.get("system") or "").strip()[:4000]
+                        if "skills" in raw_member:
+                            old["skills"] = self._clean_skills(raw_member.get("skills"))
+                        if "model" in raw_member:
+                            old["model"] = _text(raw_member.get("model"), 80)
                         members.append(old)
                     else:
                         seq += 1
@@ -579,6 +677,610 @@ class TeamManager:
                     return {"ok": False, "error": f"删除团队失败：{exc}"}
         self._emit(team_id, "deleted")
         return {"ok": True}
+
+    # ---------------- 队长组建 / 单 Agent 对话 ----------------
+    def _model_client(self, model: str = ""):
+        target = str(model or "").strip()
+        if target:
+            try:
+                return LLMClient(self.config, {"model": target})
+            except Exception:
+                log.debug("指定模型客户端创建失败，回退默认模型：%s", target, exc_info=True)
+        return LLMClient(self.config)
+
+    def _skill_block(self, names) -> str:
+        """把 Agent 选中的技能正文整理成提示词片段（技能不存在时只列名称）。"""
+        wanted = self._clean_skills(names)
+        if not wanted:
+            return ""
+        try:
+            from .skills import Skills
+
+            items = {item["id"]: item for item in Skills(self.config).list()}
+            blocks: list[str] = []
+            for name in wanted[:6]:
+                skill = items.get(name) or next(
+                    (v for v in items.values() if v.get("name") == name), None)
+                if not skill:
+                    blocks.append(f"- {name}（未找到对应技能，按通用最佳实践执行）")
+                    continue
+                body = str(skill.get("body") or "").strip()[:1600]
+                blocks.append(f'### 技能：{skill.get("name") or name}\n{body}')
+            return "\n\n".join(blocks)
+        except Exception:
+            log.debug("装载 Agent 技能失败", exc_info=True)
+            return ""
+
+    def _team_tools(self, kind: str, mode: str) -> tuple[list[dict], set[str]]:
+        """按角色取工具后，为任何角色补齐基础文件读写/检索与 shell 工具。"""
+        tools, allowed = v4_agents._tools_for(kind, self.registry, mode)
+        excluded: set[str] = set()
+        try:
+            excluded = exclude_for(mode, self.registry) | permission_excludes(self.config, self.registry)
+        except Exception:
+            log.debug("计算团队基础工具排除集失败", exc_info=True)
+        if excluded:
+            have_excluded = {str((item.get("function") or {}).get("name") or "") for item in tools} & excluded
+            if have_excluded:
+                tools = [item for item in tools
+                         if str((item.get("function") or {}).get("name") or "") not in excluded]
+                allowed = {name for name in allowed if name not in excluded}
+        baseline = {
+            name for name in TEAM_BASELINE_TOOLS
+            if name not in excluded and self.registry.get(name) is not None
+        }
+        # 插件通过 contributions.toolGroups 追加到 team.tools 的工具
+        try:
+            plugin_manager = getattr(self.registry, "plugins", None)
+            extras = plugin_manager.team_tool_extras() if plugin_manager is not None else []
+        except Exception:
+            extras = []
+        for name in extras:
+            if name not in excluded and self.registry.get(name) is not None:
+                baseline.add(name)
+        missing = baseline - set(allowed)
+        if missing:
+            have = {str((item.get("function") or {}).get("name") or "") for item in tools}
+            for schema in self.registry.schemas(include=missing):
+                name = str((schema.get("function") or {}).get("name") or "")
+                if name and name not in have:
+                    tools.append(schema)
+                    allowed.add(name)
+                    have.add(name)
+        return tools, allowed
+
+    def _available_skills(self) -> list[dict]:
+        try:
+            from .skills import Skills
+
+            return Skills(self.config).catalog()
+        except Exception:
+            return []
+
+    def _fallback_plan(self, answers: dict) -> dict:
+        """模型不可用时的确定性团队模板，保证队长仍能完成组建。"""
+        goal = answers.get("goal") or "完成团队目标"
+        lead_name = "队长"
+        lead = {
+            "name": lead_name,
+            "role": "Agent Team 队长，与用户直接交接，拆解目标、分配任务并汇总进展",
+            "system": "你是团队的队长，负责与用户沟通需求、拆解任务、协调各群组并汇总结果；"
+                      "每次回复给出清晰的下一步计划，推进开发落地。",
+            "skills": [],
+            "model": "",
+        }
+        specs = {
+            "product": (
+                ("产品规划组", "分析需求与产品迭代方向，输出优先级与验收标准",
+                 [("产品经理 agent", "需求分析与迭代规划", "plan", "拆解产品需求与迭代计划，输出优先级与验收标准"),
+                  ("交互设计师 agent", "交互流程与界面体验", "plan", "梳理关键交互流程与界面结构，给出可执行的设计说明")]),
+                ("研发实现组", "按产品优先级实现功能并自测",
+                 [("前端工程师 agent", "界面与交互实现", "build", "实现界面、交互与前后端联调"),
+                  ("后端工程师 agent", "接口与核心逻辑实现", "build", "实现接口、数据与核心业务逻辑")]),
+                ("质量保障组", "验证功能与回归风险",
+                 [("测试员 agent", "功能与回归测试", "review", "设计并执行测试用例，报告问题与回归风险")]),
+            ),
+            "quality": (
+                ("质量架构组", "梳理质量标准、测试策略与关键风险",
+                 [("质量架构师 agent", "质量策略与风险分析", "plan", "制定质量目标、测试策略与风险评估")]),
+                ("自动化测试组", "编写自动化测试并持续验证",
+                 [("自动化测试工程师 agent", "自动化测试与回归", "build", "搭建或完善自动化测试，覆盖核心流程")]),
+                ("发布审查组", "发布前审查与交付检查",
+                 [("代码审查员 agent", "代码审查与发布检查", "review", "检查变更、依赖与发布风险，给出结论")]),
+            ),
+            "from_zero": (
+                ("架构设计组", "确定技术选型、目录结构与模块边界",
+                 [("架构师 agent", "架构与技术选型", "plan", "给出架构设计、目录结构与模块接口约定")]),
+                ("核心研发组", "实现核心功能模块",
+                 [("核心工程师 agent", "核心功能实现", "build", "按架构实现核心逻辑并保持可测试")]),
+                ("界面体验组", "实现界面与交互流程",
+                 [("界面工程师 agent", "界面与交互实现", "build", "实现界面、交互与状态联动")]),
+                ("质量保障组", "建立验证与回归机制",
+                 [("测试员 agent", "验证与回归测试", "review", "验证核心功能并报告问题")]),
+            ),
+            "renovation": (
+                ("代码勘察组", "摸清存量代码结构、依赖与约束",
+                 [("代码勘察员 agent", "存量代码与依赖分析", "explore", "阅读存量代码，列出结构、接口、依赖与风险点")]),
+                ("改造实施组", "在保持兼容前提下实施改造",
+                 [("改造工程师 agent", "存量改造与兼容实现", "build", "按勘察结论改造目标模块并保持接口兼容")]),
+                ("回归验证组", "验证改造结果与回归风险",
+                 [("回归工程师 agent", "回归验证", "review", "验证改造功能与关键回归路径")]),
+            ),
+        }
+        selected = specs.get(str(answers.get("focus") or "from_zero"), specs["from_zero"])
+        groups = []
+        for gname, gtask, members in selected:
+            groups.append({
+                "name": gname,
+                "task": gtask,
+                "members": [
+                    {"name": name, "role": role, "kind": kind, "task": task,
+                     "system": f"你是{name}，负责{role}。围绕团队目标“{goal}”完成分配的任务并汇报结果。",
+                     "skills": [], "model": ""}
+                    for name, role, kind, task in members
+                ],
+            })
+        return {
+            "name": _text(goal, 24) or "Agent Team",
+            "goal": goal,
+            "lead": lead,
+            "groups": groups,
+        }
+
+    @staticmethod
+    def _normalize_plan(raw: dict, answers: dict) -> dict | None:
+        if not isinstance(raw, dict):
+            return None
+        goal = _text(raw.get("goal") or answers.get("goal"), 1200) or _text(answers.get("goal"), 1200)
+        lead_raw = raw.get("lead") if isinstance(raw.get("lead"), dict) else {}
+        lead = {
+            "name": _text(lead_raw.get("name") or "队长", 40) or "队长",
+            "role": _text(lead_raw.get("role") or "Agent Team 队长，负责与用户交接并推进团队开发", 160),
+            "system": str(lead_raw.get("system") or lead_raw.get("prompt") or "").strip()[:4000],
+            "skills": lead_raw.get("skills") if isinstance(lead_raw.get("skills"), list) else [],
+            "model": _text(lead_raw.get("model"), 80),
+        }
+        groups = []
+        for raw_group in (raw.get("groups") if isinstance(raw.get("groups"), list) else [])[:MAX_GROUPS]:
+            if not isinstance(raw_group, dict):
+                continue
+            gname = _text(raw_group.get("name"), 40)
+            if not gname:
+                continue
+            members = []
+            raw_members = raw_group.get("members") if isinstance(raw_group.get("members"), list) else []
+            for raw_member in raw_members[:MAX_MEMBERS_PER_GROUP]:
+                if not isinstance(raw_member, dict):
+                    continue
+                mname = _text(raw_member.get("name") or raw_member.get("role"), 40)
+                if not mname:
+                    continue
+                kind = str(raw_member.get("kind") or "build").strip().lower()
+                if kind not in KINDS:
+                    kind = "build"
+                members.append({
+                    "name": mname,
+                    "role": _text(raw_member.get("role") or mname, 120),
+                    "kind": kind,
+                    "task": _text(raw_member.get("task"), 1000),
+                    "system": str(raw_member.get("system") or raw_member.get("prompt") or "").strip()[:3000],
+                    "skills": raw_member.get("skills") if isinstance(raw_member.get("skills"), list) else [],
+                    "model": _text(raw_member.get("model"), 80),
+                })
+            if not members:
+                members = [{
+                    "name": gname + "负责人 agent", "role": gname, "kind": "build",
+                    "task": _text(raw_group.get("task"), 1000),
+                }]
+            groups.append({
+                "name": gname,
+                "task": _text(raw_group.get("task"), 1000),
+                "members": members,
+            })
+        if not groups:
+            return None
+        return {
+            "name": _text(raw.get("name"), 60) or (_text(goal, 24) or "Agent Team"),
+            "goal": goal,
+            "lead": lead,
+            "groups": groups,
+        }
+
+    # 组队访谈各阶段：告诉模型这一步要接住什么、推进到哪个问题
+    _ONBOARD_STAGE_HINTS = {
+        "start": "先自我介绍是队长，再提出第一个问题：有没有 GitHub 关联仓库、本地代码仓库，还是暂时没有仓库。界面上会同时给出三个选项，语气自然即可。",
+        "repo_value": "用户刚选了仓库类型（GitHub 或本地）。请确认并请他把具体地址或路径发给你，只问这一件事。",
+        "project": "用户刚给出了仓库信息或确认暂无仓库。请接住这点，再问团队主要做什么、有没有前置项目或规划文档可以导入（界面上会有「导入规划工作区的数据」和「帮你一步步规划」两个选项，可以顺势提一下）。",
+        "goal": "用户刚回答了项目情况或选择一步步规划。请简短确认，然后请他只用一句话说出团队的第一个主要目标。",
+        "project_type": "用户刚说出了第一个主要目标。请复述目标的关键点，再问这个项目属于哪种情况：从零搭建、已有前置项目，还是已有规划文档（界面上会给出三个选项）。",
+        "focus": "用户刚确认了项目类型。请接住，再问团队更需要关注什么方向：产品迭代、质量保证、从零搭建、存量改造（界面上会给出四个选项）。",
+        "building": "用户刚确认了关注重点。请用一两句话总结目前收集到的信息（仓库、目标、项目类型、关注重点），并告诉用户你现在开始组建团队、请稍等；不要提问。",
+    }
+
+    def onboard_reply(self, payload: dict) -> dict:
+        """组队访谈：由队长用自然语言接住用户回答，并只推进下一个问题。"""
+        if not self.config.api_key:
+            return {"ok": False, "error": "还没有配置模型"}
+        payload = payload if isinstance(payload, dict) else {}
+        stage = _text(payload.get("stage"), 24) or "start"
+        if stage not in self._ONBOARD_STAGE_HINTS:
+            stage = "start"
+        answers = payload.get("answers") if isinstance(payload.get("answers"), dict) else {}
+        repo_type = _text(answers.get("repo_type"), 20) or "none"
+        repo_value = _text(answers.get("repo_value"), 400)
+        project_type = _text(answers.get("project_type"), 40) or "from_zero"
+        focus = _text(answers.get("focus"), 40) or "from_zero"
+        goal = _text(answers.get("goal"), 1000)
+        plan_imported = bool(answers.get("plan_imported"))
+        plan_count = answers.get("plan_count") or 0
+        raw_transcript = payload.get("transcript") if isinstance(payload.get("transcript"), list) else []
+        history: list[dict] = []
+        for item in raw_transcript[-16:]:
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role") or "").strip()
+            content = str(item.get("content") or "").strip()
+            if role not in ("user", "assistant") or not content:
+                continue
+            history.append({"role": role, "content": content[:1200]})
+        system = "\n".join([
+            "你是 Nexus 桌面助手的 Agent Team 队长，正在通过聊天访谈了解用户，准备组建一支 AI 团队。",
+            "说话风格：自然、简短、像真人同事；先接住并复述用户刚说的关键信息（不要编造用户没说的内容），再只提出下一个问题。",
+            "访谈参考顺序（不要机械追问已知信息，可按用户回答灵活跳过）：仓库情况 → 团队主要做什么 → 第一个主要目标 → 项目类型 → 关注重点 → 开始组建团队。",
+            "如果用户已经给出完整需求，或明确说「直接组建 / 跳过 / 你来定 / 开始吧」，就不要再追问，简短确认并告知马上开始组建。",
+            "硬性要求：简体中文；2–4 句；不要 Markdown 列表、标题或表情；一次只问一个问题；不要声称团队已经建好或正在执行任务（除非本步是 building）；",
+            "如果本步对应界面上有选项，可以自然地提到可以点选项或直接回答。",
+            f"当前阶段：{stage}",
+            f"本步要做的事：{self._ONBOARD_STAGE_HINTS[stage]}",
+            "当前已知信息：",
+            f"- 代码仓库：{repo_type} {repo_value}".strip(),
+            f"- 项目类型：{project_type}",
+            f"- 关注重点：{focus}",
+            f"- 主要目标：{goal or '（还没说）'}",
+            f"- 规划工作区：{'已导入 ' + str(plan_count) + ' 份文档' if plan_imported else '未导入'}",
+        ])
+        messages = [{"role": "system", "content": system}]
+        messages.extend(history)
+        if not history:
+            messages.append({"role": "user", "content": "（对话刚开始）请向用户打招呼并自然提出第一个问题。"})
+        try:
+            result = self._model_client().chat(messages, tools=[], temperature=0.5)
+            reply = str(result.get("text") or "").strip()
+        except LLMError as exc:
+            return {"ok": False, "error": exc.message or "模型调用失败"}
+        except Exception as exc:
+            log.info("Agent Team 访谈回复生成失败", exc_info=True)
+            return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        if not reply:
+            return {"ok": False, "error": "模型没有返回内容"}
+        return {"ok": True, "stage": stage, "reply": reply[:1200]}
+
+    def bootstrap_team(self, payload: dict) -> dict:
+        """队长按用户回答自动设计团队：划分群组、设计 Agent、装载技能、选模型、写提示词与身份。"""
+        payload = payload if isinstance(payload, dict) else {}
+        answers = payload.get("answers") if isinstance(payload.get("answers"), dict) else payload
+        repo_type = _text(answers.get("repo_type"), 20) or "none"
+        repo_value = _text(answers.get("repo_value"), 400)
+        project_type = _text(answers.get("project_type"), 40) or "from_zero"
+        focus = _text(answers.get("focus"), 40) or "from_zero"
+        goal = _text(answers.get("goal"), 2000)
+        plan_docs = str(answers.get("plan_docs") or "").strip()[:24000]
+        # 组队访谈的问答记录：写入队长上下文，切换回队长时能看到完整交接过程
+        raw_transcript = answers.get("transcript") if isinstance(answers.get("transcript"), list) else []
+        if not goal:
+            # 用户选择跳过访谈直接组建时，从对话里提取有信息量的回答作为目标，不强制填完所有问题
+            chip_labels = {
+                "GitHub 仓库", "本地代码仓库", "暂无仓库", "导入规划工作区的数据", "帮你一步步规划",
+                "从零搭建", "已有前置项目", "已有规划文档", "产品迭代", "质量保证", "存量改造",
+            }
+            skip_words = ("直接组建", "直接开始", "开始组建", "开始建队", "不用问了", "别问了",
+                          "跳过", "你来定", "你看着办", "自动安排", "就这样", "够了")
+            for item in reversed(raw_transcript[-60:]):
+                if not isinstance(item, dict) or str(item.get("role") or "") != "user":
+                    continue
+                content = _text(item.get("content"), 2000)
+                if not content or content in chip_labels or any(w in content for w in skip_words):
+                    continue
+                goal = content
+                break
+            goal = goal or "按访谈对话信息推进团队目标"
+        transcript: list[dict] = []
+        transcript_chars = 0
+        for item in reversed(raw_transcript[-60:]):
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role") or "").strip()
+            content = str(item.get("content") or "").strip()
+            if role not in ("user", "assistant") or not content:
+                continue
+            content = content[:2000]
+            if transcript_chars + len(content) > 12000 and transcript:
+                break
+            transcript.append({"role": role, "content": content})
+            transcript_chars += len(content)
+        transcript.reverse()
+        onboarding = {
+            "repo_type": repo_type,
+            "repo_value": repo_value,
+            "project_type": project_type,
+            "focus": focus,
+            "goal": goal,
+            "plan_docs": plan_docs[:12000],
+            "transcript": transcript,
+        }
+        skills = self._available_skills()
+        skill_lines = "\n".join(
+            f'- {s.get("id")} | {s.get("name")} | {s.get("description") or ""}' for s in skills[:40]
+        ) or "（当前没有启用技能）"
+        provider = str(self.config.active_provider() or "")
+        try:
+            models = [str(m) for m in (self.config.provider_models(provider) or []) if str(m).strip()][:16]
+        except Exception:
+            models = []
+        active_model = str(self.config.active_model() or "")
+        if active_model and active_model not in models:
+            models.insert(0, active_model)
+        # 插件声明的团队角色预设：作为可选模板写入队长提示词
+        preset_lines = ""
+        try:
+            plugin_manager = getattr(self.registry, "plugins", None)
+            presets = plugin_manager.team_presets() if plugin_manager is not None else []
+        except Exception:
+            presets = []
+        if presets:
+            preset_rows = []
+            for item in presets[:20]:
+                desc = item.get("description") or item.get("task") or ""
+                row = (f'- {item.get("name")}（kind={item.get("kind") or "general"}，'
+                       f'{item.get("role") or "成员"}）：{desc}')
+                if item.get("system"):
+                    row += f'；提示词要点：{str(item.get("system"))[:300]}'
+                preset_rows.append(row)
+            preset_lines = "可用角色预设（来自插件，可优先选用，也可按目标调整）：\n" + "\n".join(preset_rows)
+        plan = None
+        source = "template"
+        if self.config.api_key:
+            prompt = "\n".join([
+                "你是 Agent Team 的队长兼团队架构师。请根据下面的用户回答，自动设计一个公司式多 Agent 团队：",
+                "1. 一个队长（lead），直接与用户交接，负责拆解目标、分配任务、汇总进展；lead 的 name 固定写「队长」；",
+                "2. 若干群组（groups），每个群组 1–3 名员工 Agent，共 2–5 个群组；",
+                "3. 命名规则（必须严格遵守）：每个员工 Agent 的 name 一律使用「职能/岗位 + agent」的格式，直接体现职责，例如「前端工程师 agent」「后端工程师 agent」「测试员 agent」「产品经理 agent」「UI 设计师 agent」「代码审查员 agent」「运维工程师 agent」；严禁使用中文人名、姓氏、昵称或拟人名字（如 苏兰、何野、小明、阿杰 等一律禁止）；同一团队内 name 不能重复；选用可用角色预设时，name 也要按「职能 + agent」格式重写，不要直接照搬预设名或另取人名；",
+                "4. 每个员工 Agent 的信息包括：name、role（职责）、kind（explore/plan/query/review/general/build 之一）、task（持续负责的工作）、system（写给该 Agent 的身份与工作提示词，具体可执行）、skills（从下方可用技能 id 中按需选择 0-3 个）、model（从下方模型列表选一个，或留空表示跟随默认）；",
+                "5. 若提供了规划工作区资料，团队拆分要与规划文档一致；若仓库信息存在，要考虑现有代码结构。",
+                "",
+                "可用技能：",
+                skill_lines,
+                "",
+                "可用模型（可留空）：",
+                ", ".join(models) or "（跟随默认模型）",
+                preset_lines,
+                "",
+                "用户回答：",
+                f"- 代码仓库：{repo_type} {repo_value}".strip(),
+                f"- 项目类型：{project_type}",
+                f"- 关注重点：{focus}",
+                f"- 主要目标：{goal}",
+                (f"- 规划工作区资料：\n{plan_docs[:8000]}" if plan_docs else "- 规划工作区资料：无"),
+                "",
+                "只输出一个 JSON 对象，不要解释，格式：",
+                '{"name":"团队名称","goal":"团队目标","lead":{"name":"队长","role":"职责","system":"提示词","skills":[],"model":""},"groups":[{"name":"群组名","task":"群组任务","members":[{"name":"前端工程师 agent","role":"职责","kind":"build","task":"成员任务","system":"提示词","skills":[],"model":""},{"name":"测试员 agent","role":"职责","kind":"review","task":"成员任务","system":"提示词","skills":[],"model":""}]}]}',
+            ])
+            try:
+                raw = LLMClient(self.config, {"timeout": 90}).complete(
+                    [{"role": "system", "content": "你只输出严格合法的 JSON，不要代码块或额外解释；员工成员的 name 必须是「职能/岗位 + agent」格式，不能使用中文人名、姓氏或昵称。"},
+                     {"role": "user", "content": prompt}],
+                    max_tokens=3000,
+                    temperature=0.35,
+                )
+                parsed = _extract_json(raw)
+                normalized = self._normalize_plan(parsed, answers) if parsed else None
+                if normalized:
+                    plan = normalized
+                    source = "llm"
+            except Exception:
+                log.info("Agent Team 自动组建调用模型失败，使用模板回退", exc_info=True)
+        if plan is None:
+            plan = self._fallback_plan(answers)
+        workspace = ""
+        if repo_type == "local" and repo_value:
+            workspace = repo_value
+        team_payload = {
+            "name": plan.get("name") or _text(goal, 24) or "Agent Team",
+            "goal": plan.get("goal") or goal,
+            "workspace": workspace,
+            "mode": "captain",
+            "focus": focus,
+            "repo": repo_value,
+            "onboarding": onboarding,
+            "lead": plan.get("lead") or {},
+            "groups": plan.get("groups") or [],
+        }
+        created = self.create_team(team_payload, created_by="user")
+        if not created.get("ok"):
+            return created
+        team_id = str((created.get("team") or {}).get("id") or "")
+        if team_id:
+            def seed(t: dict) -> None:
+                lead = t.get("lead")
+                if not isinstance(lead, dict):
+                    return
+                now = _now()
+                for item in transcript:
+                    _append_context(lead, {
+                        "role": item["role"],
+                        "content": _clip(item["content"], 2000),
+                        "at": now,
+                        "kind": "chat" if item["role"] == "user" else "chat_reply",
+                    })
+                lines = [f'团队已经组建完成：{t.get("name") or "Agent Team"}。']
+                for group in t.get("groups") or []:
+                    members = "、".join(
+                        f'{m.get("name") or "Agent"}（{m.get("role") or m.get("kind") or "成员"}）'
+                        for m in group.get("agents") or []
+                    )
+                    lines.append(f'· {group.get("name") or "群组"}：{members or "暂无成员"}')
+                lines.append('左侧可以直接切换队长和每位成员的上下文。接下来告诉我第一个任务，或者点「让团队执行」。')
+                welcome = "\n".join(lines)
+                _append_context(lead, {
+                    "role": "assistant", "content": welcome,
+                    "at": now, "kind": "chat_reply",
+                })
+                lead["last_report"] = _clip(welcome, MAX_REPORT_CHARS)
+                t.setdefault("log", []).append({
+                    "at": now, "type": "bootstrap",
+                    "text": f'队长完成组队访谈并组建团队：{t.get("name") or ""}',
+                })
+                if len(t["log"]) > MAX_TEAM_LOG:
+                    del t["log"][: len(t["log"]) - MAX_TEAM_LOG]
+
+            self._mutate(team_id, seed)
+        fresh = self.get_team(team_id) if team_id else {}
+        team = (fresh.get("team") if fresh.get("ok") else None) or created.get("team")
+        return {"ok": True, "team": team, "source": source}
+
+    def agent_chat(self, team_id: str, agent_id: str, text: str,
+                   brainstorm: bool = False, session_id: int = 0,
+                   attachments: list | None = None) -> dict:
+        """用户与队长或指定员工 Agent 单独对话；上下文持久缓存到该 Agent 的 context。"""
+        if not self.config.api_key:
+            return {"ok": False, "error": "还没有配置模型，无法对话"}
+        team_id = str(team_id or "").strip()
+        agent_id = str(agent_id or "lead").strip() or "lead"
+        message = str(text or "").strip()
+        if len(message) > 4000:
+            return {"ok": False, "error": "消息最多 4000 字"}
+        files_text: list[str] = []
+        images: list[dict] = []
+        attach_meta: list[dict] = []
+        for item in (attachments if isinstance(attachments, list) else [])[:12]:
+            if not isinstance(item, dict):
+                continue
+            kind = str(item.get("type") or "").strip().lower()
+            if kind == "file":
+                name = _text(item.get("name"), 120) or "附件"
+                body = str(item.get("text") or "").strip()
+                if not body:
+                    continue
+                files_text.append(f"\n\n【附件 {name}】\n```\n{body[:8000]}\n```")
+                attach_meta.append({"type": "file", "name": name})
+            elif kind == "image":
+                if len(images) >= 4:
+                    continue
+                data = str(item.get("data") or item.get("base64")
+                           or item.get("data_url") or "").strip()
+                if not data:
+                    continue
+                url = data if data.startswith("data:") else "data:image/png;base64," + data
+                images.append({"type": "image_url", "image_url": {"url": url}})
+                attach_meta.append({"type": "image"})
+        if not message and not images and not files_text:
+            return {"ok": False, "error": "内容为空"}
+        full_text = (message or "请看看附件") + "".join(files_text)
+        with self._lock:
+            team = self._team_ref(team_id)
+            if team is None:
+                return {"ok": False, "error": "团队不存在"}
+            group = None
+            if agent_id in ("lead", "main"):
+                agent_id = "lead"
+                agent = team.get("lead")
+            else:
+                group, agent = self._find_member(team, agent_id)
+            if not isinstance(agent, dict):
+                return {"ok": False, "error": "Agent 不存在"}
+            history = _history_messages(agent.get("context") or [])
+            skills_block = self._skill_block(agent.get("skills"))
+            if group is None:
+                system = _lead_system_prompt(team, skills_block)
+                onboarding = team.get("onboarding") or {}
+                docs = str(onboarding.get("plan_docs") or "").strip()
+                repo = str(onboarding.get("repo_value") or team.get("repo") or "").strip()
+                system += (
+                    "\n\n## 主对话模式（与用户交接）\n"
+                    "你是团队队长，直接与用户对话：理解需求、给出判断与下一步计划，必要时把任务拆给各群组。"
+                    + (f"\n代码仓库：{repo}" if repo else "")
+                    + (f"\n规划工作区资料（摘要）：\n{docs[:4000]}" if docs else "")
+                )
+            else:
+                system = _agent_system_prompt(team, group, agent, [], skills_block=skills_block)
+            if brainstorm:
+                system += (
+                    "\n\n## 头脑风暴模式（规划模式）\n"
+                    "当前开启头脑风暴：不执行修改、不操作电脑。请针对用户需求深入思考，"
+                    "提出多个可行方案与利弊取舍，列出关键问题，逐步逼近可落地的最佳方案；"
+                    "不要重复上一轮结论，每次都要推进一层。"
+                )
+            else:
+                system += (
+                    "\n\n## 对话要求\n"
+                    "直接以当前身份回复用户，简洁清晰、可执行；不要声称已经执行了实际未执行的操作。"
+                )
+            messages = [{"role": "system", "content": system}]
+            messages.extend(history[-16:])
+            if images:
+                messages.append({
+                    "role": "user",
+                    "content": [{"type": "text", "text": full_text}] + images,
+                })
+            else:
+                messages.append({"role": "user", "content": full_text})
+            model = agent.get("model")
+            try:
+                result = self._model_client(model).chat(messages, tools=[], temperature=0.35)
+                reply = str(result.get("text") or "").strip()
+                usage = result.get("usage")
+            except LLMError as exc:
+                return {"ok": False, "error": exc.message or "模型调用失败"}
+            except Exception as exc:
+                log.warning("Agent Team 对话失败", exc_info=True)
+                return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+            if not reply:
+                return {"ok": False, "error": "模型没有返回内容"}
+
+            def apply(t: dict) -> None:
+                target = t.get("lead") if agent_id == "lead" else self._find_member(t, agent_id)[1]
+                if not isinstance(target, dict):
+                    return
+                stored = (message or "请看看附件") + "".join(files_text)
+                if images:
+                    stored += f"\n[图片附件 {len(images)} 张]"
+                user_entry = {
+                    "role": "user", "content": _clip(stored, 4000),
+                    "at": _now(), "kind": "chat", "brainstorm": bool(brainstorm),
+                }
+                if attach_meta:
+                    user_entry["attachments"] = attach_meta
+                _append_context(target, user_entry)
+                _append_context(target, {
+                    "role": "assistant", "content": _clip(reply, 8000),
+                    "at": _now(), "kind": "chat_reply", "brainstorm": bool(brainstorm),
+                })
+                if agent_id == "lead":
+                    target["last_report"] = _clip(reply, MAX_REPORT_CHARS)
+                else:
+                    target["summary"] = _clip(reply, MAX_REPORT_CHARS)
+                target["updated_at"] = _now()
+                t.setdefault("log", []).append({
+                    "at": _now(), "type": "chat",
+                    "text": f'用户与 {target.get("name")} 对话',
+                })
+                if len(t["log"]) > MAX_TEAM_LOG:
+                    del t["log"][: len(t["log"]) - MAX_TEAM_LOG]
+
+            self._mutate(team_id, apply)
+        if self.store is not None and isinstance(usage, dict) and any(usage.values()):
+            try:
+                self.store.add_usage_event(
+                    usage, session_id=session_id or None, kind="team:chat",
+                    provider=str(self.config.active_provider()),
+                    model=str(model or self.config.active_model()),
+                )
+            except Exception:
+                log.debug("记录团队对话用量失败", exc_info=True)
+        fresh = self.get_team(team_id)
+        return {"ok": True, "reply": reply, "agent_id": agent_id,
+                "team": fresh.get("team") if fresh.get("ok") else None,
+                "usage": usage}
 
     def list_teams(self) -> dict:
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -615,26 +1317,6 @@ class TeamManager:
     def _public_team(self, team: dict) -> dict:
         return copy.deepcopy({k: v for k, v in team.items() if not k.startswith("_")})
 
-    def _public_summary(self, team: dict) -> dict:
-        """精简团队信息（不含上下文/轨迹），适合工具结果与列表展示。"""
-        members = [a for _, a in self._all_members(team)]
-        return {
-            "id": team.get("id"),
-            "name": team.get("name"),
-            "goal": team.get("goal") or "",
-            "status": team.get("status") or "idle",
-            "groups": [
-                {"id": g.get("id"), "name": g.get("name"), "task": g.get("task") or "",
-                 "members": [{"id": a.get("id"), "name": a.get("name"),
-                              "role": a.get("role") or "", "kind": a.get("kind")}
-                             for a in g.get("agents") or []]}
-                for g in team.get("groups") or []
-            ],
-            "agent_count": len(members),
-            "lead": {"name": (team.get("lead") or {}).get("name") or "主 Agent",
-                     "role": (team.get("lead") or {}).get("role") or ""},
-        }
-
     def get_team(self, team_id: str, full: bool = True) -> dict:
         with self._lock:
             team = self._active.get(team_id)
@@ -661,12 +1343,14 @@ class TeamManager:
             cancel.set()
         return {"ok": True, "stopping": True}
 
-    def start_team(self, team_id: str, tasks=None, session_id: int = 0) -> dict:
-        return self.run_team(team_id, tasks=tasks, wait=False, session_id=session_id)
+    def start_team(self, team_id: str, tasks=None, session_id: int = 0,
+                   instruction: str = "") -> dict:
+        return self.run_team(team_id, tasks=tasks, wait=False, session_id=session_id,
+                             instruction=instruction)
 
     def run_team(self, team_id: str, tasks=None, *, wait: bool = True,
                  cancel: threading.Event | None = None,
-                 session_id: int = 0) -> dict:
+                 session_id: int = 0, instruction: str = "") -> dict:
         if not self.config.api_key:
             return {"ok": False, "error": "还没有配置模型，无法运行 Agent Team"}
         with self._lock:
@@ -675,6 +1359,8 @@ class TeamManager:
                 return {"ok": False, "error": "团队不存在"}
             if team.get("status") == "running" or team_id in self._runs:
                 return {"ok": False, "error": "团队正在运行中"}
+            instruction_text = _text(instruction, 2000)
+            team["_instruction"] = instruction_text
             # 任务覆盖：按群组 id 或群组名匹配
             if isinstance(tasks, dict):
                 for group in team.get("groups") or []:
@@ -829,6 +1515,7 @@ class TeamManager:
         final_summary = lead_report or combined or "团队已完成本轮工作"
 
         def finalize(t: dict) -> None:
+            t.pop("_instruction", None)
             if failed and not ok_members:
                 t["status"] = "failed"
                 if not t["last_run"].get("error"):
@@ -877,7 +1564,7 @@ class TeamManager:
             self._mutate(team_id, lambda t: self._fail_member(t, agent_id, msg))
             return {"ok": False, "error": msg}
 
-        tools, allowed = v4_agents._tools_for(kind, self.registry, mode)
+        tools, allowed = self._team_tools(kind, mode)
         if not tools:
             msg = f"{kind} 角色在当前模式下没有可用工具"
             self._mutate(team_id, lambda t: self._fail_member(t, agent_id, msg))
@@ -905,7 +1592,9 @@ class TeamManager:
         team_for_prompt = dict(team)
         team_for_prompt["_read_roots"] = team.get("_read_roots") or []
         team_for_prompt["_write_roots"] = team.get("_write_roots") or []
-        system_prompt = _agent_system_prompt(team_for_prompt, group, agent, peers)
+        system_prompt = _agent_system_prompt(
+            team_for_prompt, group, agent, peers,
+            skills_block=self._skill_block(agent.get("skills")))
         messages: list[dict] = [{"role": "system", "content": system_prompt}]
         messages.extend(_history_messages(agent.get("context") or []))
         messages.append({"role": "user", "content": task})
@@ -924,7 +1613,7 @@ class TeamManager:
 
         token = set_workspace(workspace) if workspace else None
         try:
-            llm = LLMClient(self.config)
+            llm = self._model_client(agent.get("model"))
             for _ in range(max_steps + 1):
                 if cancel.is_set():
                     status, error = "stopped", "已停止"
@@ -1178,7 +1867,8 @@ class TeamManager:
              if msg_lines else "")
         )
         lead_history = _history_messages(lead.get("context") or [])
-        messages = [{"role": "system", "content": _lead_system_prompt(team)}]
+        messages = [{"role": "system",
+                     "content": _lead_system_prompt(team, self._skill_block(lead.get("skills")))}]
         messages.extend(lead_history)
         messages.append({"role": "user", "content": user_block})
         usage = {"input": 0, "output": 0, "cache_read": 0,
@@ -1187,8 +1877,8 @@ class TeamManager:
         error = ""
         status = "done"
         try:
-            result = LLMClient(self.config).chat(messages, tools=[], cancel=cancel,
-                                                 temperature=0.2)
+            result = self._model_client(lead.get("model")).chat(messages, tools=[], cancel=cancel,
+                                                                temperature=0.2)
             usage = self._add_usage(usage, result.get("usage"))
             text = str(result.get("text") or "").strip()
             if not text:
@@ -1249,7 +1939,7 @@ class TeamManager:
             lead["updated_at"] = _now()
 
 
-# ---------------- 单例复用与工具注册 ----------------
+# ---------------- 单例复用 ----------------
 def get_manager(config: Config, safety: Safety, registry: Registry,
                 store: Store | None = None) -> TeamManager:
     manager = getattr(config, "team_manager", None)
@@ -1261,146 +1951,4 @@ def get_manager(config: Config, safety: Safety, registry: Registry,
     except Exception:
         pass
     return manager
-
-
-def _tool_result(result: dict) -> dict:
-    """把 run_team 的完整团队数据压缩成适合模型阅读的结果（不携带上下文缓存）。"""
-    if not isinstance(result, dict):
-        return {"ok": False, "error": "团队执行返回异常"}
-    out = {k: result.get(k) for k in ("ok", "status", "team_id", "run_id", "summary", "error")
-           if k in result}
-    team = result.get("team")
-    if isinstance(team, dict):
-        reports = []
-        for group in team.get("groups") or []:
-            for agent in group.get("agents") or []:
-                reports.append({
-                    "group": group.get("name"),
-                    "name": agent.get("name"),
-                    "role": agent.get("role") or "",
-                    "kind": agent.get("kind") or "",
-                    "status": agent.get("status") or "",
-                    "steps": int(agent.get("steps") or 0),
-                    "summary": _clip(agent.get("summary") or agent.get("error") or "", 1800),
-                })
-        out["lead"] = {
-            "name": (team.get("lead") or {}).get("name") or "主 Agent",
-            "report": _clip((team.get("lead") or {}).get("last_report") or "", 4000),
-        }
-        out["reports"] = reports
-        out["messages"] = [
-            f'{m.get("from_name")} → {m.get("to_name")}：{m.get("text")}'
-            for m in (team.get("messages") or [])[-12:]
-        ]
-        out["team_name"] = team.get("name") or ""
-    return out
-
-
-def register_tools(reg: Registry, config: Config, safety: Safety,
-                   registry: Registry, store: Store | None = None) -> None:
-    def agent_team(args: dict) -> dict:
-        ctx = Registry.current_context() or {}
-        manager = get_manager(config, safety, registry, store)
-        args = args if isinstance(args, dict) else {}
-        action = str(args.get("action") or "list").strip().lower()
-        if action == "create":
-            created = manager.create_team(args, created_by="agent")
-            if not created.get("ok"):
-                return created
-            team = created["team"]
-            if args.get("run"):
-                result = manager.run_team(
-                    team["id"], tasks=args.get("tasks"), wait=True,
-                    cancel=ctx.get("cancel"),
-                    session_id=int(ctx.get("session_id") or 0),
-                )
-                return _tool_result(result)
-            return {"ok": True, "team": manager._public_summary(team),
-                    "output": f'已创建 Agent Team「{team.get("name")}」，'
-                              f'共 {len(team.get("groups") or [])} 个群组；可再次调用 action=run 开始运行。'}
-        if action == "run":
-            team_id = str(args.get("team_id") or "").strip()
-            return _tool_result(manager.run_team(
-                team_id, tasks=args.get("tasks"), wait=True,
-                cancel=ctx.get("cancel"),
-                session_id=int(ctx.get("session_id") or 0),
-            ))
-        if action == "list":
-            return manager.list_teams()
-        if action == "get":
-            return manager.get_team(str(args.get("team_id") or ""), full=False)
-        if action == "update":
-            return manager.update_team(str(args.get("team_id") or ""), args)
-        if action == "stop":
-            return manager.stop_team(str(args.get("team_id") or ""))
-        if action == "delete":
-            return manager.delete_team(str(args.get("team_id") or ""))
-        return {"ok": False, "error": f"未知操作：{action}"}
-
-    reg.add(Tool(
-        name="agent_team",
-        description=(
-            "创建或运行公司式 Agent Team：一个主 Agent（Lead）+ 多个群组（每个群组可有多名副 Agent），"
-            "各组并行分工、可以互相发送简短消息（agent_message），所有成员的身份与上下文会自动持久缓存。"
-            "适用大型项目拆分，例如游戏开发拆成地图组、内核组、前端组、玩法设计组。"
-            "action=create 创建团队（可同时传 run=true 立即运行并返回主 Agent 的汇总报告）；"
-            "action=run 运行已有团队；action=list/get 查看团队；action=stop 停止；action=delete 删除。"
-        ),
-        parameters={
-            "type": "object",
-            "properties": {
-                "action": {"type": "string",
-                           "enum": ["create", "run", "list", "get", "update", "stop", "delete"],
-                           "description": "操作类型，默认 list"},
-                "team_id": {"type": "string", "description": "团队 id（run/get/update/stop/delete 需要）"},
-                "name": {"type": "string", "description": "团队名称（create）"},
-                "goal": {"type": "string", "description": "团队总目标（create/update）"},
-                "workspace": {"type": "string", "description": "工作区目录（可选）"},
-                "lead": {
-                    "type": "object",
-                    "description": "主 Agent 身份：name 名称、role 职责",
-                    "properties": {
-                        "name": {"type": "string"},
-                        "role": {"type": "string"},
-                        "system": {"type": "string"},
-                    },
-                },
-                "groups": {
-                    "type": "array",
-                    "description": "群组列表，例如 地图组/内核组/前端组/玩法设计组",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "name": {"type": "string", "description": "群组名称"},
-                            "task": {"type": "string", "description": "该群组的任务"},
-                            "members": {
-                                "type": "array",
-                                "items": {
-                                    "type": "object",
-                                    "properties": {
-                                        "name": {"type": "string"},
-                                        "role": {"type": "string", "description": "身份/职责"},
-                                        "kind": {"type": "string", "enum": list(KINDS),
-                                                 "description": "explore/plan/query/review/general/build，默认 build"},
-                                        "task": {"type": "string", "description": "可选：该成员自己的子任务"},
-                                        "max_steps": {"type": "integer"},
-                                    },
-                                    "required": ["name"],
-                                },
-                            },
-                        },
-                        "required": ["name", "members"],
-                    },
-                },
-                "tasks": {
-                    "type": "object",
-                    "description": "运行前覆盖群组任务：键为群组名或群组 id（g1...），值为新任务",
-                },
-                "run": {"type": "boolean", "description": "create 时是否立即运行，默认 false"},
-            },
-            "required": [],
-        },
-        handler=agent_team,
-        tag="agent",
-    ))
 

@@ -24,12 +24,14 @@
     pluginDir: '',
     pluginCommands: [],
     team: {
-      teams: [],
-      detail: null,
-      selected: '',
-      expanded: {},
-      refreshing: false,
-      refreshTimer: 0,
+      viewRefreshTimer: 0,
+      view: {
+        loaded: false, teamId: '', team: null, agentId: 'lead',
+        brainstorm: false, repoType: 'none', projectType: 'from_zero',
+        focus: 'from_zero', planText: '', planCount: 0,
+        pending: null, busy: false, lastUser: '', pollTimer: 0, bootstrapBusy: false,
+        attachments: [], onboard: null,
+      },
     },
     pluginUi: [],
     pluginUiSignature: null,
@@ -55,9 +57,6 @@
     contextTokens: 0,
     contextLimit: 131072,
     contextPercent: 0,
-    contextSummarized: false,
-    contextSummaryTokens: 0,
-    contextRecallTokens: 0,
     contextBreakdown: null,
     compressing: false,
     updateInfo: null,
@@ -68,6 +67,9 @@
     typingTl: null,
     sendGlyph: null,
     promptLight: null,
+    teamVoicePill: null,
+    teamSendGlyph: null,
+    teamPromptLight: null,
     effortDrag: null,
     chain: null,
     runReason: null,
@@ -190,6 +192,14 @@
   const MODEL_NAMES = {
     'deepseek-flash': 'DeepSeek Flash',
     'deepseek-v4-pro': 'DeepSeek V4 Pro',
+    'deepseek-v4-1-flash-261017': 'DeepSeek V4.1 Flash 1017',
+    'deepseek-v4-1-flash-261214': 'DeepSeek V4.1 Flash 1214',
+    'deepseek-v4.1-flash-1017': 'DeepSeek V4.1 Flash 1017',
+    'deepseek-v4.1-flash-1214': 'DeepSeek V4.1 Flash 1214',
+    'deepseek-ai/deepseek-v4.1-flash-1017': 'DeepSeek V4.1 Flash 1017',
+    'deepseek-ai/deepseek-v4.1-flash-1214': 'DeepSeek V4.1 Flash 1214',
+    'deepseek/deepseek-v4.1-flash-1017': 'DeepSeek V4.1 Flash 1017',
+    'deepseek/deepseek-v4.1-flash-1214': 'DeepSeek V4.1 Flash 1214',
   };
   const EFFORT_NAMES = {
     off: 'Off',
@@ -263,6 +273,18 @@
       }
       return null;
     }
+  }
+
+  // 插件表面槽位桥：供 slots.js 里的贡献块调用插件桥与 toast
+  let slotSeq = 0;
+  let pluginContribState = null;
+  if (window.NexusSlots && typeof window.NexusSlots.configure === 'function') {
+    window.NexusSlots.configure({
+      bridge: function (pid, action, payload) {
+        return call('plugins', 'ui_call', { plugin_id: pid, action: action, payload: payload || {} });
+      },
+      toast: function (msg) { toast(String(msg || '')); },
+    });
   }
 
   /* ---------------- Markdown ---------------- */
@@ -1465,6 +1487,8 @@
       md: wrap.querySelector('.md'),
       thoughtEl: wrap.querySelector('.msg-thought'),
       thoughtTl: null,
+      thoughtReasonEl: null,
+      thoughtReasonText: null,
       reason: wrap.querySelector('.msg-reasoning'),
       reasonText: wrap.querySelector('.reasoning-text'),
       actions: wrap.querySelector('.msg-actions'),
@@ -1767,6 +1791,25 @@
           if (child.classList.contains('md')) return;
           target.workEl.appendChild(child);
         });
+        // 无待办时挂在思考折叠区的正文，转为当前待办内的思考详情（保留多级折叠）
+        if (host.thoughtReasonEl && host.thoughtReasonText) {
+          const text = (host.thoughtReasonText.textContent || '').trim();
+          if (text) {
+            const box = makeReasoningDetails();
+            const rt = box.querySelector('.reasoning-text');
+            if (rt) rt.textContent = text;
+            box.hidden = false;
+            target.workEl.appendChild(box);
+            S.runReason = box;
+          } else {
+            S.runReason = null;
+          }
+        }
+        if (host.thoughtTl && typeof host.thoughtTl.setContent === 'function') {
+          host.thoughtTl.setContent(null);
+        }
+        host.thoughtReasonEl = null;
+        host.thoughtReasonText = null;
       }
     }
     syncTodoThought(host);
@@ -1903,7 +1946,8 @@
     return box;
   }
 
-  // 一轮对话里的思考统一收进一个折叠块；有待办清单时归入当前待办的工作区
+  // 一轮对话里的思考统一收进一个折叠块；有待办清单时归入当前待办的工作区（多级折叠），
+  // 没有待办清单时挂在 ThoughtLine 自身的折叠区里（思考单独单级折叠）。
   function reasoningBlock(id) {
     const target = todoWorkTarget();
     if (target) {
@@ -1912,6 +1956,23 @@
       }
       const box = makeReasoningDetails();
       target.appendChild(box);
+      S.runReason = box;
+      return box;
+    }
+    const tl = ensureRunThought();
+    const host = (S.runHost && S.runHost.wrap.isConnected) ? S.runHost : null;
+    if (tl && host) {
+      if (S.runReason && S.runReason.isConnected &&
+          S.runReason.classList.contains('thought-line__reasoning')) {
+        return S.runReason;
+      }
+      const box = document.createElement('div');
+      box.className = 'thought-line__reasoning';
+      box.innerHTML = '<div class="reasoning-text"></div>';
+      host.thoughtReasonEl = box;
+      host.thoughtReasonText = box.querySelector('.reasoning-text');
+      if (typeof tl.setContent === 'function') tl.setContent(box);
+      else host.thoughtEl.appendChild(box);
       S.runReason = box;
       return box;
     }
@@ -2586,6 +2647,28 @@
           if (S.view === 'computer') loadComputerWorkspace();
         }
         break;
+      case 'voiceprint_event': {
+        if (S.computer.settings) {
+          S.computer.settings.voiceprint = Object.assign({}, S.computer.settings.voiceprint || {}, {
+            enabled: evt.enabled, enrolled: evt.enrolled, model_ready: evt.model_ready,
+            model_downloading: evt.model_downloading, enrolling: evt.enrolling,
+            active: evt.active, threshold: evt.threshold,
+          });
+          if (S.view === 'computer') renderComputerSettings();
+        }
+        if (evt.message) {
+          if (evt.phase === 'done' || evt.phase === 'error' || evt.phase === 'cleared') toast(evt.message);
+          if (evt.phase === 'recording' || evt.phase === 'downloading' || evt.phase === 'processing') {
+            setComputerLive(evt.message);
+          } else if (evt.phase === 'done' || evt.phase === 'error' || evt.phase === 'state' || evt.phase === 'cleared') {
+            setComputerLive('');
+          }
+        }
+        if (evt.phase === 'done' || evt.phase === 'cleared' || evt.phase === 'error') {
+          scheduleComputerRefresh(200);
+        }
+        break;
+      }
       case 'notify':
         toast((evt.title ? evt.title + '：' : '') + (evt.message || ''));
         break;
@@ -2609,7 +2692,7 @@
         loadPlugins();
         break;
       case 'team_update':
-        scheduleTeamRefresh(250);
+        if (S.view === 'team') scheduleTeamWorkspaceRefresh(240);
         break;
       case 'todo':
         applyTodoList(evt.items);
@@ -2822,14 +2905,8 @@
         } else if (evt.action === 'compressed') {
           S.compressing = false;
           updateStatusBar();
-          if (evt.used !== undefined) {
-            applyContextStats({ used: evt.used, limit: evt.limit, percent: evt.percent,
-                                summarized: evt.summarized,
-                                summary_tokens: evt.summary_tokens });
-            refreshContextStats();
-          } else {
-            refreshContextStats();
-          }
+          // 直接拉取压缩后的五类分解，避免先用旧构成按新总量缩放造成一次跳变
+          refreshContextStats();
           if (evt.manual) {
             setCompressStatus(TF('已把 {n} 条消息压缩为摘要', { n: evt.summarized_count || 0 }), 'ok');
             toast('上下文已压缩，历史已统一为摘要');
@@ -2934,8 +3011,6 @@
 
   function setStatus(status) {
     S.status = status || 'idle';
-    const dot = $('#modeAvatar .avatar-status');
-    if (dot) dot.className = 'avatar-status ' + (S.status === 'idle' ? '' : S.status);
   }
 
   function setComposerBusy(busy) {
@@ -3068,8 +3143,9 @@
   }
 
   /* ---------------- 截图 ---------------- */
-  async function capture(mode) {
+  async function capture(mode, opts) {
     const region = mode === 'region';
+    const forTeam = !!(opts && opts.team);
     toast(region ? '请拖动鼠标框选区域，Esc 取消…' : '正在截图…');
     const res = await call('capture_screen', region ? { mode: 'region' } : undefined);
     if (!res) return;
@@ -3077,7 +3153,16 @@
       if (!res.cancelled) toast(res.error || '截图失败');
       return;
     }
-    S.attachments.push({ type: 'image', base64: res.base64, data_url: res.data_url });
+    const item = { type: 'image', base64: res.base64, data_url: res.data_url };
+    if (forTeam) {
+      teamViewState().attachments.push(item);
+      renderTeamAttachments();
+      toast(region ? '已添加区域截图' : '已添加截图，可以补充问题后发送');
+      const teamInput = $('#teamChatInput');
+      if (teamInput) teamInput.focus();
+      return;
+    }
+    S.attachments.push(item);
     renderAttachments();
     toast(region ? '已添加区域截图' : '已添加截图，可以补充问题后发送');
     $('#input').focus();
@@ -3320,9 +3405,11 @@
         }
       }
     });
-    const comp = $('#composer');
-    if (comp) comp.classList.toggle('effort-max', maxed);
+    Array.prototype.forEach.call(document.querySelectorAll('.composer'), function (comp) {
+      comp.classList.toggle('effort-max', maxed);
+    });
     if (S.promptLight) S.promptLight.setActive(maxed);
+    if (S.teamPromptLight) S.teamPromptLight.setActive(maxed);
     if ($('#planWorkspace')) renderPlanModel();
   }
 
@@ -3346,12 +3433,16 @@
   }
 
   function renderModelMenu() {
-    const text = $('#modelPillText');
-    if (text) text.textContent = modelPillText(false);
+    // 主对话与 Agent Team 共用同一份模型状态
+    ['#modelPillText', '#teamModelPillText'].forEach(function (sel) {
+      const text = $(sel);
+      if (text) text.textContent = modelPillText(false);
+    });
     const st = S.settings || {};
     const activeProvider = st.active_provider || st.provider || '';
-    const pillIcon = $('#modelPillIcon');
-    if (pillIcon) {
+    ['#modelPillIcon', '#teamModelPillIcon'].forEach(function (sel) {
+      const pillIcon = $(sel);
+      if (!pillIcon) return;
       const path = providerIconPath(activeProvider);
       if (path) {
         pillIcon.src = path;
@@ -3360,7 +3451,7 @@
         pillIcon.hidden = true;
         pillIcon.removeAttribute('src');
       }
-    }
+    });
     renderEffortUI();
     const activeModel = st.active_model || st.model || '';
     const providers = st.providers || {};
@@ -3429,6 +3520,9 @@
       ['#modelPill', '#modelMenu'],
       ['#plusBtn', '#plusMenu'],
       ['#effortBtn', '#effortMenu'],
+      ['#teamModelPill', '#teamModelMenu'],
+      ['#teamPlusBtn', '#teamPlusMenu'],
+      ['#teamEffortBtn', '#teamEffortMenu'],
       ['#planModelPill', '#planModelMenu'],
       ['#planEffortBtn', '#planEffortMenu'],
     ];
@@ -3446,15 +3540,16 @@
     renderModelMenu();
   }
 
-  function openModelMenu() {
+  function openModelMenu(which) {
     closeMenus();
-    togglePop('#modelMenu');
+    togglePop(which === 'team' ? '#teamModelMenu' : '#modelMenu');
     renderModelMenu();
   }
 
   function openEffortMenu(which) {
     closeMenus();
-    const menu = $(which === 'plan' ? '#planEffortMenu' : '#effortMenu');
+    const menu = $(which === 'plan' ? '#planEffortMenu'
+      : (which === 'team' ? '#teamEffortMenu' : '#effortMenu'));
     if (!menu) return;
     menu.hidden = false;
     renderEffortUI();
@@ -3478,7 +3573,8 @@
   }
 
   function closeMenus() {
-    ['#modelMenu', '#plusMenu', '#effortMenu', '#planModelMenu', '#planEffortMenu'].forEach(function (sel) {
+    ['#modelMenu', '#plusMenu', '#effortMenu', '#planModelMenu', '#planEffortMenu',
+      '#teamModelMenu', '#teamPlusMenu', '#teamEffortMenu'].forEach(function (sel) {
       const el = $(sel);
       if (el) el.hidden = true;
     });
@@ -3702,7 +3798,7 @@
     }
   }
 
-  async function pickFileReference() {
+  async function pickFileReference(targetInput) {
     const res = await call('pick_files');
     if (!res || !res.ok) {
       if (res && res.error) toast(res.error);
@@ -3710,7 +3806,8 @@
     }
     const paths = res.paths || [];
     if (!paths.length) return;
-    const ta = $('#input');
+    const ta = (targetInput && targetInput.nodeType === 1) ? targetInput : $('#input');
+    if (!ta) return;
     const tokens = paths.map(function (p) {
       return /\s/.test(p) ? '@"' + p + '"' : '@' + p;
     }).join(' ');
@@ -3718,7 +3815,7 @@
     ta.value = ta.value.slice(0, pos) + tokens + ' ' + ta.value.slice(pos);
     const next = pos + tokens.length + 1;
     ta.setSelectionRange(next, next);
-    autoGrow();
+    if (ta.id === 'teamChatInput') autoGrowTeam(); else autoGrow();
     ta.focus();
     toast('已引用 ' + paths.length + ' 个文件');
   }
@@ -3749,6 +3846,7 @@
     wrap.dataset.askId = evt.id;
     const bubble = document.createElement('div');
     bubble.className = 'bubble ask-inline';
+    bubble.dataset.nxSlot = 'chat.ask.inline';
     const q = document.createElement('div');
     q.className = 'ask-inline-q';
     q.textContent = evt.question || '需要你的回答';
@@ -3773,7 +3871,7 @@
       submit.className = 'ask-send';
       submit.title = '发送回答';
       submit.setAttribute('aria-label', '发送回答');
-      submit.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12.5 6.5L19 12l-6.5 5.5"/></svg>';
+      submit.innerHTML = '<svg class="prompt-bar__glyph" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 4L19 11L12.35 11L12.35 20L11.65 20L11.65 11L5 11Z"></path></svg>';
       function sendTextAnswer() {
         const val = input.value.trim();
         if (!val) return;
@@ -3806,10 +3904,28 @@
     if (wrap.dataset.answered) return;
     wrap.dataset.answered = '1';
     wrap.querySelectorAll('button, input').forEach(function (el) { el.disabled = true; });
-    const tip = document.createElement('div');
-    tip.className = 'ask-answered';
-    tip.textContent = answer === null ? '已跳过' : '已回答：' + String(answer);
-    wrap.querySelector('.bubble').appendChild(tip);
+    const bubble = wrap.querySelector('.bubble');
+    const qEl = bubble && bubble.querySelector('.ask-inline-q');
+    const question = qEl ? String(qEl.textContent || '') : '';
+    const tipText = answer === null ? '已跳过' : '已回答：' + String(answer);
+    // 回答后收起整张提问卡片，只保留一行可展开的摘要，避免选项/输入框留在对话里占位
+    if (bubble) {
+      bubble.innerHTML = '';
+      bubble.className = 'ask-collapsed';
+      bubble.removeAttribute('data-nx-slot');
+      const fold = document.createElement('details');
+      fold.className = 'ask-fold';
+      const summary = document.createElement('summary');
+      summary.textContent = tipText;
+      fold.appendChild(summary);
+      if (question) {
+        const body = document.createElement('div');
+        body.className = 'ask-fold-body';
+        body.textContent = question;
+        fold.appendChild(body);
+      }
+      bubble.appendChild(fold);
+    }
     if (answer === null) call('ask_reply', { id: id, cancelled: true });
     else call('ask_reply', { id: id, answer: String(answer) });
     scrollBottom();
@@ -3974,10 +4090,6 @@
       name: '插件',
       ico: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.4" y="2.4" width="4.8" height="4.8" rx="1.2"/><rect x="8.8" y="2.4" width="4.8" height="4.8" rx="1.2"/><rect x="2.4" y="8.8" width="4.8" height="4.8" rx="1.2"/><path d="M11.2 8.9v4.5M8.95 11.15h4.5"/></svg>',
     },
-    team: {
-      name: 'Agent Team',
-      ico: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5.4" r="2.2"/><path d="M2.2 13c.4-2 1.9-3.2 3.8-3.2s3.4 1.2 3.8 3.2"/><circle cx="11.2" cy="6.2" r="1.7"/><path d="M10.6 9.9c1.7.1 2.9 1.1 3.2 2.9"/></svg>',
-    },
   };
 
   function rpTabById(id) {
@@ -4058,6 +4170,7 @@
     if (!tab.closable) return;
     if (tab.inner) tab.inner.slice().forEach(releaseInner);
     if (tab.view) tab.view.remove();
+    if (typeof tab.dispose === 'function') { try { tab.dispose(); } catch (e) { /* ignore */ } }
     if (tab.kind === 'sandbox') {
       stopVdStreaming();
       // 保留标签对象与时间线，下次从 + 菜单重新打开。
@@ -4494,7 +4607,6 @@
     if (kind === 'terminal') return mountTerminalWorkspace();
     if (kind === 'sandbox') return mountSandboxWorkspace();
     if (kind === 'plugins') return mountPluginsWorkspace();
-    if (kind === 'team') return mountTeamWorkspace();
     return rpTabById('editor');
   }
 
@@ -6482,11 +6594,11 @@
   function switchView(view) {
     if (S.plan && S.plan.open) closePlanWorkspace();
     S.view = view;
-    ['chat', 'history', 'settings', 'computer'].forEach(function (v) {
+    ['chat', 'history', 'settings', 'computer', 'team'].forEach(function (v) {
       const el = $('#view' + v.charAt(0).toUpperCase() + v.slice(1));
       if (el) el.hidden = v !== view;
     });
-    if (sideGooey.nav) sideGooey.nav.setActive(view === 'computer' ? 2 : 0);
+    if (sideGooey.nav) sideGooey.nav.setActive(view === 'computer' ? 2 : (view === 'team' ? 3 : 0));
     Array.prototype.slice.call(document.querySelectorAll('.nav-item[data-view]')).forEach(function (b) {
       b.classList.toggle('active', b.dataset.view === view);
     });
@@ -6503,6 +6615,7 @@
       showSettingsPage(S.settingsPage || 'groupAccount');
     }
     if (view === 'computer') loadComputerWorkspace();
+    if (view === 'team') loadTeamWorkspace();
     if (view === 'chat') {
       layoutTurnSidebar();
       setTimeout(function () { $('#input').focus(); }, 30);
@@ -6516,6 +6629,7 @@
     if (S.view === 'chat') text = S.sessionTitle === '新对话' ? T('新对话') : S.sessionTitle;
     else if (S.view === 'history') text = T('历史');
     else if (S.view === 'computer') text = T('电脑控制');
+    else if (S.view === 'team') text = 'Agent Team';
     else text = T('设置');
     $('#viewTitle').textContent = text || T('新对话');
     layoutTopbar();
@@ -7138,7 +7252,7 @@
     if (m.created_at) task.lastAt = m.created_at;
   }
 
-  function createHistoryThought(host, entries) {
+  function createHistoryThought(host, entries, reasoningText) {
     if (!host.thoughtEl || !window.NexusThoughtLine) return;
     const hasSeconds = typeof host.thinkingSeconds === 'number' && isFinite(host.thinkingSeconds);
     host.thoughtEl.hidden = false;
@@ -7161,6 +7275,16 @@
           mark: e.mark ? e.mark.root : null,
         };
       }));
+    } else if (reasoningText && typeof host.thoughtTl.setContent === 'function') {
+      const box = document.createElement('div');
+      box.className = 'thought-line__reasoning';
+      const text = document.createElement('div');
+      text.className = 'reasoning-text';
+      text.textContent = reasoningText;
+      box.appendChild(text);
+      host.thoughtReasonEl = box;
+      host.thoughtReasonText = text;
+      host.thoughtTl.setContent(box);
     }
   }
 
@@ -7224,6 +7348,18 @@
       });
       createHistoryThought(task, entries);
     } else {
+      // 无待办清单：思考正文单独进入 ThoughtLine 折叠区（单级折叠），
+      // 工具、中间说明与文件组仍收进「执行过程」。
+      const reasonTexts = [];
+      Array.prototype.slice.call(task.main.children).forEach(function (child) {
+        if (child.classList && child.classList.contains('msg-reasoning')) {
+          const rt = child.querySelector('.reasoning-text');
+          const txt = String((rt && rt.textContent) || '').trim();
+          if (txt) reasonTexts.push(txt);
+          child.remove();
+        }
+      });
+      const reasoningText = reasonTexts.join('\n\n');
       const processItems = [];
       task.historySegments.forEach(function (seg) {
         if (seg !== finalSeg) {
@@ -7263,8 +7399,8 @@
         });
         hasProcess = true;
       }
-      if (hasProcess || typeof task.thinkingSeconds === 'number') {
-        createHistoryThought(task, null);
+      if (hasProcess || reasoningText || typeof task.thinkingSeconds === 'number') {
+        createHistoryThought(task, null, reasoningText);
       }
     }
     if (finalSeg) {
@@ -7420,8 +7556,6 @@
 
   function applyAssistantName(name) {
     S.assistantName = String(name || '').trim() || 'Nexus';
-    const avatar = $('#modeAvatar');
-    if (avatar) avatar.title = S.assistantName;
     renderAssistantGreeting();
   }
 
@@ -7454,7 +7588,6 @@
       avatarData: '',
     };
     const custom = S.profile.avatar === 'custom' && !!S.profile.avatarData;
-    paintAvatar($('#modeAvatar'), S.profile.avatarData, custom);
     paintAvatar($('#profilePreview'), S.profile.avatarData, custom);
     const nameInput = $('#setProfileName');
     if (nameInput && document.activeElement !== nameInput) nameInput.value = S.profile.name;
@@ -8079,6 +8212,7 @@
   }
 
   function unloadPluginUI() {
+    unloadPluginContributions();
     (S.pluginUi || []).forEach(function (state) {
       try {
         state.cleanups.slice().reverse().forEach(function (fn) { fn(); });
@@ -8090,6 +8224,226 @@
     S.pluginUi = [];
     Array.prototype.slice.call(document.querySelectorAll('style[data-plugin-ui]'))
       .forEach(function (node) { node.remove(); });
+  }
+
+  /* ---------------- 插件声明式贡献：表面挂载 / 设置页 / 输入框动作 / 灵动岛动作 / 右侧标签 ---------------- */
+  function unloadPluginContributions() {
+    const state = pluginContribState;
+    if (!state) {
+      if (window.NexusSlots) { try { window.NexusSlots.reset(); } catch (e) { /* ignore */ } }
+      return;
+    }
+    // 右侧标签页：先从标签数组移除，再释放视图
+    if (state.rightTabs.length) {
+      state.rightTabs.forEach(function (item) {
+        const idx = S.rpTabs.findIndex(function (t) { return t.id === item.tabId; });
+        if (idx >= 0) S.rpTabs.splice(idx, 1);
+      });
+      const activeGone = state.rightTabs.some(function (item) { return item.tabId === S.rpActive; });
+      if (activeGone) S.rpActive = S.rpTabs.length ? S.rpTabs[0].id : '';
+      state.rightTabs.forEach(function (item) {
+        try { item.tab.dispose(); } catch (e) { /* ignore */ }
+      });
+      try { renderRpTabs(); } catch (e) { /* ignore */ }
+    }
+    state.settings.forEach(function (item) {
+      if (item.block) { try { item.block.dispose(); } catch (e) { /* ignore */ } }
+      if (item.page && item.page.parentNode) item.page.parentNode.removeChild(item.page);
+      if (item.nav && item.nav.parentNode) item.nav.parentNode.removeChild(item.nav);
+    });
+    if (state.settings.length && String(S.settingsPage || '').indexOf('plugin:') === 0) {
+      S.settingsPage = 'groupAccount';
+      try { showSettingsPage('groupAccount'); } catch (e) { /* ignore */ }
+    }
+    state.actions.forEach(function (item) {
+      if (typeof item.dispose === 'function') { try { item.dispose(); } catch (e) { /* ignore */ } }
+      if (item.btn && item.btn.parentNode) item.btn.parentNode.removeChild(item.btn);
+    });
+    if (window.NexusSlots) { try { window.NexusSlots.reset(); } catch (e) { /* ignore */ } }
+    pluginContribState = null;
+  }
+
+  function pluginRunAction(item, kind) {
+    const pid = item.plugin_id;
+    if (item.action === 'insert') {
+      let input = null;
+      if (kind === 'island') input = $('#computerInput');
+      else if (item.surface === 'team.composer') input = $('#teamChatInput');
+      else input = $('#input');
+      if (!input) return;
+      const text = String(item.text || '');
+      const cur = String(input.value || '');
+      input.value = cur && !/\s$/.test(cur) ? (cur + ' ' + text) : (cur + text);
+      try { input.focus(); } catch (e) { /* ignore */ }
+      try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { /* ignore */ }
+      if (kind !== 'island') {
+        if (item.surface === 'team.composer' && typeof autoGrowTeam === 'function') autoGrowTeam();
+        else if (typeof autoGrow === 'function') autoGrow();
+      }
+      return;
+    }
+    if (item.action === 'tool') {
+      call('plugins', 'ui_call', {
+        plugin_id: pid, action: 'call_tool',
+        payload: { name: item.tool, args: item.args || {} },
+      }).then(function (res) {
+        if (res && res.ok) {
+          const msg = res.output || res.text || T('已完成');
+          toast(String(msg).slice(0, 160));
+        } else {
+          toast((res && res.error) || T('调用失败'));
+        }
+      });
+      return;
+    }
+    try {
+      window.dispatchEvent(new CustomEvent(item.event || ('nexus:action:' + item.id), {
+        detail: { plugin_id: pid, id: item.id, surface: item.surface || '', kind: kind, item: item },
+      }));
+    } catch (e) { /* ignore */ }
+  }
+
+  function renderPluginSettings(list) {
+    if (!list.length) return;
+    const nav = $('#settingsNav');
+    const pages = $('.settings-pages');
+    if (!nav || !pages) return;
+    list.forEach(function (item) {
+      const target = 'plugin:' + item.plugin_id + ':' + item.id;
+      const navBtn = document.createElement('button');
+      navBtn.type = 'button';
+      navBtn.className = 'settings-nav-item';
+      navBtn.dataset.target = target;
+      navBtn.dataset.nxPluginPage = '1';
+      navBtn.textContent = (item.icon ? item.icon + ' ' : '') + (item.title || item.id);
+      navBtn.title = (item.plugin_name || item.plugin_id) + ' · ' + (item.title || item.id);
+      navBtn.addEventListener('click', function () { showSettingsPage(target); });
+      nav.appendChild(navBtn);
+      const page = document.createElement('section');
+      page.className = 'settings-page';
+      page.dataset.page = target;
+      page.dataset.nxPluginPage = 'page';
+      page.hidden = true;
+      pages.appendChild(page);
+      let block = null;
+      if (window.NexusSlots && window.NexusSlots.createBlock) {
+        try {
+          block = window.NexusSlots.createBlock(item, page, {
+            surface: 'settings.body', className: 'nx-settings-block',
+          });
+        } catch (e) { console.error('plugin settings page failed', item.plugin_id, e); }
+      }
+      if (!block) page.innerHTML = String(item.html || '');
+      pluginContribState.settings.push({ nav: navBtn, page: page, block: block });
+    });
+  }
+
+  function renderPluginComposerActions(list) {
+    list.forEach(function (item) {
+      const isTeam = item.surface === 'team.composer';
+      const row = isTeam ? $('#teamComposer .composer-actions') : $('#composer .composer-actions');
+      if (!row) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'quick-pill nx-contrib-action';
+      btn.dataset.nxPlugin = item.plugin_id;
+      btn.dataset.nxPluginAction = '1';
+      btn.title = item.title || item.label || '';
+      btn.innerHTML = (item.icon ? '<span class="nx-contrib-action-icon">' + esc(item.icon) + '</span>' : '') +
+        '<span>' + esc(item.label || item.title || item.id) + '</span>';
+      const onClick = function () {
+        pluginRunAction(Object.assign({}, item, { surface: isTeam ? 'team.composer' : 'composer' }), 'composer');
+      };
+      btn.addEventListener('click', onClick);
+      const sendBtn = row.querySelector('.send-btn');
+      if (sendBtn && sendBtn.parentNode === row) row.insertBefore(btn, sendBtn);
+      else row.appendChild(btn);
+      pluginContribState.actions.push({
+        btn: btn,
+        dispose: function () { btn.removeEventListener('click', onClick); },
+      });
+    });
+  }
+
+  function renderPluginIslandActions(list) {
+    if (!list.length) return;
+    const host = document.querySelector('[data-nx-slot="computer.island"]');
+    if (!host) return;
+    const row = document.createElement('div');
+    row.className = 'nx-island-actions';
+    host.appendChild(row);
+    list.forEach(function (item) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'nx-island-action';
+      btn.dataset.nxPlugin = item.plugin_id;
+      btn.dataset.nxPluginAction = '1';
+      btn.title = item.title || item.label || '';
+      btn.textContent = (item.icon ? item.icon + ' ' : '') + (item.label || item.title || item.id);
+      const onClick = function () { pluginRunAction(item, 'island'); };
+      btn.addEventListener('click', onClick);
+      row.appendChild(btn);
+      pluginContribState.actions.push({
+        btn: btn,
+        dispose: function () { btn.removeEventListener('click', onClick); },
+      });
+    });
+    pluginContribState.actions.push({ btn: row, dispose: null });
+  }
+
+  function renderPluginRightTabs(list) {
+    if (!list.length) return;
+    const views = $('#rpViews');
+    if (!views) return;
+    // 确保默认编辑器标签先行存在，避免 initRpTabs 因已有插件标签而跳过
+    if (!S.rpTabs.some(function (t) { return t.id === 'editor'; }) && $('#rpViewEditor')) {
+      S.rpTabs.unshift({
+        id: 'editor', kind: 'editor', title: '编辑器', closable: false, view: $('#rpViewEditor'),
+      });
+      if (!S.rpActive) S.rpActive = 'editor';
+    }
+    list.forEach(function (item) {
+      const tabId = 'plugin:' + item.plugin_id + ':' + item.id;
+      if (S.rpTabs.some(function (t) { return t.id === tabId; })) return;
+      const view = document.createElement('section');
+      view.className = 'rp-view';
+      view.dataset.kind = 'plugin';
+      view.dataset.nxPluginRightTab = '1';
+      views.appendChild(view);
+      let block = null;
+      if (window.NexusSlots && window.NexusSlots.createBlock) {
+        try {
+          block = window.NexusSlots.createBlock(item, view, {
+            surface: 'right.tabs', className: 'nx-right-tab-body',
+          });
+        } catch (e) { console.error('plugin right tab failed', item.plugin_id, e); }
+      }
+      if (!block) view.innerHTML = String(item.html || '');
+      const tab = {
+        id: tabId, kind: 'plugin', title: (item.icon ? item.icon + ' ' : '') + (item.title || item.id),
+        closable: true, view: view,
+        dispose: function () {
+          if (block) { try { block.dispose(); } catch (e) { /* ignore */ } }
+          if (view.parentNode) view.parentNode.removeChild(view);
+        },
+      };
+      S.rpTabs.push(tab);
+      pluginContribState.rightTabs.push({ tabId: tabId, tab: tab });
+    });
+    try { renderRpTabs(); } catch (e) { /* ignore */ }
+  }
+
+  function applyPluginContributions(contribs) {
+    contribs = contribs || {};
+    pluginContribState = { settings: [], actions: [], rightTabs: [] };
+    if (window.NexusSlots) {
+      try { window.NexusSlots.apply({ surfaces: contribs.surfaces || [] }); }
+      catch (err) { console.error('plugin surfaces failed', err); }
+    }
+    renderPluginSettings(contribs.settings || []);
+    renderPluginComposerActions(contribs.composer_actions || []);
+    renderPluginIslandActions(contribs.island_actions || []);
+    renderPluginRightTabs(contribs.right_tabs || []);
   }
 
   function pluginUiApi(item, state) {
@@ -8146,6 +8500,18 @@
       },
       callTool: function (name, args) { return callPlugin('call_tool', { name: name, args: args || {} }); },
       activity: function (text) { return callPlugin('activity', { text: String(text || '') }); },
+      slots: {
+        mount: function (surface, opts) {
+          if (!window.NexusSlots) return { dispose: function () {} };
+          const handle = window.NexusSlots.mount(surface, Object.assign({
+            plugin_id: pid, plugin_name: item.plugin_name, id: 'adhoc-' + (++slotSeq),
+          }, opts || {}));
+          state.cleanups.push(function () { try { handle.dispose(); } catch (e) { /* ignore */ } });
+          return handle;
+        },
+        list: function () { return window.NexusSlots ? window.NexusSlots.list() : []; },
+        els: function (surface) { return window.NexusSlots ? window.NexusSlots.slotsOf(surface) : []; },
+      },
     };
   }
 
@@ -8167,9 +8533,10 @@
       return;
     }
     const items = res.items || [];
+    const contribs = res.contributions || {};
     const signature = items.map(function (item) {
       return item.plugin_id + ':' + item.id + ':' + uiHash(item.css) + ':' + uiHash(item.js);
-    }).join('|');
+    }).join('|') + '#C#' + uiHash(JSON.stringify(contribs));
     if (signature === S.pluginUiSignature) return;
     S.pluginUiSignature = signature;
     unloadPluginUI();
@@ -8197,6 +8564,7 @@
         } catch (e) { /* ignore */ }
       }
     });
+    applyPluginContributions(contribs);
     const userCss = ensureUserCssNode();
     if (userCss.parentNode === document.head) document.head.appendChild(userCss);
   }
@@ -9564,34 +9932,7 @@
     renderPluginGraph();
   }
 
-  /* ---------------- 右侧面板：Agent Team（0.5.0） ---------------- */
-  const TEAM_KINDS = [
-    ['build', '构建实现'], ['general', '通用任务'], ['plan', '制定计划'],
-    ['explore', '只读调研'], ['review', '独立审查'], ['query', '联网查询'],
-  ];
-  const TEAM_TEMPLATE = {
-    name: '游戏开发团队',
-    goal: '开发一款俯视角 2D 竞技游戏 MVP：地图可随机生成、具备完整核心循环、基础 HUD 与可玩的玩法规则。',
-    lead: { name: '主 Agent', role: '项目负责人，负责拆解目标、协调各群组与汇总成果' },
-    groups: [
-      { name: '地图组', task: '设计并实现地图生成与关卡布局模块：输出地图数据结构、随机生成规则与碰撞层约定，并告知内核组与玩法设计组接口。', members: [{ name: '地图设计师', role: '地图生成与关卡布局', kind: 'build' }] },
-      { name: '内核组', task: '实现核心游戏循环、物理与碰撞检测，对齐地图组的数据结构与玩法组的规则需求，输出可运行的最小核心。', members: [{ name: '内核工程师', role: '核心循环与物理系统', kind: 'build' }] },
-      { name: '前端组', task: '实现 HUD、菜单与基础交互界面，对接内核状态数据，保持界面风格统一简洁。', members: [{ name: '前端工程师', role: 'HUD 与界面交互', kind: 'build' }] },
-      { name: '玩法设计组', task: '定义核心玩法规则、对战节奏与数值，输出清晰可执行的玩法设计说明，与地图组/内核组对齐接口。', members: [{ name: '玩法策划', role: '规则与数值设计', kind: 'plan' }] },
-    ],
-  };
-
-  function teamStatusLabel(status) {
-    const map = { idle: '待命', running: '运行中', done: '已完成', failed: '失败', stopped: '已停止' };
-    return T(map[status] || status || '待命');
-  }
-
-  function teamAgentStatusLabel(status) {
-    const map = { idle: '待命', pending: '排队中', working: '工作中', waiting: '等待成员',
-      done: '已完成', error: '失败', skipped: '已跳过', stopped: '已停止' };
-    return T(map[status] || status || '待命');
-  }
-
+  /* ---------------- Agent Team 工作区公共逻辑 ---------------- */
   function teamKindLabel(kind) {
     const map = { explore: '只读调研', plan: '制定计划', query: '联网查询',
       review: '独立审查', general: '通用任务', build: '构建实现' };
@@ -9605,659 +9946,8 @@
     return s.slice(0, 1);
   }
 
-  function teamTime(ts) {
-    if (!ts) return '';
-    try {
-      const d = new Date(Number(ts) * 1000);
-      const pad = function (n) { return n < 10 ? '0' + n : '' + n; };
-      return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
-    } catch (e) { return ''; }
-  }
-
-  function teamCtxLabel(m, isLead) {
-    if (m.kind === 'reports') return T('群组汇报');
-    if (m.kind === 'lead_report') return T('汇总输出');
-    if (m.kind === 'peer') return T('同伴消息');
-    if (m.kind === 'task') return T('任务');
-    return m.role === 'assistant' ? T('输出') : T('输入');
-  }
-
   async function teamApi(action, payload) {
     return await call('team', action, payload || {});
-  }
-
-  function scheduleTeamRefresh(delay) {
-    clearTimeout(S.team.refreshTimer);
-    S.team.refreshTimer = setTimeout(function () {
-      const ws = rpTabByKind('team');
-      if (!ws || ws.kind !== 'team' || !ws.view || !document.body.contains(ws.view)) return;
-      if (S.team.selected) teamRefreshDetail(ws, true);
-      else loadTeamList(ws, true);
-    }, delay || 300);
-  }
-
-  function renderTeamSub(ws) {
-    const teams = S.team.teams || [];
-    const agents = teams.reduce(function (n, t) { return n + (Number(t.agent_count) || 0); }, 0);
-    ws.subEl.textContent = TF('{n} 个团队 · {m} 个 Agent', { n: teams.length, m: agents });
-  }
-
-  function mountTeamWorkspace() {
-    const ws = { id: 'team', kind: 'team', title: 'Agent Team', closable: true };
-    const view = document.createElement('section');
-    view.dataset.kind = 'team';
-    view.className = 'rp-work rp-team-work';
-    view.innerHTML =
-      '<div class="tm-head">' +
-        '<div class="tm-title-row">' +
-          '<div class="tm-title-wrap">' +
-            '<div class="tm-title">Agent Team</div>' +
-            '<div class="tm-sub" id="tmSub"></div>' +
-          '</div>' +
-          '<div class="tm-head-acts">' +
-            '<button class="btn primary sm" id="tmNewBtn">+ ' + T('新建团队') + '</button>' +
-            '<button class="icon-btn" id="tmRefreshBtn" title="' + T('刷新') + '">' +
-              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>' +
-            '</button>' +
-          '</div>' +
-        '</div>' +
-      '</div>' +
-      '<div class="tm-body" id="tmBody"><div class="tm-empty">' + T('正在加载团队…') + '</div></div>' +
-      '<div class="tm-form-mask" id="tmFormMask" hidden></div>';
-    ws.view = view;
-    ws.bodyEl = view.querySelector('#tmBody');
-    ws.subEl = view.querySelector('#tmSub');
-    ws.formMask = view.querySelector('#tmFormMask');
-    view.querySelector('#tmNewBtn').addEventListener('click', function () { openTeamForm(ws); });
-    view.querySelector('#tmRefreshBtn').addEventListener('click', function () {
-      if (S.team.selected) teamRefreshDetail(ws, false);
-      else loadTeamList(ws, false);
-    });
-    mountRpTab(ws, view);
-    S.team.selected = '';
-    S.team.detail = null;
-    S.team.expanded = {};
-    loadTeamList(ws, false);
-    if (!ws._poll) {
-      ws._poll = setInterval(function () {
-        if (!document.body.contains(ws.view)) { clearInterval(ws._poll); return; }
-        if (!S.rightOpen) return;
-        const active = rpTabById(S.rpActive);
-        if (!active || active.kind !== 'team') return;
-        if (S.team.detail && S.team.detail.status === 'running') teamRefreshDetail(ws, true);
-      }, 1600);
-    }
-    return ws;
-  }
-
-  async function loadTeamList(ws, silent) {
-    if (S.team.refreshing) return;
-    S.team.refreshing = true;
-    try {
-      const res = await teamApi('list');
-      if (res && res.ok) {
-        S.team.teams = res.teams || [];
-        if (ws && ws.kind === 'team' && ws.subEl) renderTeamSub(ws);
-        if (ws && ws.kind === 'team' && ws.bodyEl && !S.team.selected) renderTeamList(ws, !silent);
-      } else if (ws && ws.kind === 'team' && ws.bodyEl && !S.team.selected) {
-        ws.bodyEl.innerHTML =
-          '<div class="tm-empty"><div class="tm-empty-title">' + T('读取团队失败') + '</div>' +
-          '<div class="tm-empty-sub">' + esc((res && res.error) || T('请稍后重试')) + '</div>' +
-          '<button class="btn ghost sm" id="tmRetry">' + T('重试') + '</button></div>';
-        const btn = ws.bodyEl.querySelector('#tmRetry');
-        if (btn) btn.addEventListener('click', function () { loadTeamList(ws, false); });
-      }
-    } finally {
-      S.team.refreshing = false;
-    }
-  }
-
-  function animateTeamContent(body, animate) {
-    if (!animate || !body || !body.querySelector) return;
-    const wrap = body.querySelector('.tm-anim-wrap');
-    if (!wrap || !wrap.animate) return;
-    wrap.animate([
-      { opacity: 0, transform: 'translateY(10px) scale(.995)' },
-      { opacity: 1, transform: 'translateY(0) scale(1)' },
-    ], { duration: 280, easing: 'cubic-bezier(.16, 1, .3, 1)' });
-  }
-
-  function renderTeamList(ws, animate) {
-    const body = ws.bodyEl;
-    const teams = S.team.teams || [];
-    body.innerHTML = '<div class="tm-anim-wrap"></div>';
-    const root = body.firstChild;
-    if (!teams.length) {
-      root.innerHTML =
-        '<div class="tm-empty">' +
-          '<div class="tm-empty-title">' + T('还没有 Agent Team') + '</div>' +
-          '<div class="tm-empty-sub">' + T('组建一个公司式多 Agent 团队：一个主 Agent 带领若干群组并行工作，身份与上下文会自动持久缓存。') + '</div>' +
-          '<button class="btn primary sm" id="tmEmptyNew">+ ' + T('新建第一个团队') + '</button>' +
-        '</div>';
-      const btn = root.querySelector('#tmEmptyNew');
-      if (btn) btn.addEventListener('click', function () { openTeamForm(ws); });
-      animateTeamContent(body, animate);
-      return;
-    }
-    teams.forEach(function (t, index) {
-      const card = document.createElement('div');
-      card.className = 'tm-card status-' + esc(t.status || 'idle');
-      card.style.setProperty('--tm-i', String(Math.min(index, 8)));
-      const meta = TF('{lead} 主 Agent · {g} 群组 · {a} 成员', {
-        lead: t.lead_name || '主 Agent', g: t.group_count || 0, a: t.agent_count || 0,
-      });
-      card.innerHTML =
-        '<div class="tm-card-top">' +
-          '<div class="tm-card-name">' + esc(t.name || '') + '</div>' +
-          '<span class="tm-status ' + esc(t.status || 'idle') + '">' + esc(teamStatusLabel(t.status)) + '</span>' +
-        '</div>' +
-        (t.goal ? '<div class="tm-card-goal">' + esc(t.goal) + '</div>' : '') +
-        '<div class="tm-card-meta">' + esc(meta) + '</div>' +
-        (t.summary ? '<div class="tm-card-summary">' + esc(t.summary) + '</div>' : '') +
-        '<div class="tm-card-foot">' +
-          '<span>' + esc((t.created_by === 'agent' ? T('由主 Agent 创建') : T('手动创建')) + ' · ' + teamTime(t.updated_at)) + '</span>' +
-          '<span class="tm-card-acts">' +
-            (t.status === 'running'
-              ? '<button class="btn ghost sm" data-tm-stop="1">' + T('停止') + '</button>'
-              : '<button class="btn primary sm" data-tm-run="1">' + T('运行') + '</button>') +
-            '<button class="btn ghost sm" data-tm-open="1">' + T('打开') + '</button>' +
-            '<button class="btn ghost sm danger-text" data-tm-del="1">' + T('删除') + '</button>' +
-          '</span>' +
-        '</div>';
-      card.querySelector('[data-tm-open]').addEventListener('click', function (e) {
-        e.stopPropagation();
-        openTeamDetail(ws, t.id);
-      });
-      const runBtn = card.querySelector('[data-tm-run]');
-      if (runBtn) runBtn.addEventListener('click', function (e) { e.stopPropagation(); runTeam(ws, t.id); });
-      const stopBtn = card.querySelector('[data-tm-stop]');
-      if (stopBtn) stopBtn.addEventListener('click', function (e) { e.stopPropagation(); stopTeam(ws, t.id); });
-      card.querySelector('[data-tm-del]').addEventListener('click', function (e) { e.stopPropagation(); deleteTeam(ws, t.id); });
-      card.addEventListener('click', function (e) {
-        if (e.target.closest('button')) return;
-        openTeamDetail(ws, t.id);
-      });
-      root.appendChild(card);
-    });
-    animateTeamContent(body, animate);
-  }
-
-  async function openTeamDetail(ws, id) {
-    S.team.selected = id;
-    S.team.expanded = {};
-    const res = await teamApi('get', { id: id });
-    if (!res || !res.ok) {
-      toast((res && res.error) || T('读取团队失败'));
-      S.team.selected = '';
-      S.team.detail = null;
-      renderTeamList(ws, true);
-      return;
-    }
-    S.team.detail = res.team;
-    renderTeamDetail(ws, true);
-  }
-
-  async function teamRefreshDetail(ws, silent) {
-    if (!S.team.selected || S.team.refreshing) return;
-    S.team.refreshing = true;
-    try {
-      const res = await teamApi('get', { id: S.team.selected });
-      if (res && res.ok) {
-        S.team.detail = res.team;
-        if (ws && ws.kind === 'team' && ws.view && document.body.contains(ws.view)) {
-          renderTeamDetail(ws, false);
-        }
-      }
-    } finally {
-      S.team.refreshing = false;
-    }
-  }
-
-  function renderTeamAgentDetailHtml(a, isLead) {
-    const ctx = a.context || [];
-    const role = a.role || '';
-    const summary = isLead ? (a.last_report || '') : (a.summary || '');
-    let html = '<div class="tm-agent-detail">';
-    html += '<div class="tm-identity">' +
-      '<span><b>' + T('身份') + '</b> ' + esc(a.name || '') + (role ? ' · ' + esc(role) : '') + '</span>' +
-      (!isLead ? '<span><b>' + T('队列编号') + '</b> ' + esc(a.id || '') + (a.kind ? ' · ' + esc(teamKindLabel(a.kind)) : '') + '</span>' : '') +
-      (!isLead ? '<span><b>' + T('工具步数') + '</b> ' + esc(String(a.steps || 0)) + '</span>' : '') +
-      (a.updated_at ? '<span><b>' + T('更新时间') + '</b> ' + esc(teamTime(a.updated_at)) + '</span>' : '') +
-    '</div>';
-    if (a.error) html += '<div class="tm-error">' + esc(a.error) + '</div>';
-    if (summary) {
-      html += '<div class="tm-ctx-title">' + (isLead ? T('最近汇总') : T('最近汇报')) + '</div>' +
-        '<div class="tm-detail-text">' + esc(summary) + '</div>';
-    }
-    if (ctx.length) {
-      html += '<div class="tm-ctx-title">' + TF('上下文记录（{n} 条，已持久缓存）', { n: ctx.length }) + '</div><div class="tm-ctx-list">';
-      ctx.slice(-10).forEach(function (m) {
-        const label = teamCtxLabel(m, isLead);
-        html += '<div class="tm-ctx-item role-' + esc(m.role || '') + '">' +
-          '<span class="tm-ctx-role">' + esc(label) + (m.group ? ' · ' + esc(m.group) : '') + '</span>' +
-          '<span class="tm-ctx-text">' + esc(String(m.content || '').slice(0, 900)) + '</span>' +
-        '</div>';
-      });
-      html += '</div>';
-    } else {
-      html += '<div class="tm-hint-line">' + T('还没有上下文记录，运行一次后会自动缓存。') + '</div>';
-    }
-    const trace = a.trace || [];
-    if (trace.length) {
-      html += '<div class="tm-ctx-title">' + T('工具轨迹') + '</div><div class="tm-trace">' +
-        trace.slice(-8).map(function (tr) {
-          return '<div class="tm-trace-item' + (tr.ok ? '' : ' bad') + '"><code>' + esc(tr.tool || '') + '</code> ' +
-            esc(String(tr.args || '').slice(0, 180)) + '</div>';
-        }).join('') + '</div>';
-    }
-    html += '</div>';
-    return html;
-  }
-
-  function renderTeamLeadCard(lead) {
-    if (!lead) return '';
-    const id = lead.id || 'lead';
-    const expanded = !!S.team.expanded[id];
-    const status = lead.status || 'idle';
-    const ctx = lead.context || [];
-    return '<div class="tm-lead-card status-' + esc(status) + '">' +
-      '<div class="tm-lead-badge">' + T('主 Agent') + '</div>' +
-      '<span class="tm-avatar lead-avatar">' + esc(teamInitial(lead.name)) + '</span>' +
-      '<div class="tm-lead-name">' + esc(lead.name || '') + '</div>' +
-      '<div class="tm-lead-role">' + esc(lead.role || '') + '</div>' +
-      '<div class="tm-lead-state"><span class="tm-status ' + esc(status) + '">' + esc(teamAgentStatusLabel(status)) + '</span></div>' +
-      '<button class="btn ghost sm tm-lead-ctx" data-tm-toggle="' + esc(id) + '">' +
-        T(expanded ? '收起上下文' : '上下文与汇总') + ' <span class="tm-ctx-count">' + ctx.length + '</span></button>' +
-    '</div>';
-  }
-
-  function renderTeamGroupBox(g, side) {
-    const agents = g.agents || [];
-    let html = '<div class="tm-gbox side-' + side + '">' +
-      '<div class="tm-gbox-head">' +
-        '<span class="tm-gbox-name">' + esc(g.name || '') + '</span>' +
-        '<span class="tm-gbox-count">' + agents.length + '</span>' +
-      '</div>' +
-      (g.task ? '<div class="tm-gbox-task" title="' + esc(g.task) + '">' + esc(g.task) + '</div>' : '') +
-      '<div class="tm-glist">';
-    agents.forEach(function (a) {
-      const id = a.id || '';
-      const expanded = !!S.team.expanded[id];
-      const status = a.status || 'idle';
-      html += '<div class="tm-grow-wrap' + (expanded ? ' open' : '') + '">' +
-        '<div class="tm-grow" data-tm-toggle="' + esc(id) + '" title="' + esc(teamAgentStatusLabel(status)) + '">' +
-          '<span class="tm-avatar sm">' + esc(teamInitial(a.name)) + '</span>' +
-          '<div class="tm-grow-info">' +
-            '<div class="tm-grow-name-line">' +
-              '<span class="tm-grow-name">' + esc(a.name || '') + '</span>' +
-            '</div>' +
-            '<div class="tm-grow-role"><span class="tm-kind-inline">' + esc(teamKindLabel(a.kind)) + '</span>' + esc(a.role || '') + '</div>' +
-          '</div>' +
-          '<div class="tm-grow-right">' +
-            '<span class="tm-dot ' + esc(status) + '" title="' + esc(teamAgentStatusLabel(status)) + '"></span>' +
-            '<span class="tm-grow-ctx" title="' + T('上下文条数') + '">' + (a.context || []).length + '</span>' +
-          '</div>' +
-        '</div>';
-      if (expanded) html += renderTeamAgentDetailHtml(a, false);
-      html += '</div>';
-    });
-    html += '</div></div>';
-    return html;
-  }
-
-  function renderTeamDetail(ws, animate) {
-    const t = S.team.detail;
-    const body = ws.bodyEl;
-    if (!t) { renderTeamList(ws, true); return; }
-    const keepScroll = body.scrollTop;
-    const status = t.status || 'idle';
-    const groups = t.groups || [];
-    const lead = t.lead || {};
-    let count = 0;
-    groups.forEach(function (g) { count += (g.agents || []).length; });
-    let html = '';
-    html += '<div class="tm-detail-top">' +
-      '<button class="btn text sm" data-tm-back="1">← ' + T('全部团队') + '</button>' +
-      '<div class="tm-detail-acts">' +
-        (status === 'running'
-          ? '<button class="btn ghost sm" data-tm-stop-detail="1">' + T('停止') + '</button>'
-          : '<button class="btn primary sm" data-tm-run-detail="1">' + T('运行团队') + '</button>') +
-        '<button class="btn ghost sm danger-text" data-tm-del-detail="1">' + T('删除') + '</button>' +
-      '</div>' +
-    '</div>';
-    html += '<div class="tm-detail-title">' +
-      '<div class="tm-detail-name">' + esc(t.name || '') + '</div>' +
-      '<span class="tm-status ' + esc(status) + '">' + esc(teamStatusLabel(status)) + '</span>' +
-    '</div>';
-    if (t.goal) html += '<div class="tm-detail-goal">' + esc(t.goal) + '</div>';
-    html += '<div class="tm-detail-meta">' +
-      esc(TF('{g} 个群组 · {a} 个 Agent · {origin}', {
-        g: groups.length, a: count,
-        origin: t.created_by === 'agent' ? T('主 Agent 创建') : T('手动创建'),
-      })) +
-      (t.workspace ? ' · ' + esc(T('工作区：') + t.workspace) : '') +
-    '</div>';
-    html += '<div class="tm-actions-row">' +
-      '<button class="btn ghost sm" data-tm-edit="1">' + T('编辑任务') + '</button>' +
-    '</div>';
-
-    /* 公司架构图：中间是主 Agent，两侧是群组长方体（内部为成员列表） */
-    const leftGroups = [];
-    const rightGroups = [];
-    groups.forEach(function (g, i) {
-      if (i % 2 === 0) leftGroups.push(g);
-      else rightGroups.push(g);
-    });
-    html += '<div class="tm-section-title">' + T('团队架构') + ' <span class="tm-section-count">' + (count + 1) + '</span></div>';
-    html += '<div class="tm-org">' +
-      '<div class="tm-org-col left">' + leftGroups.map(function (g) { return renderTeamGroupBox(g, 'left'); }).join('') + '</div>' +
-      '<div class="tm-org-center' + (leftGroups.length ? ' has-left' : '') + (rightGroups.length ? ' has-right' : '') + '">' +
-        renderTeamLeadCard(lead) +
-      '</div>' +
-      '<div class="tm-org-col right">' + rightGroups.map(function (g) { return renderTeamGroupBox(g, 'right'); }).join('') + '</div>' +
-    '</div>';
-    if (S.team.expanded[lead.id || 'lead']) {
-      html += renderTeamAgentDetailHtml(lead, true);
-    }
-
-    if (t.last_run && t.last_run.summary) {
-      html += '<div class="tm-report">' +
-        '<div class="tm-report-head"><span class="tm-report-title">' + T('主 Agent 汇总') + '</span>' +
-        '<span class="tm-report-time">' + esc(teamTime(t.last_run.finished_at || t.last_run.started_at)) + '</span></div>' +
-        '<div class="tm-report-body">' + esc(t.last_run.summary) + '</div>' +
-      '</div>';
-    }
-    if (t.last_run && t.last_run.error) {
-      html += '<div class="tm-error">' + esc(t.last_run.error) + '</div>';
-    }
-    const msgs = t.messages || [];
-    html += '<div class="tm-section-title">' + T('组间通信') + ' <span class="tm-section-count">' + msgs.length + '</span></div>';
-    if (!msgs.length) {
-      html += '<div class="tm-hint-line">' + T('暂无简短通信；成员可在运行中用 agent_message 互通接口与阻塞信息。') + '</div>';
-    } else {
-      html += '<div class="tm-msgs">' + msgs.slice(-24).map(function (m) {
-        return '<div class="tm-msg">' +
-          '<span class="tm-msg-route">' + esc((m.from_name || m.from || '') + ' → ' + (m.to_name || m.to || '')) + '</span>' +
-          '<span class="tm-msg-text">' + esc(m.text || '') + '</span>' +
-          '<span class="tm-msg-time">' + esc(teamTime(m.at)) + '</span>' +
-        '</div>';
-      }).join('') + '</div>';
-    }
-    body.innerHTML = '<div class="tm-anim-wrap">' + html + '</div>';
-    body.scrollTop = keepScroll;
-    animateTeamContent(body, animate);
-
-    const back = body.querySelector('[data-tm-back]');
-    if (back) back.addEventListener('click', function () {
-      S.team.selected = '';
-      S.team.detail = null;
-      loadTeamList(ws, false);
-      renderTeamList(ws, true);
-    });
-    const runBtn = body.querySelector('[data-tm-run-detail]');
-    if (runBtn) runBtn.addEventListener('click', function () { runTeam(ws, t.id); });
-    const stopBtn = body.querySelector('[data-tm-stop-detail]');
-    if (stopBtn) stopBtn.addEventListener('click', function () { stopTeam(ws, t.id); });
-    const delBtn = body.querySelector('[data-tm-del-detail]');
-    if (delBtn) delBtn.addEventListener('click', function () { deleteTeam(ws, t.id); });
-    const editBtn = body.querySelector('[data-tm-edit]');
-    if (editBtn) editBtn.addEventListener('click', function () { openTeamEditForm(ws, t); });
-    Array.prototype.forEach.call(body.querySelectorAll('[data-tm-toggle]'), function (btn) {
-      btn.addEventListener('click', function (ev) {
-        ev.stopPropagation();
-        const id = btn.getAttribute('data-tm-toggle');
-        const willOpen = !S.team.expanded[id];
-        const finish = function () {
-          S.team.expanded[id] = willOpen;
-          renderTeamDetail(ws, false);
-        };
-        if (!willOpen) {
-          const leadId = (lead && lead.id) || 'lead';
-          const detail = id === leadId
-            ? body.querySelector('.tm-org + .tm-agent-detail')
-            : (btn.closest('.tm-grow-wrap') || body).querySelector('.tm-agent-detail');
-          if (detail && detail.animate) {
-            const height = detail.offsetHeight;
-            const anim = detail.animate([
-              { opacity: 1, height: height + 'px' },
-              { opacity: 0, height: '0px' },
-            ], { duration: 170, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' });
-            let done = false;
-            const run = function () { if (done) return; done = true; finish(); };
-            anim.onfinish = run;
-            setTimeout(run, 230);
-            return;
-          }
-        }
-        finish();
-      });
-    });
-  }
-
-  async function runTeam(ws, id) {
-    const res = await teamApi('run', { id: id, wait: false });
-    if (!res || !res.ok) { toast((res && res.error) || T('启动失败')); return; }
-    toast(T('团队已开始运行，各群组并行工作中…'));
-    await loadTeamList(ws, true);
-    if (S.team.selected === id) teamRefreshDetail(ws, true);
-    else await openTeamDetail(ws, id);
-  }
-
-  async function stopTeam(ws, id) {
-    const res = await teamApi('stop', { id: id });
-    if (!res || !res.ok) { toast((res && res.error) || T('停止失败')); return; }
-    toast(T('正在停止团队…'));
-    if (S.team.selected === id) teamRefreshDetail(ws, true);
-    else loadTeamList(ws, true);
-  }
-
-  async function deleteTeam(ws, id) {
-    const item = (S.team.teams || []).filter(function (t) { return t.id === id; })[0];
-    const name = item ? item.name : id;
-    if (!window.confirm(TF('删除 Agent Team「{name}」？团队的身份信息、上下文缓存与消息记录都会一并删除，此操作不可撤销。', { name: name }))) return;
-    const res = await teamApi('delete', { id: id });
-    if (!res || !res.ok) { toast((res && res.error) || T('删除失败')); return; }
-    toast(TF('已删除团队：{name}', { name: name }));
-    if (S.team.selected === id) {
-      S.team.selected = '';
-      S.team.detail = null;
-    }
-    await loadTeamList(ws, false);
-    if (!S.team.selected) renderTeamList(ws, true);
-  }
-
-  function teamFormGroupHtml(data) {
-    data = data || {};
-    const options = TEAM_KINDS.map(function (k) {
-      return '<option value="' + k[0] + '"' + ((data.kind || 'build') === k[0] ? ' selected' : '') + '>' + k[1] + '</option>';
-    }).join('');
-    return '<div class="tm-form-member">' +
-      '<input class="tm-m-name" type="text" maxlength="40" placeholder="' + T('成员称呼') + '" value="' + esc(data.name || '') + '">' +
-      '<input class="tm-m-role" type="text" maxlength="120" placeholder="' + T('职责 / 身份') + '" value="' + esc(data.role || '') + '">' +
-      '<select class="tm-m-kind">' + options + '</select>' +
-      '<button class="btn text sm danger-text tm-m-del" type="button" title="' + T('移除') + '">×</button>' +
-    '</div>';
-  }
-
-  function openTeamForm(ws, existing) {
-    const mask = ws.formMask;
-    const t = existing || null;
-    const lead = (t && t.lead) || {};
-    mask.hidden = false;
-    mask.innerHTML =
-      '<div class="tm-form" role="dialog">' +
-        '<div class="tm-form-head">' +
-          '<div class="tm-form-title">' + T(t ? '编辑 Agent Team' : '新建 Agent Team') + '</div>' +
-          '<button class="icon-btn" id="tmFormClose" title="' + T('关闭') + '">×</button>' +
-        '</div>' +
-        '<div class="tm-form-body">' +
-          '<label class="tm-field"><span>' + T('团队名称') + '</span><input id="tmFName" type="text" maxlength="60" placeholder="' + T('例如：游戏开发团队') + '" value="' + esc(t ? (t.name || '') : '') + '"></label>' +
-          '<label class="tm-field"><span>' + T('总目标') + '</span><textarea id="tmFGoal" rows="2" maxlength="1200" placeholder="' + T('例如：开发一款俯视角 2D 竞技游戏 MVP') + '">' + esc(t ? (t.goal || '') : '') + '</textarea></label>' +
-          '<label class="tm-field"><span>' + T('工作区（可选）') + '</span><input id="tmFWorkspace" type="text" placeholder="' + T('目录路径，例如 F:\\projects\\my-game') + '" value="' + esc(t ? (t.workspace || '') : '') + '"></label>' +
-          '<div class="tm-form-sec">' + T('主 Agent') + '</div>' +
-          '<div class="tm-row2">' +
-            '<label class="tm-field"><span>' + T('称呼') + '</span><input id="tmFLeadName" type="text" maxlength="40" value="' + esc(lead.name || T('主 Agent')) + '"></label>' +
-            '<label class="tm-field"><span>' + T('职责') + '</span><input id="tmFLeadRole" type="text" maxlength="160" value="' + esc(lead.role || T('项目负责人，负责拆解目标、协调各群组与汇总成果')) + '"></label>' +
-          '</div>' +
-          '<div class="tm-form-sec-row"><span class="tm-form-sec">' + T('群组（并行工作）') + '</span>' +
-            '<button class="btn ghost sm" id="tmFormTpl" type="button">' + T('载入游戏开发示例') + '</button></div>' +
-          '<div id="tmGroups"></div>' +
-          '<button class="btn ghost sm" id="tmAddGroup" type="button">+ ' + T('添加群组') + '</button>' +
-        '</div>' +
-        '<div class="tm-form-foot">' +
-          '<button class="btn text sm" id="tmFormCancel" type="button">' + T('取消') + '</button>' +
-          '<span class="spacer"></span>' +
-          '<button class="btn ghost sm" id="tmFormCreate" type="button">' + T(t ? '保存' : '仅创建') + '</button>' +
-          (t ? '' : '<button class="btn primary sm" id="tmFormRun" type="button">' + T('创建并运行') + '</button>') +
-        '</div>' +
-      '</div>';
-    const groupsEl = mask.querySelector('#tmGroups');
-
-    function addMemberRow(container, data) {
-      const wrap = document.createElement('div');
-      wrap.innerHTML = teamFormGroupHtml(data);
-      const row = wrap.firstChild;
-      row.querySelector('.tm-m-del').addEventListener('click', function () {
-        if (container.querySelectorAll('.tm-form-member').length > 1) row.remove();
-        else toast(T('每个群组至少保留一名成员'));
-      });
-      container.appendChild(row);
-    }
-
-    function addGroup(data) {
-      data = data || {};
-      const g = document.createElement('div');
-      g.className = 'tm-form-group';
-      if (data.id) g.dataset.id = data.id;
-      g.innerHTML =
-        '<div class="tm-form-group-head">' +
-          '<input class="tm-g-name" type="text" maxlength="40" placeholder="' + T('群组名称，例如：地图组') + '" value="' + esc(data.name || '') + '">' +
-          '<button class="btn text sm danger-text tm-g-del" type="button">' + T('删除群组') + '</button>' +
-        '</div>' +
-        '<textarea class="tm-g-task" rows="2" maxlength="1500" placeholder="' + T('该群组的任务（留空则使用总目标）') + '">' + esc(data.task || '') + '</textarea>' +
-        '<div class="tm-g-members"></div>' +
-        '<button class="btn text sm tm-g-addm" type="button">+ ' + T('添加成员') + '</button>';
-      const membersEl = g.querySelector('.tm-g-members');
-      const members = (data.agents && data.agents.length) ? data.agents : (data.members && data.members.length ? data.members : [{}]);
-      members.forEach(function (m) { addMemberRow(membersEl, m); });
-      g.querySelector('.tm-g-addm').addEventListener('click', function () { addMemberRow(membersEl, {}); });
-      g.querySelector('.tm-g-del').addEventListener('click', function () {
-        if (groupsEl.querySelectorAll('.tm-form-group').length > 1) g.remove();
-        else toast(T('至少保留一个群组'));
-      });
-      groupsEl.appendChild(g);
-    }
-
-    if (t && t.groups && t.groups.length) t.groups.forEach(function (g) { addGroup(g); });
-    else addGroup({});
-
-    mask.querySelector('#tmAddGroup').addEventListener('click', function () { addGroup({}); });
-    mask.querySelector('#tmFormTpl').addEventListener('click', function () {
-      if (!existing) {
-        const nameEl = mask.querySelector('#tmFName');
-        const goalEl = mask.querySelector('#tmFGoal');
-        nameEl.value = nameEl.value || TEAM_TEMPLATE.name;
-        goalEl.value = goalEl.value || TEAM_TEMPLATE.goal;
-      }
-      groupsEl.innerHTML = '';
-      TEAM_TEMPLATE.groups.forEach(function (grp) { addGroup(grp); });
-    });
-
-    let formClosing = false;
-    function close() {
-      if (formClosing) return;
-      formClosing = true;
-      const form = mask.querySelector('.tm-form');
-      const finish = function () { mask.hidden = true; mask.innerHTML = ''; };
-      if (!form || !form.animate) { finish(); return; }
-      mask.classList.add('closing');
-      const anim = form.animate([
-        { opacity: 1, transform: 'translateY(0) scale(1)' },
-        { opacity: 0, transform: 'translateY(10px) scale(.98)' },
-      ], { duration: 150, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' });
-      let done = false;
-      const run = function () {
-        if (done) return;
-        done = true;
-        mask.classList.remove('closing');
-        finish();
-      };
-      anim.onfinish = run;
-      setTimeout(run, 210);
-    }
-    mask.querySelector('#tmFormClose').addEventListener('click', close);
-    mask.querySelector('#tmFormCancel').addEventListener('click', close);
-
-    async function submit(runAfter) {
-      const name = (mask.querySelector('#tmFName').value || '').trim();
-      if (!name) { toast(T('请填写团队名称')); mask.querySelector('#tmFName').focus(); return; }
-      const groups = [];
-      let bad = '';
-      Array.prototype.forEach.call(groupsEl.querySelectorAll('.tm-form-group'), function (g, gi) {
-        const gname = (g.querySelector('.tm-g-name').value || '').trim();
-        if (!gname && !bad) bad = TF('请填写第 {n} 个群组名称', { n: gi + 1 });
-        const members = [];
-        Array.prototype.forEach.call(g.querySelectorAll('.tm-form-member'), function (row, mi) {
-          const mname = (row.querySelector('.tm-m-name').value || '').trim();
-          if (!mname && !bad) bad = TF('请填写「{g}」第 {n} 名成员的称呼', { g: gname || (gi + 1), n: mi + 1 });
-          const m = {
-            name: mname,
-            role: (row.querySelector('.tm-m-role').value || '').trim(),
-            kind: row.querySelector('.tm-m-kind').value,
-          };
-          members.push(m);
-        });
-        groups.push({ name: gname, task: (g.querySelector('.tm-g-task').value || '').trim(), members: members });
-      });
-      if (bad) { toast(bad); return; }
-      const payload = {
-        name: name,
-        goal: (mask.querySelector('#tmFGoal').value || '').trim(),
-        workspace: (mask.querySelector('#tmFWorkspace').value || '').trim(),
-        lead: {
-          name: (mask.querySelector('#tmFLeadName').value || '').trim() || '主 Agent',
-          role: (mask.querySelector('#tmFLeadRole').value || '').trim() || '项目负责人',
-        },
-        groups: groups,
-      };
-      const btnIds = t ? ['#tmFormCreate'] : ['#tmFormCreate', '#tmFormRun'];
-      const btns = btnIds.map(function (sel) { return mask.querySelector(sel); }).filter(Boolean);
-      btns.forEach(function (b) { b.disabled = true; });
-      let res;
-      if (t) {
-        payload.id = t.id;
-        res = await teamApi('update', payload);
-      } else {
-        res = await teamApi('create', payload);
-      }
-      btns.forEach(function (b) { b.disabled = false; });
-      if (!res || !res.ok) { toast((res && res.error) || T('保存失败')); return; }
-      const team = res.team || {};
-      const teamId = team.id || (t && t.id);
-      close();
-      toast(t ? T('团队已更新') : TF('已创建 Agent Team：{name}', { name: team.name || name }));
-      if (t) {
-        S.team.selected = teamId;
-        await loadTeamList(ws, true);
-        await openTeamDetail(ws, teamId);
-      } else {
-        S.team.selected = teamId || '';
-        S.team.expanded = {};
-        await loadTeamList(ws, true);
-        if (runAfter && teamId) {
-          await runTeam(ws, teamId);
-        } else if (teamId) {
-          await openTeamDetail(ws, teamId);
-        }
-      }
-    }
-    mask.querySelector('#tmFormCreate').addEventListener('click', function () { submit(false); });
-    const runBtn = mask.querySelector('#tmFormRun');
-    if (runBtn) runBtn.addEventListener('click', function () { submit(true); });
-  }
-
-  function openTeamEditForm(ws, team) {
-    openTeamForm(ws, team);
   }
 
   async function installPlugin(kind) {
@@ -10863,48 +10553,52 @@
     return (window.NexusI18n && window.NexusI18n.lang === 'en') ? en : zh;
   }
 
-  // 把后端上下文分解整理为 ContextMeter 的条目；按真实总用量等比校准，
-  // 保证各条之和与表盘显示的总占用一致。
-  // 压缩后的上下文只剩固定开销与摘要两部分：初始提示词 + 摘要。
+  // 上下文卡片固定展示五类存量：文件、对话、工具、提示词、摘要。
+  // 后端已把五类按真实总用量等比校准并保证之和等于 used，前端不再改变构成。
+  const CONTEXT_METER_CATEGORIES = [
+    { key: 'files', zh: '文件', en: 'Files', color: '#3ec8ab' },
+    { key: 'conversation', zh: '对话', en: 'Conversation', color: '#688dff' },
+    { key: 'tools', zh: '工具', en: 'Tools', color: '#ffb254' },
+    { key: 'prompt', zh: '提示词', en: 'Prompt', color: '#c68fff' },
+    { key: 'summary', zh: '摘要', en: 'Summary', color: '#e46f9d' },
+  ];
+
   function contextMeterItems() {
     const b = S.contextBreakdown || {};
     const used = Math.max(0, Number(S.contextTokens) || 0);
-    let raw;
-    if (S.contextSummarized) {
-      let summary = Math.max(0, Number(S.contextSummaryTokens) || 0);
-      if (!summary) summary = Math.max(0, Number(b.messages) || 0);
-      const recall = Math.max(0, Number(S.contextRecallTokens) || 0);
-      const fixed = Math.max(0, (Number(b.system) || 0) + (Number(b.tools) || 0));
-      const initial = used > 0 ? Math.max(0, used - summary - recall) : fixed;
-      raw = [
-        { key: 'initial', label: contextMeterLabel('初始提示词', 'Initial prompt'),
-          tokens: initial, color: '#c68fff' },
-        { key: 'summary', label: contextMeterLabel('摘要', 'Summary'),
-          tokens: summary, color: '#3ec8ab' },
-      ];
-      if (recall > 0) {
-        raw.push({ key: 'recall', label: contextMeterLabel('补充原文', 'Recalled text'),
-          tokens: recall, color: '#688dff' });
+    const items = CONTEXT_METER_CATEGORIES.map(function (c) {
+      return {
+        key: c.key,
+        label: contextMeterLabel(c.zh, c.en),
+        tokens: Math.max(0, Number(b[c.key]) || 0),
+        color: c.color,
+      };
+    });
+    const sum = items.reduce(function (n, it) { return n + it.tokens; }, 0);
+    if (used <= 0) {
+      items.forEach(function (it) { it.tokens = 0; });
+    } else if (sum <= 0) {
+      // 后端尚未返回分解（如旧数据）时把总量记入提示词，保证卡片与状态栏一致
+      items[3].tokens = used;
+    } else if (sum !== used) {
+      // 兼容只带 used 的事件：按当前构成等比补齐到真实总用量
+      let acc = 0;
+      const scaled = items.map(function (it) {
+        const v = Math.round(it.tokens * used / sum);
+        acc += v;
+        return v;
+      });
+      const diff = used - acc;
+      if (diff) {
+        let biggest = 0;
+        for (let i = 1; i < scaled.length; i += 1) {
+          if (scaled[i] > scaled[biggest]) biggest = i;
+        }
+        scaled[biggest] = Math.max(0, scaled[biggest] + diff);
       }
-    } else {
-      raw = [
-        { key: 'conversation', label: contextMeterLabel('对话', 'Conversation'),
-          tokens: Math.max(0, Number(b.messages) || 0), color: '#688dff' },
-        { key: 'tools', label: contextMeterLabel('工具调用', 'Tool calls'),
-          tokens: Math.max(0, Number(b.tools) || 0), color: '#ffb254' },
-        { key: 'instructions', label: contextMeterLabel('指令', 'Instructions'),
-          tokens: Math.max(0, Number(b.system) || 0), color: '#c68fff' },
-      ];
+      items.forEach(function (it, i) { it.tokens = scaled[i]; });
     }
-    let sum = raw.reduce(function (n, it) { return n + it.tokens; }, 0);
-    if (used > 0 && sum > 0 && sum !== used) {
-      raw.forEach(function (it) { it.tokens = Math.round(it.tokens * used / sum); });
-      sum = raw.reduce(function (n, it) { return n + it.tokens; }, 0);
-      raw[0].tokens = Math.max(0, raw[0].tokens + (used - sum));
-    } else if (used > 0 && sum === 0) {
-      raw[0].tokens = used;
-    }
-    return raw;
+    return items;
   }
 
   // 宽屏时把上下文卡片浮在输入框右侧；空间不足时收进输入框操作区。
@@ -10974,13 +10668,6 @@
     S.contextTokens = Number(res.used) || 0;
     S.contextLimit = Number(res.limit) || contextLimitValue();
     S.contextPercent = Number(res.percent) || 0;
-    if (res.summarized !== undefined) S.contextSummarized = !!res.summarized;
-    if (res.summary_tokens !== undefined) {
-      S.contextSummaryTokens = Math.max(0, Number(res.summary_tokens) || 0);
-    }
-    if (res.recall_tokens !== undefined) {
-      S.contextRecallTokens = Math.max(0, Number(res.recall_tokens) || 0);
-    }
     if (res.breakdown) S.contextBreakdown = res.breakdown;
     updateContextUsage();
     updateStatusBar();
@@ -11000,9 +10687,7 @@
 
   function resetContextStats() {
     S.contextBreakdown = null;
-    S.contextSummaryTokens = 0;
-    S.contextRecallTokens = 0;
-    applyContextStats({ used: 0, limit: contextLimitValue(), percent: 0, summarized: false });
+    applyContextStats({ used: 0, limit: contextLimitValue(), percent: 0 });
   }
 
   function updateContextUsage() {
@@ -12825,13 +12510,20 @@
   }
 
   /* ---------------- 输入框 ---------------- */
-  function autoGrow() {
-    const ta = $('#input');
+  function autoGrowField(ta) {
     if (!ta) return;
     // 空输入框固定单行高度，避免启动布局/占位符换行把空白输入框撑高。
     if (!ta.value) { ta.style.height = ''; return; }
     ta.style.height = 'auto';
     ta.style.height = Math.min(ta.scrollHeight, 160) + 'px';
+  }
+
+  function autoGrow() {
+    autoGrowField($('#input'));
+  }
+
+  function autoGrowTeam() {
+    autoGrowField($('#teamChatInput'));
   }
 
   function bindAutoGrowObserver() {
@@ -13001,6 +12693,10 @@
           label: T('电脑控制'),
           icon: SIDE_COMPUTER_ICON,
         },
+        {
+          label: 'Agent Team',
+          icon: icon('<circle cx="6.2" cy="6" r="2.1"/><path d="M2.6 13.2c.4-2 1.9-3.2 3.6-3.2s3.2 1.2 3.6 3.2"/><circle cx="12" cy="5.2" r="2.3"/><path d="M8.4 13.6c.5-2.3 1.9-3.6 3.6-3.6s3.1 1.3 3.6 3.6"/><circle cx="17.8" cy="6" r="2.1"/><path d="M13.8 13.2c.4-2 1.9-3.2 3.6-3.2s3.2 1.2 3.6 3.2"/>'),
+        },
       ],
       onSelect: function (index) {
         if (index === 0) {
@@ -13010,6 +12706,10 @@
         }
         if (index === 1) {
           openPlanWorkspace();
+          return true;
+        }
+        if (index === 3) {
+          switchView('team');
           return true;
         }
         switchView('computer');
@@ -13022,7 +12722,7 @@
   function syncSideGooeyLabels() {
     const host = $('#sideGooey');
     if (!host) return;
-    const keys = ['主对话模式', '规划模式', '电脑控制'];
+    const keys = ['主对话模式', '规划模式', '电脑控制', 'Agent Team'];
     Array.prototype.forEach.call(host.querySelectorAll('.gooey-nav__item'), function (li, i) {
       const text = T(keys[i % keys.length]);
       const label = li.querySelector('.gooey-nav__label');
@@ -13060,6 +12760,10 @@
 
   function voiceField() {
     if (S.plan && S.plan.open) return $('#planInput');
+    if (S.view === 'team') {
+      const teamInput = $('#teamChatInput');
+      if (teamInput) return teamInput;
+    }
     return $('#input');
   }
 
@@ -13071,14 +12775,16 @@
 
   /* 录音时麦克风按钮切换为停止方块，同步无障碍提示；结束后恢复为语音输入 */
   function syncVoiceButtonLabel(active) {
-    const btn = $('#voiceBtn');
-    if (!btn) return;
     const titleKey = active ? '结束语音输入' : '语音输入（本地识别）';
     const ariaKey = active ? '结束语音输入' : '语音输入';
-    btn.setAttribute('data-i18n-title', titleKey);
-    btn.setAttribute('data-i18n-aria', ariaKey);
-    btn.title = T(titleKey);
-    btn.setAttribute('aria-label', T(ariaKey));
+    ['#voiceBtn', '#teamVoiceBtn'].forEach(function (sel) {
+      const btn = $(sel);
+      if (!btn) return;
+      btn.setAttribute('data-i18n-title', titleKey);
+      btn.setAttribute('data-i18n-aria', ariaKey);
+      btn.title = T(titleKey);
+      btn.setAttribute('aria-label', T(ariaKey));
+    });
   }
 
   function stopVoiceCapture() {
@@ -13097,13 +12803,14 @@
     if (bands && bands.length) S.voiceBands = bands.slice(0, 9);
     setOrbLevel(S.voiceLevel);
     if (S.voicePill) S.voicePill.setLevel(S.voiceLevel, S.voiceBands);
+    if (S.teamVoicePill) S.teamVoicePill.setLevel(S.voiceLevel, S.voiceBands);
   }
 
   function enterVoiceMode() {
     if (S.voiceActive) return;
-    const composer = $('#composer');
     const input = voiceField();
-    if (!composer || !input) return;
+    if (!input) return;
+    const composer = input.closest('.composer') || $('#composer');
     S.voiceActive = true;
     S.voiceStopping = false;
     S.voiceBusy = false;
@@ -13115,15 +12822,17 @@
     S.voiceBands = [];
     // 规划工作区里语音识别结果直接发送，不经过输入框，因此不锁定输入
     if (input.id !== 'planInput') input.readOnly = true;
-    composer.classList.add('voice-mode');
+    if (composer) composer.classList.add('voice-mode');
     syncVoiceButtonLabel(true);
-    if (S.voicePill) {
-      S.voicePill.setBusy(false);
-      S.voicePill.setListening(true);
-    }
+    [S.voicePill, S.teamVoicePill].forEach(function (pill) {
+      if (!pill) return;
+      pill.setBusy(false);
+      pill.setListening(true);
+    });
     setComposerBusy(!!S.streaming);
+    if (input.id === 'teamChatInput') setTeamComposerBusy(false);
     setOrbState('listening');
-    if (input.id === 'planInput') autoGrowPlan(); else autoGrow();
+    if (input.id === 'planInput') autoGrowPlan(); else autoGrowField(input);
   }
 
   function exitVoiceMode() {
@@ -13133,19 +12842,23 @@
     S.voiceStart = 0;
     S.voiceLevel = 0;
     S.voiceBands = [];
-    const composer = $('#composer');
     // 只恢复本次录音实际占用的输入框，避免规划语音结束后主输入框或规划输入框被永久锁定
     const field = S.voiceFieldEl;
     S.voiceFieldEl = null;
+    const composer = (field && field.closest('.composer')) || $('#composer');
     if (composer) composer.classList.remove('voice-mode');
     syncVoiceButtonLabel(false);
-    if (S.voicePill) {
-      S.voicePill.setBusy(false);
-      S.voicePill.setListening(false);
-    }
+    [S.voicePill, S.teamVoicePill].forEach(function (pill) {
+      if (!pill) return;
+      pill.setBusy(false);
+      pill.setListening(false);
+    });
     if (field) field.readOnly = false;
-    if (field && field.id === 'planInput') autoGrowPlan(); else autoGrow();
+    if (field && field.id === 'planInput') autoGrowPlan();
+    else if (field) autoGrowField(field);
+    else autoGrow();
     setComposerBusy(!!S.streaming);
+    setTeamComposerBusy(false);
     setOrbLevel(0);
     setOrbState('idle');
   }
@@ -13183,6 +12896,7 @@
     if (evt.busy) {
       S.voiceBusy = true;
       if (S.voicePill) S.voicePill.setBusy(true);
+      if (S.teamVoicePill) S.teamVoicePill.setBusy(true);
       setComposerBusy(!!S.streaming);
       applyVoiceLevel(0.1);
       setOrbState('thinking');
@@ -13197,7 +12911,7 @@
     const input = voiceField();
     if (!input) return;
     input.value = S.voiceBase + S.voicePartial;
-    autoGrow();
+    autoGrowField(input);
   }
 
   function insertVoiceText(text) {
@@ -13217,7 +12931,7 @@
     if (!input) return;
     if (S.voiceActive) {
       input.value = S.voiceBase + text;
-      autoGrow();
+      autoGrowField(input);
       exitVoiceMode();
       input.focus();
       toast('已识别语音');
@@ -13229,7 +12943,7 @@
     input.value = val.slice(0, start) + text + val.slice(end);
     input.selectionStart = input.selectionEnd = start + text.length;
     input.focus();
-    autoGrow();
+    autoGrowField(input);
     toast('已识别语音');
   }
 
@@ -13305,6 +13019,8 @@
     if (window.NexusPromptBar) {
       S.sendGlyph = window.NexusPromptBar.sendGlyph($('#sendBtn'));
       S.promptLight = window.NexusPromptBar.light($('#composerLight'));
+      S.teamSendGlyph = window.NexusPromptBar.sendGlyph($('#teamChatSendBtn'));
+      S.teamPromptLight = window.NexusPromptBar.light($('#teamComposerLight'));
     }
     $('#sendBtn').addEventListener('click', function () {
       if (S.voiceActive) { stopVoiceCapture(); return; }
@@ -13328,6 +13044,21 @@
           exitVoiceMode();
         },
       });
+      if ($('#teamVoiceBtn')) {
+        S.teamVoicePill = window.NexusVoicePill.create($('#teamVoiceBtn'), {
+          size: 28,
+          onStart: function () { startVoice(); },
+          onStop: function (reason) {
+            if (reason === 'blur' || reason === 'tap' || reason === 'release' || reason === 'key') {
+              stopVoiceCapture();
+            }
+          },
+          onCancel: function () {
+            call('voice_cancel');
+            exitVoiceMode();
+          },
+        });
+      }
     }
     const orbPlan = $('#orbPlan');
     if (orbPlan) orbPlan.addEventListener('click', startVoice);
@@ -13402,9 +13133,9 @@
         else if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           e.stopPropagation();
-          const inPlan = !!track.closest('#planEffortMenu');
+          const host = track.closest('.composer') || track.closest('#planEffortMenu');
           closeMenus();
-          const input = inPlan ? $('#planInput') : $('#input');
+          const input = host ? host.querySelector('textarea') : $('#input');
           if (input) input.focus();
           return;
         }
@@ -13970,6 +13701,7 @@
     bindVdEvents();
     bindPlanWorkspace();
     bindComputerWorkspace();
+    bindTeamWorkspace();
     bindSettingsSearch();
     setInterval(updateStatusBar, 1000);
     setInterval(function () {
@@ -14427,6 +14159,7 @@
     }
     const bubble = document.createElement('div');
     bubble.className = 'bubble ask-inline';
+    bubble.dataset.nxSlot = 'plan.ask.inline';
     const q = document.createElement('div');
     q.className = 'ask-inline-q';
     q.textContent = ask.question || T('需要你的回答');
@@ -14454,7 +14187,7 @@
       submit.className = 'ask-send';
       submit.title = T('发送回答');
       submit.setAttribute('aria-label', T('发送回答'));
-      submit.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12.5 6.5L19 12l-6.5 5.5"/></svg>';
+      submit.innerHTML = '<svg class="prompt-bar__glyph" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 4L19 11L12.35 11L12.35 20L11.65 20L11.65 11L5 11Z"></path></svg>';
       const sendTextAnswer = function () {
         const val = String(input.value || '').trim();
         if (!val) return;
@@ -14574,7 +14307,7 @@
     S.plan.open = true;
     if (sideGooey.nav) sideGooey.nav.setActive(1);
     // 直接替换主对话区：隐藏普通视图，仅显示规划区；左侧栏与右侧栏保持可用
-    ['chat', 'history', 'settings', 'computer'].forEach(function (v) {
+    ['chat', 'history', 'settings', 'computer', 'team'].forEach(function (v) {
       const el = $('#view' + v.charAt(0).toUpperCase() + v.slice(1));
       if (el) el.hidden = true;
     });
@@ -14631,12 +14364,12 @@
     // 避免识别结果被写到主对话输入框。
     if (S.voiceActive) call('voice_toggle');
     S.plan.open = false;
-    if (sideGooey.nav) sideGooey.nav.setActive(S.view === 'computer' ? 2 : 0);
+    if (sideGooey.nav) sideGooey.nav.setActive(S.view === 'computer' ? 2 : (S.view === 'team' ? 3 : 0));
     const ws = $('#planWorkspace');
     if (ws) { ws.hidden = true; ws.setAttribute('aria-hidden', 'true'); }
-    // 恢复当前视图显示（规划区退出后回到原主对话/历史/设置/电脑控制视图）
+    // 恢复当前视图显示（规划区退出后回到原主对话/历史/设置/电脑控制/Agent Team 视图）
     const view = S.view || 'chat';
-    ['chat', 'history', 'settings', 'computer'].forEach(function (v) {
+    ['chat', 'history', 'settings', 'computer', 'team'].forEach(function (v) {
       const el = $('#view' + v.charAt(0).toUpperCase() + v.slice(1));
       if (el) el.hidden = v !== view;
     });
@@ -14644,6 +14377,7 @@
       setTimeout(function () { const input = $('#input'); if (input) input.focus(); }, 30);
     }
     if (view === 'computer') loadComputerWorkspace();
+    if (view === 'team') loadTeamWorkspace();
   }
 
   async function sendPlanText(preset) {
@@ -14875,11 +14609,42 @@
   const COMPUTER_PREF_KEYS = [
     'mode', 'reasoning_effort', 'thinking_levels', 'thinking_default',
     'context_compress', 'context_limit', 'wake_word', 'perms', 'island_wave_palette',
+    'island_recording_support', 'voiceprint',
   ];
+
+  function hexToRgba(hex, alpha) {
+    const raw = String(hex || '').replace('#', '').trim();
+    if (raw.length !== 6) return '';
+    const r = parseInt(raw.slice(0, 2), 16);
+    const g = parseInt(raw.slice(2, 4), 16);
+    const b = parseInt(raw.slice(4, 6), 16);
+    if ([r, g, b].some(function (v) { return isNaN(v); })) return '';
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+  }
+
+  // 电脑控制工作区的灵动岛复制品与真实灵动岛保持同一套波浪 / 呼吸环配色
+  function applyComputerIslandPalette(prefs) {
+    const btn = $('#computerIslandBtn');
+    if (!btn || !prefs) return;
+    const palettes = prefs.wave_palettes || [];
+    const targetId = prefs.wave_palette || 'classic';
+    let pal = palettes.filter(function (p) { return p.id === targetId; })[0]
+      || palettes.filter(function (p) { return p.id === 'classic'; })[0] || palettes[0];
+    if (!pal) return;
+    const cols = pal.colors || [];
+    for (let i = 0; i < 5; i++) {
+      btn.style.setProperty('--island-wave-' + (i + 1), cols[i % Math.max(1, cols.length)] || '#7aa7ff');
+    }
+    const ring = pal.ring || '#7aa7ff';
+    btn.style.setProperty('--island-ring', ring);
+    btn.style.setProperty('--island-ring-soft', hexToRgba(ring, 0.28));
+    btn.dataset.palette = pal.id || targetId;
+  }
 
   function renderComputerSettings() {
     const prefs = S.computer.settings;
     if (!prefs) return;
+    applyComputerIslandPalette(prefs);
     const wrap = $('#computerWaveSwatches');
     if (wrap) {
       wrap.innerHTML = '';
@@ -14901,6 +14666,11 @@
         label.textContent = T(COMPUTER_PALETTE_NAMES[pal.id] || pal.id);
         btn.appendChild(label);
         btn.addEventListener('click', function () {
+          // 实时设置：复制品先行换色，真实灵动岛随后热更新并自动展开预览
+          if (S.computer.settings) {
+            S.computer.settings.wave_palette = pal.id;
+            applyComputerIslandPalette(S.computer.settings);
+          }
           saveComputerSetting({ island_wave_palette: pal.id }, { palette: pal.id });
         });
         wrap.appendChild(btn);
@@ -14912,6 +14682,7 @@
     const perms = prefs.perms || {};
     const checks = {
       '#computerWakeWord': prefs.wake_word !== false,
+      '#computerIslandRecording': prefs.island_recording_support === true,
       '#permDesktop': perms.desktop !== false,
       '#permFsRead': perms.fs_read !== false,
       '#permFsWrite': perms.fs_write !== false,
@@ -14925,6 +14696,46 @@
     });
     const preset = $('#computerContextPreset');
     if (preset) preset.value = Number(prefs.context_limit || 131072) >= 600000 ? '1048576' : '131072';
+    const vp = prefs.voiceprint || {};
+    const vpEnabled = $('#computerVoiceprintEnabled');
+    if (vpEnabled) vpEnabled.checked = vp.enabled !== false;
+    const vpStatus = $('#computerVoiceprintStatus');
+    if (vpStatus) {
+      if (vp.enrolling) vpStatus.textContent = T('正在录入声纹…');
+      else if (vp.enrolled && !vp.model_ready) vpStatus.textContent = T('已录入 · 声纹模型未就绪');
+      else if (vp.enrolled) vpStatus.textContent = vp.active ? T('已录入 · 声纹门控生效') : T('已录入 · 当前未启用');
+      else vpStatus.textContent = T('未录入声纹，当前不限制说话人');
+    }
+    const vpEnroll = $('#computerVoiceprintEnroll');
+    if (vpEnroll) {
+      vpEnroll.disabled = !!vp.enrolling;
+      vpEnroll.textContent = vp.enrolling ? T('录入中…') : T('开始，录入您的声纹');
+    }
+    const vpClear = $('#computerVoiceprintClear');
+    if (vpClear) vpClear.disabled = !!vp.enrolling || !vp.enrolled;
+    // 电脑控制工作区顶部：未录入声纹时显示「开始，录入您的声纹」入口
+    const vpBanner = $('#computerVoiceprintBanner');
+    if (vpBanner) {
+      vpBanner.hidden = !!vp.enrolled && !vp.enrolling;
+      const vpTitle = $('#computerVoiceprintBannerTitle');
+      const vpDesc = $('#computerVoiceprintBannerDesc');
+      const vpStart = $('#computerVoiceprintStartBtn');
+      if (vp.enrolling) {
+        if (vpTitle) vpTitle.textContent = T('正在录入声纹…');
+        if (vpDesc) vpDesc.textContent = T('请连续说几句话，例如：你好，我是这台电脑的主要使用者');
+        if (vpStart) {
+          vpStart.disabled = true;
+          vpStart.textContent = T('录入中…');
+        }
+      } else {
+        if (vpTitle) vpTitle.textContent = T('还没有录入您的声纹');
+        if (vpDesc) vpDesc.textContent = T('录入核心用户声纹后，只识别您的声音，自动过滤其他人说话');
+        if (vpStart) {
+          vpStart.disabled = false;
+          vpStart.textContent = T('开始，录入您的声纹');
+        }
+      }
+    }
     const eff = $('#computerEffort');
     if (eff) {
       const levels = (prefs.thinking_levels && prefs.thinking_levels.length)
@@ -14980,6 +14791,7 @@
       if (settings[k] !== undefined) S.computer.settings[k] = settings[k];
     });
     if (settings.island_wave_palette) S.computer.settings.wave_palette = settings.island_wave_palette;
+    applyComputerIslandPalette(S.computer.settings);
     if (S.view === 'computer') renderComputerSettings();
   }
 
@@ -15054,7 +14866,7 @@
     const count = $('#computerLogCount');
     if (count) count.textContent = msgs.length ? TF('{n} 条记录', { n: msgs.length }) : '';
     const clearBtn = $('#computerClearBtn');
-    if (clearBtn) clearBtn.disabled = !msgs.length || S.computer.running;
+    if (clearBtn) clearBtn.disabled = !msgs.length || S.computer.running || !!S.computer.compressing;
     renderComputerSettings();
     switchComputerTab(S.computer.tab || 'settings');
     renderComputerComposer();
@@ -15116,6 +14928,46 @@
     const wake = $('#computerWakeWord');
     if (wake) wake.addEventListener('change', function () {
       saveComputerSetting({ wake_word: !!wake.checked });
+    });
+    const recording = $('#computerIslandRecording');
+    if (recording) recording.addEventListener('change', function () {
+      saveComputerSetting({ island_recording_support: !!recording.checked });
+    });
+    const vpEnabled = $('#computerVoiceprintEnabled');
+    if (vpEnabled) vpEnabled.addEventListener('change', function () {
+      saveComputerSetting({ voiceprint_enabled: !!vpEnabled.checked });
+    });
+    async function startVoiceprintEnroll() {
+      const vp = (S.computer.settings && S.computer.settings.voiceprint) || {};
+      if (vp.enrolling) return;
+      const res = await call('voiceprint_enroll');
+      if (!res || !res.ok) {
+        toast((res && res.error) || T('录入声纹失败'));
+        return;
+      }
+      if (S.computer.settings) {
+        S.computer.settings.voiceprint = Object.assign({}, vp, res);
+      }
+      renderComputerSettings();
+      setComputerLive(T('正在录入声纹，请连续说几句话…'));
+    }
+    const vpEnroll = $('#computerVoiceprintEnroll');
+    if (vpEnroll) vpEnroll.addEventListener('click', startVoiceprintEnroll);
+    const vpStart = $('#computerVoiceprintStartBtn');
+    if (vpStart) vpStart.addEventListener('click', startVoiceprintEnroll);
+    const vpClear = $('#computerVoiceprintClear');
+    if (vpClear) vpClear.addEventListener('click', async function () {
+      if (!window.confirm(T('确定清除已录入的声纹指纹吗？'))) return;
+      const res = await call('voiceprint_clear');
+      if (!res || !res.ok) {
+        toast((res && res.error) || T('清除失败'));
+        return;
+      }
+      if (S.computer.settings) {
+        S.computer.settings.voiceprint = Object.assign({}, S.computer.settings.voiceprint || {}, res);
+      }
+      renderComputerSettings();
+      toast(T('已清除声纹指纹'));
     });
     const permMap = {
       permDesktop: 'desktop', permFsRead: 'fs_read', permFsWrite: 'fs_write',
@@ -15193,18 +15045,947 @@
     });
     const clearBtn = $('#computerClearBtn');
     if (clearBtn) clearBtn.addEventListener('click', async function () {
-      if (!S.computer.messages.length || S.computer.running) return;
-      if (!window.confirm(T('确定清空电脑控制记录吗？'))) return;
+      if (!S.computer.messages.length || S.computer.running || S.computer.compressing) return;
+      if (!window.confirm(T('确定清空当前上下文吗？'))) return;
       const res = await call('computer_clear');
       if (!res || !res.ok) {
         toast((res && res.error) || T('清空失败'));
         return;
       }
       S.computer.messages = [];
+      S.computer.context = null;
       setComputerLive('');
       renderComputerWorkspace();
       loadComputerWorkspace();
-      toast(T('已清空电脑控制记录'));
+      toast(T('已清空当前上下文'));
+    });
+  }
+
+  /* ---------------- Agent Team 工作区（队长主对话 / 现在的界面） ---------------- */
+  function teamViewState() {
+    return S.team.view;
+  }
+
+  function teamAgentById(team, agentId) {
+    if (!team) return null;
+    if (!agentId || agentId === 'lead') {
+      return { id: 'lead', agent: team.lead || {}, group: null, isLead: true };
+    }
+    const groups = team.groups || [];
+    for (let i = 0; i < groups.length; i++) {
+      const agents = groups[i].agents || [];
+      for (let j = 0; j < agents.length; j++) {
+        if (agents[j].id === agentId) {
+          return { id: agents[j].id, agent: agents[j], group: groups[i], isLead: false };
+        }
+      }
+    }
+    return null;
+  }
+
+  function teamInputPlaceholder() {
+    const tv = teamViewState();
+    if (tv.team) {
+      return tv.brainstorm
+        ? T('头脑风暴中：说说你的需求，模型帮你逐步想方案…')
+        : T('和队长或员工 Agent 说话…');
+    }
+    const ob = tv.onboard;
+    const step = ob ? ob.step : 'repo';
+    if (step === 'repo_value') {
+      return ob.repoType === 'github'
+        ? T('填写 GitHub 地址（owner/repo）')
+        : T('填写本地仓库路径，例如 F:\\projects\\my-app');
+    }
+    if (step === 'goal') return T('写下第一个主要目标…');
+    if (step === 'project') return T('说说团队主要做什么，或点上面的选项…');
+    if (step === 'building') return T('队长正在组建团队…');
+    return T('直接回答，或点上面的选项…');
+  }
+
+  // 头脑风暴现在和主对话技能一样：在输入框加号区的「技能」里加入/移除，加入后以技能 chip 显示
+  function renderTeamBrainstorm() {
+    const tv = teamViewState();
+    const badge = $('#teamBrainstormBadge');
+    if (badge) badge.hidden = !tv.brainstorm;
+    const row = $('#teamBrainstormSkill');
+    if (row) {
+      if (tv.brainstorm) row.setAttribute('data-selected', '1');
+      else row.removeAttribute('data-selected');
+    }
+    const bar = $('#teamSkillBar');
+    if (bar) {
+      if (!tv.brainstorm) {
+        bar.hidden = true;
+        bar.innerHTML = '';
+      } else {
+        bar.hidden = false;
+        bar.innerHTML = '<span class="skill-chip"><b>' + esc(T('头脑风暴')) + '</b>' +
+          '<button type="button" id="teamSkillChipClear" title="' + esc(T('移除技能')) +
+          '" aria-label="' + esc(T('移除技能')) + '">×</button></span>';
+        const clear = $('#teamSkillChipClear');
+        if (clear) clear.addEventListener('click', function () {
+          tv.brainstorm = false;
+          renderTeamBrainstorm();
+          toast(T('已移除技能：头脑风暴'));
+        });
+      }
+    }
+    const input = $('#teamChatInput');
+    if (input) input.placeholder = teamInputPlaceholder();
+  }
+
+  function renderTeamAttachments() {
+    const tv = teamViewState();
+    const bar = $('#teamAttachmentBar');
+    if (!bar) return;
+    bar.innerHTML = '';
+    if (!tv.attachments.length) { bar.hidden = true; return; }
+    bar.hidden = false;
+    tv.attachments.forEach(function (a, idx) {
+      const box = document.createElement('div');
+      box.className = 'attachment' + (a.type === 'image' ? ' image' : '');
+      if (a.type === 'image') {
+        const img = document.createElement('img');
+        img.src = a.data_url;
+        img.addEventListener('click', function () { openLightbox(a.data_url); });
+        box.appendChild(img);
+      } else {
+        const badge = document.createElement('span');
+        badge.className = 'file-badge';
+        badge.textContent = String(a.name || '').split('.').pop().slice(0, 4);
+        const name = document.createElement('span');
+        name.className = 'att-name';
+        name.textContent = a.name || T('文件');
+        box.appendChild(badge);
+        box.appendChild(name);
+      }
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.textContent = '×';
+      del.title = T('移除');
+      del.addEventListener('click', function () {
+        tv.attachments.splice(idx, 1);
+        renderTeamAttachments();
+      });
+      box.appendChild(del);
+      bar.appendChild(box);
+    });
+  }
+
+  function teamAttachBadges(items) {
+    if (!Array.isArray(items) || !items.length) return '';
+    return '<div class="team-chat-attach">' + items.map(function (a) {
+      if (!a) return '';
+      if (a.type === 'file') return '<span>📄 ' + esc(a.name || T('附件')) + '</span>';
+      return '<span>' + esc(T('图片')) + '</span>';
+    }).join('') + '</div>';
+  }
+
+  function setTeamComposerBusy(busy) {
+    const btn = $('#teamChatSendBtn');
+    if (!btn) return;
+    if (busy) btn.disabled = true; else btn.disabled = false;
+    const voiceOnTeam = !!(S.voiceActive && S.voiceFieldEl && S.voiceFieldEl.id === 'teamChatInput');
+    const effective = !!busy || voiceOnTeam;
+    if (effective) btn.setAttribute('data-busy', '1'); else btn.removeAttribute('data-busy');
+    const stopLabel = T(voiceOnTeam ? '停止录音' : '停止');
+    btn.setAttribute('aria-label', effective ? stopLabel : T('发送'));
+    btn.title = effective ? stopLabel : T('发送（Enter）');
+    if (S.teamSendGlyph) S.teamSendGlyph.setBusy(effective);
+  }
+
+  function renderTeamRoster() {
+    const tv = teamViewState();
+    const team = tv.team;
+    const roster = $('#teamRoster');
+    if (!roster) return;
+    roster.innerHTML = '';
+    const makeRow = function (agent, isLead) {
+      const data = agent || {};
+      const id = isLead ? 'lead' : (data.id || '');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'team-agent-btn' + (isLead ? ' is-lead' : '') + (tv.agentId === id ? ' is-active' : '');
+      btn.dataset.agent = id;
+      // 没有团队时也保留最基本的队长：负责与用户交接、开启组队访谈
+      const role = data.role || (isLead ? (team ? '团队队长' : '负责与你交接') : '');
+      const skills = Array.isArray(data.skills) ? data.skills : [];
+      btn.title = [role, data.model ? ('模型: ' + data.model) : '', skills.length ? ('技能: ' + skills.join(' / ')) : '']
+        .filter(Boolean).join(' · ');
+      btn.innerHTML =
+        '<span class="team-agent-avatar">' + esc(teamInitial(data.name || (isLead ? '队长' : '?'))) + '</span>' +
+        '<span class="team-agent-meta">' +
+          '<span class="team-agent-name">' + esc(data.name || (isLead ? '队长' : 'Agent')) + '</span>' +
+          '<span class="team-agent-role">' + esc(isLead ? ('队长 · ' + role) : role) + '</span>' +
+        '</span>' +
+        '<span class="team-agent-dot status-' + esc(data.status || 'idle') + '"></span>';
+      btn.addEventListener('click', function () {
+        tv.agentId = id;
+        renderTeamView();
+        const input = $('#teamChatInput');
+        if (input) input.focus();
+      });
+      return btn;
+    };
+    roster.appendChild(makeRow((team && team.lead) || {}, true));
+    if (!team) return;
+    (team.groups || []).forEach(function (group) {
+      const head = document.createElement('div');
+      head.className = 'team-roster-group';
+      head.textContent = group.name || '群组';
+      roster.appendChild(head);
+      (group.agents || []).forEach(function (agent) {
+        roster.appendChild(makeRow(agent, false));
+      });
+    });
+  }
+
+  function teamChatEntries(agent) {
+    const ctx = (agent && Array.isArray(agent.context)) ? agent.context : [];
+    return ctx.filter(function (m) {
+      if (!m) return false;
+      if (m.role !== 'user' && m.role !== 'assistant') return false;
+      const text = String(m.content || '').trim();
+      const atts = Array.isArray(m.attachments) ? m.attachments : [];
+      return !!text || atts.length > 0;
+    });
+  }
+
+  function teamChatEntryMeta(m, agent, isLead) {
+    const kind = m.kind || '';
+    const name = agent.name || (isLead ? T('队长') : 'Agent');
+    if (kind === 'chat') return T('我');
+    if (kind === 'chat_reply') return name;
+    if (kind === 'task') return T('团队任务');
+    if (kind === 'report') return T('执行汇报') + ' · ' + name;
+    if (kind === 'peer') return T('同伴消息');
+    if (kind === 'reports') return T('各组汇报');
+    if (kind === 'lead_report') return T('团队汇总') + ' · ' + name;
+    return m.role === 'user' ? T('我') : name;
+  }
+
+  function renderTeamChat() {
+    const tv = teamViewState();
+    const team = tv.team;
+    if (!team) return;
+    const found = teamAgentById(team, tv.agentId) || teamAgentById(team, 'lead');
+    if (!found) return;
+    tv.agentId = found.id;
+    const agent = found.agent || {};
+    const title = $('#teamChatTitle');
+    if (title) title.textContent = agent.name || (found.isLead ? '队长' : 'Agent');
+    const sub = $('#teamChatSub');
+    if (sub) {
+      const bits = [];
+      bits.push(found.isLead ? T('队长 · 负责与你交接') : ((found.group && found.group.name) ? found.group.name + ' · ' + T('员工 Agent') : T('员工 Agent')));
+      if (agent.role) bits.push(agent.role);
+      if (agent.kind) bits.push(teamKindLabel(agent.kind));
+      if (Array.isArray(agent.skills) && agent.skills.length) bits.push(T('技能') + ': ' + agent.skills.join(' / '));
+      if (agent.model) bits.push(T('模型') + ': ' + agent.model);
+      sub.textContent = bits.join(' · ');
+    }
+    renderTeamBrainstorm();
+    const box = $('#teamChatMessages');
+    if (!box) return;
+    const entries = teamChatEntries(agent);
+    let html = '';
+    if (!entries.length) {
+      html = '<div class="team-chat-empty">' + (found.isLead
+        ? T('我是队长，已经准备好带着团队推进目标。告诉我下一步要做什么，或点输入框左侧加号把「头脑风暴」加入技能，一起规划方案。')
+        : TF('我是 {name}，有什么需要我处理的？', { name: agent.name || 'Agent' })) + '</div>';
+    } else {
+      entries.slice(-120).forEach(function (m) {
+        const kind = m.kind || '';
+        const systemKind = (kind === 'task' || kind === 'reports' || kind === 'peer');
+        const role = systemKind ? 'system' : (m.role === 'user' ? 'user' : 'assistant');
+        const reportCls = (kind === 'report' || kind === 'lead_report') ? ' report' : '';
+        const content = String(m.content || '').trim() || T('请看看附件');
+        const meta = teamChatEntryMeta(m, agent, found.isLead);
+        html += '<div class="team-chat-msg ' + role + reportCls + '">' +
+          '<div class="team-chat-bubble">' + esc(content) + teamAttachBadges(m.attachments) + '</div>' +
+          '<div class="team-chat-meta">' + esc(meta) +
+          (m.brainstorm ? ' · <span class="team-chat-bs">' + T('头脑风暴') + '</span>' : '') +
+          '</div></div>';
+      });
+    }
+    if (tv.pending && tv.pending.agentId === tv.agentId) {
+      const pendingContent = tv.pending.content || T('请看看附件');
+      html += '<div class="team-chat-msg user"><div class="team-chat-bubble">' + esc(pendingContent) +
+        teamAttachBadges(tv.pending.attachments) +
+        '</div><div class="team-chat-meta">' + T('我') + '</div></div>' +
+        '<div class="team-chat-pending">' + T('正在思考…') + '</div>';
+    }
+    box.innerHTML = html;
+    box.scrollTop = box.scrollHeight;
+  }
+
+  /* ---------------- 队长组队访谈（真正的对话式提问） ---------------- */
+  // 由队长 Agent 根据当前阶段与对话历史生成回复：先接住用户回答，再只推进一个问题。
+  // 先用模板文案占位（保证对话顺序稳定），模型返回后替换为自然回复；失败则保留模板。
+  const TEAM_ONBOARD_AI_STAGES = {
+    repo: 1, repo_value: 1, project: 1, goal: 1, project_type: 1, focus: 1, building: 1,
+  };
+
+  async function teamOnboardAsk(ob, content, chips, step) {
+    ob.step = step;
+    const msg = { role: 'assistant', content: content, chips: chips || [], at: Date.now(), pending: true };
+    ob.messages.push(msg);
+    // 错误提示等非访谈阶段直接用模板文案，不请求模型
+    if (!TEAM_ONBOARD_AI_STAGES[step]) {
+      msg.pending = false;
+      renderTeamOnboarding();
+      return;
+    }
+    const seq = (ob.askSeq = (ob.askSeq || 0) + 1);
+    ob.thinking = true;
+    setTeamComposerBusy(true);
+    renderTeamOnboarding();
+    const payload = {
+      stage: step === 'repo' ? 'start' : step,
+      answers: {
+        repo_type: ob.repoType, repo_value: ob.repoValue,
+        project_type: ob.projectType, focus: ob.focus, goal: ob.goal,
+        plan_imported: !!(ob.planText && String(ob.planText).trim()),
+        plan_count: ob.planCount || 0,
+      },
+      transcript: ob.messages.slice(0, -1).map(function (m) {
+        return { role: m.role === 'user' ? 'user' : 'assistant', content: String(m.content || '') };
+      }),
+    };
+    let res = null;
+    try { res = await teamApi('onboard_reply', payload); } catch (e) { res = null; }
+    // 期间已经组建完成或换了一轮访谈：丢弃这次过期回复，避免重置访谈区
+    if (seq !== ob.askSeq || teamViewState().onboard !== ob) return;
+    ob.thinking = false;
+    msg.pending = false;
+    const reply = (res && res.ok && res.reply) ? String(res.reply).trim() : '';
+    if (reply) msg.content = reply;
+    setTeamComposerBusy(!!ob.busy);
+    renderTeamOnboarding();
+  }
+
+  function teamOnboardUser(ob, content) {
+    ob.messages.forEach(function (m) { if (m && m.chips && m.chips.length) m.chips = []; });
+    ob.messages.push({ role: 'user', content: content, chips: [], at: Date.now() });
+  }
+
+  function teamOnboardReset() {
+    const tv = teamViewState();
+    tv.onboard = {
+      step: 'repo', repoType: 'none', repoValue: '', projectType: 'from_zero',
+      projectTypeConfirmed: false, focus: 'from_zero', goal: '',
+      planText: '', planCount: 0, messages: [], busy: false, thinking: false, askSeq: 0,
+    };
+    const ob = tv.onboard;
+    teamOnboardAsk(ob,
+      T('你好，我是队长。在组建团队之前，我想先了解几件事。\n\n首先，有没有 GitHub 关联的仓库，或者本地的代码仓库？'),
+      [
+        { label: T('GitHub 仓库'), act: 'repo:github' },
+        { label: T('本地代码仓库'), act: 'repo:local' },
+        { label: T('暂无仓库'), act: 'repo:none' },
+      ], 'repo');
+  }
+
+  function teamOnboardAdvanceToProject(ob) {
+    teamOnboardAsk(ob,
+      T('明白。接下来，这个团队主要做什么？有前置项目吗，还是已经规划好了？'),
+      [
+        { label: T('导入规划工作区的数据'), act: 'import' },
+        { label: T('帮你一步步规划'), act: 'quiz' },
+      ], 'project');
+    renderTeamOnboarding();
+  }
+
+  function teamOnboardAskGoal(ob, intro) {
+    teamOnboardAsk(ob,
+      intro || T('用一句话告诉我：团队的第一个主要目标是什么？直接在下方输入框里写就行。'),
+      [], 'goal');
+    renderTeamOnboarding();
+  }
+
+  function teamOnboardAskProjectType(ob) {
+    teamOnboardAsk(ob, T('这个项目属于哪种情况？'), [
+      { label: T('从零搭建'), act: 'project:from_zero' },
+      { label: T('已有前置项目'), act: 'project:existing' },
+      { label: T('已有规划文档'), act: 'project:planned' },
+    ], 'project_type');
+    renderTeamOnboarding();
+  }
+
+  function teamOnboardAskFocus(ob) {
+    teamOnboardAsk(ob, T('你觉得团队更需要关注什么？'), [
+      { label: T('产品迭代'), act: 'focus:product' },
+      { label: T('质量保证'), act: 'focus:quality' },
+      { label: T('从零搭建'), act: 'focus:from_zero' },
+      { label: T('存量改造'), act: 'focus:renovation' },
+    ], 'focus');
+    renderTeamOnboarding();
+  }
+
+  async function teamOnboardImport(ob, userText) {
+    teamOnboardUser(ob, userText || T('导入规划工作区的数据'));
+    ob.busy = true;
+    setTeamComposerBusy(true);
+    renderTeamOnboarding();
+    let res = null;
+    try { res = await call('team_import_plan'); } catch (e) { res = null; }
+    ob.busy = false;
+    setTeamComposerBusy(false);
+    if (res && res.ok && res.text) {
+      ob.planText = String(res.text || '');
+      ob.planCount = Number(res.count || 0);
+      ob.projectType = 'planned';
+      ob.projectTypeConfirmed = true;
+      teamOnboardAsk(ob,
+        TF('已从规划工作区导入 {n} 份文档（{c} 字）。\n\n用一句话告诉我：团队的第一个主要目标是什么？直接在下方输入框里写就行。', {
+          n: ob.planCount, c: String(ob.planText).length,
+        }), [], 'goal');
+    } else if (res && res.ok) {
+      ob.projectType = 'from_zero';
+      ob.projectTypeConfirmed = false;
+      teamOnboardAsk(ob,
+        T('规划工作区里还没有可导入的文档或对话。没关系，直接告诉我主要目标，我们边做边规划。'),
+        [], 'goal');
+    } else {
+      const err = (res && res.error) || T('导入失败');
+      teamOnboardAsk(ob,
+        TF('导入规划工作区数据失败：{err}\n可以再点一次「导入规划工作区的数据」，或直接告诉我主要目标。', { err: err }),
+        [
+          { label: T('导入规划工作区的数据'), act: 'import' },
+          { label: T('帮你一步步规划'), act: 'quiz' },
+        ], 'project');
+    }
+    renderTeamOnboarding();
+  }
+
+  function teamOnboardFillGoal(ob) {
+    if (ob.goal && String(ob.goal).trim()) return;
+    const chipLabels = /^(GitHub 仓库|本地代码仓库|暂无仓库|导入规划工作区的数据|帮你一步步规划|从零搭建|已有前置项目|已有规划文档|产品迭代|质量保证|存量改造)$/;
+    const skipRe = /(直接组建|直接开始|开始组建|开始建队|不用问了|别问了|跳过|你来定|你看着办|自动安排|就这样|够了|随便)/;
+    for (let i = ob.messages.length - 1; i >= 0; i--) {
+      const m = ob.messages[i];
+      if (!m || m.role !== 'user') continue;
+      const c = String(m.content || '').trim();
+      if (!c || chipLabels.test(c) || skipRe.test(c)) continue;
+      ob.goal = c;
+      break;
+    }
+    if (!ob.goal || !String(ob.goal).trim()) ob.goal = T('按访谈对话信息推进团队目标');
+  }
+
+  function teamOnboardSummary(ob) {
+    const projMap = { from_zero: T('从零搭建'), existing: T('已有前置项目'), planned: T('已有规划文档') };
+    const focusMap = { product: T('产品迭代'), quality: T('质量保证'), from_zero: T('从零搭建'), renovation: T('存量改造') };
+    return TF('好的，信息齐了：\n• 代码仓库：{repo}\n• 主要目标：{goal}\n• 前置项目：{proj}\n• 关注重点：{focus}\n\n我现在开始组建团队，请稍等…', {
+      repo: ob.repoValue || T('暂无仓库'),
+      goal: ob.goal,
+      proj: projMap[ob.projectType] || ob.projectType,
+      focus: focusMap[ob.focus] || ob.focus,
+    });
+  }
+
+  async function teamOnboardBuild(ob) {
+    if (ob.busy) return;
+    teamOnboardFillGoal(ob);
+    teamOnboardAsk(ob, teamOnboardSummary(ob), [], 'building');
+    ob.busy = true;
+    setTeamComposerBusy(true);
+    renderTeamOnboarding();
+    // 访谈记录只取到最后一条用户消息为止，排除「正在组建团队」等后续提示
+    let lastUser = ob.messages.length - 1;
+    for (let i = ob.messages.length - 1; i >= 0; i--) {
+      if (ob.messages[i].role === 'user') { lastUser = i; break; }
+    }
+    const transcript = ob.messages.slice(0, lastUser + 1).map(function (m) {
+      return { role: m.role === 'user' ? 'user' : 'assistant', content: String(m.content || '') };
+    });
+    let res = null;
+    try {
+      res = await teamApi('bootstrap', {
+        answers: {
+          repo_type: ob.repoType, repo_value: ob.repoValue,
+          project_type: ob.projectType, focus: ob.focus,
+          goal: ob.goal, plan_docs: ob.planText || '', transcript: transcript,
+        },
+      });
+    } catch (e) { res = null; }
+    ob.busy = false;
+    setTeamComposerBusy(false);
+    if (!res || !res.ok) {
+      const err = (res && res.error) || T('组建团队失败');
+      teamOnboardAsk(ob, TF('组建团队失败：{err}', { err: err }), [
+        { label: T('重新组建团队'), act: 'retry_build' },
+      ], 'error');
+      renderTeamOnboarding();
+      return;
+    }
+    const tv = teamViewState();
+    tv.team = res.team || null;
+    tv.teamId = (tv.team && tv.team.id) || '';
+    tv.agentId = 'lead';
+    tv.brainstorm = false;
+    tv.onboard = null;
+    tv.attachments = [];
+    tv.pending = null;
+    renderTeamAttachments();
+    if (!tv.team) {
+      loadTeamWorkspace();
+      return;
+    }
+    toast(TF('队长已组建团队：{name}', { name: tv.team.name || 'Agent Team' }));
+    renderTeamView();
+  }
+
+  async function teamOnboardChip(act) {
+    const tv = teamViewState();
+    const ob = tv.onboard;
+    if (!ob || ob.busy || ob.thinking) return;
+    if (act === 'repo:github') {
+      teamOnboardUser(ob, T('GitHub 仓库'));
+      ob.repoType = 'github';
+      teamOnboardAsk(ob, T('好的，请把 GitHub 地址发给我（owner/repo 或完整链接）。'), [], 'repo_value');
+      renderTeamOnboarding();
+    } else if (act === 'repo:local') {
+      teamOnboardUser(ob, T('本地代码仓库'));
+      ob.repoType = 'local';
+      teamOnboardAsk(ob, T('好的，请把本地仓库路径发给我，例如 F:\\projects\\my-app。'), [], 'repo_value');
+      renderTeamOnboarding();
+    } else if (act === 'repo:none') {
+      teamOnboardUser(ob, T('暂无仓库'));
+      ob.repoType = 'none';
+      ob.repoValue = '';
+      teamOnboardAdvanceToProject(ob);
+    } else if (act === 'import') {
+      teamOnboardImport(ob, T('导入规划工作区的数据'));
+    } else if (act === 'quiz') {
+      teamOnboardUser(ob, T('帮你一步步规划'));
+      ob.projectTypeConfirmed = false;
+      teamOnboardAskGoal(ob, T('好的。第一个主要目标是什么？直接在下方输入框里告诉我。'));
+    } else if (act.indexOf('project:') === 0) {
+      const key = act.slice('project:'.length);
+      const labels = { from_zero: T('从零搭建'), existing: T('已有前置项目'), planned: T('已有规划文档') };
+      teamOnboardUser(ob, labels[key] || key);
+      ob.projectType = key;
+      ob.projectTypeConfirmed = true;
+      teamOnboardAskFocus(ob);
+    } else if (act.indexOf('focus:') === 0) {
+      const key = act.slice('focus:'.length);
+      const labels = { product: T('产品迭代'), quality: T('质量保证'), from_zero: T('从零搭建'), renovation: T('存量改造') };
+      teamOnboardUser(ob, labels[key] || key);
+      ob.focus = key;
+      teamOnboardBuild(ob);
+    } else if (act === 'retry_build') {
+      teamOnboardBuild(ob);
+    }
+  }
+
+  function teamOnboardText(text) {
+    const tv = teamViewState();
+    const ob = tv.onboard;
+    if (!ob || ob.busy || ob.thinking) return;
+    const value = String(text || '').trim();
+    if (!value) return;
+    // 不再强制走完整个访谈：用户随时可以说「直接组建 / 跳过 / 你来定」立即开始，缺失信息自动补齐
+    const skipRe = /(直接组建|直接开始|开始组建|开始建队|不用问了|别问了|跳过|你来定|你看着办|自动安排|就这样吧|够了|随便)/;
+    if (ob.step !== 'building' && skipRe.test(value)) {
+      teamOnboardUser(ob, value);
+      teamOnboardBuild(ob);
+      return;
+    }
+    if (ob.step === 'repo') {
+      const lower = value.toLowerCase();
+      const noneRe = /(没有|暂无|不需要|无仓库|^无$|none|no repo|no repository)/;
+      const ghRe = /github\.com|^[\w.-]+\/[\w.-]+$/i;
+      const pathLike = /^[a-zA-Z]:[\\/]/.test(value) || value.indexOf('\\') >= 0 ||
+        value.startsWith('/') || value.startsWith('~/');
+      if (noneRe.test(lower)) {
+        teamOnboardUser(ob, value);
+        ob.repoType = 'none'; ob.repoValue = '';
+        teamOnboardAdvanceToProject(ob);
+      } else if (ghRe.test(value) && value.indexOf('/') >= 0 && !/\s/.test(value)) {
+        teamOnboardUser(ob, value);
+        ob.repoType = 'github'; ob.repoValue = value;
+        teamOnboardAdvanceToProject(ob);
+      } else if (pathLike) {
+        teamOnboardUser(ob, value);
+        ob.repoType = 'local'; ob.repoValue = value;
+        teamOnboardAdvanceToProject(ob);
+      } else if (lower.indexOf('github') >= 0) {
+        teamOnboardUser(ob, value);
+        ob.repoType = 'github';
+        teamOnboardAsk(ob, T('好的，请把 GitHub 地址发给我（owner/repo 或完整链接）。'), [], 'repo_value');
+        renderTeamOnboarding();
+      } else if (lower.indexOf('本地') >= 0 || lower.indexOf('local') >= 0) {
+        teamOnboardUser(ob, value);
+        ob.repoType = 'local';
+        teamOnboardAsk(ob, T('好的，请把本地仓库路径发给我，例如 F:\\projects\\my-app。'), [], 'repo_value');
+        renderTeamOnboarding();
+      } else {
+        // 自由回答不再卡住流程：按暂无仓库继续，把用户说的内容保留为目标线索
+        teamOnboardUser(ob, value);
+        ob.repoType = 'none'; ob.repoValue = '';
+        if (!ob.goal) ob.goal = value;
+        teamOnboardAdvanceToProject(ob);
+      }
+      return;
+    }
+    if (ob.step === 'repo_value') {
+      teamOnboardUser(ob, value);
+      ob.repoValue = value;
+      teamOnboardAdvanceToProject(ob);
+      return;
+    }
+    if (ob.step === 'project') {
+      const lower = value.toLowerCase();
+      if (lower.indexOf('导入') >= 0 && lower.indexOf('规划') >= 0) {
+        teamOnboardImport(ob, value);
+        return;
+      }
+      if (lower.indexOf('一步步') >= 0 || lower.indexOf('逐步') >= 0 ||
+          lower.indexOf('选择题') >= 0 || lower === 'quiz' ||
+          lower.indexOf('帮我规划') >= 0 || lower.indexOf('规划一下') >= 0) {
+        teamOnboardUser(ob, value);
+        ob.projectTypeConfirmed = false;
+        teamOnboardAskGoal(ob, T('好的。第一个主要目标是什么？直接在下方输入框里告诉我。'));
+        return;
+      }
+      teamOnboardUser(ob, value);
+      ob.goal = value;
+      teamOnboardAskProjectType(ob);
+      return;
+    }
+    if (ob.step === 'goal') {
+      teamOnboardUser(ob, value);
+      ob.goal = value;
+      if (ob.projectTypeConfirmed) teamOnboardAskFocus(ob);
+      else teamOnboardAskProjectType(ob);
+      return;
+    }
+    if (ob.step === 'project_type') {
+      const low = value.toLowerCase();
+      let key = '';
+      if (/从零|新项目|from_zero|scratch/.test(low)) key = 'from_zero';
+      else if (/前置|已有项目|存量|existing/.test(low)) key = 'existing';
+      else if (/规划|文档|planned/.test(low)) key = 'planned';
+      if (!key) {
+        // 自由回答不强制重选：默认按从零搭建继续推进
+        teamOnboardUser(ob, value);
+        ob.projectType = 'from_zero';
+        ob.projectTypeConfirmed = true;
+        teamOnboardAskFocus(ob);
+        return;
+      }
+      teamOnboardUser(ob, value);
+      ob.projectType = key;
+      ob.projectTypeConfirmed = true;
+      teamOnboardAskFocus(ob);
+      return;
+    }
+    if (ob.step === 'focus') {
+      const low = value.toLowerCase();
+      let key = '';
+      if (/产品|迭代|product/.test(low)) key = 'product';
+      else if (/质量|测试|quality|qa/.test(low)) key = 'quality';
+      else if (/从零|搭建|from_zero|scratch/.test(low)) key = 'from_zero';
+      else if (/存量|改造|renovation|legacy/.test(low)) key = 'renovation';
+      if (!key) {
+        // 自由回答不强制重选：默认按从零搭建关注重点继续组建
+        teamOnboardUser(ob, value);
+        ob.focus = 'from_zero';
+        teamOnboardBuild(ob);
+        return;
+      }
+      teamOnboardUser(ob, value);
+      ob.focus = key;
+      teamOnboardBuild(ob);
+      return;
+    }
+    toast(T('请先完成上面的问题'));
+  }
+
+  function renderTeamOnboarding() {
+    const tv = teamViewState();
+    if (!tv.onboard && tv.team) return;
+    if (!tv.onboard) teamOnboardReset();
+    const ob = tv.onboard;
+    const box = $('#teamOnboardMessages');
+    if (!box) return;
+    let html = '';
+    ob.messages.forEach(function (m, idx) {
+      const isLast = idx === ob.messages.length - 1;
+      const role = m.role === 'user' ? 'user' : 'assistant';
+      const thinking = role === 'assistant' && isLast && !!(ob.thinking || m.pending);
+      let bubbleHtml = '<div class="team-chat-bubble">' + esc(m.content || '') + '</div>';
+      let askCard = false;
+      // 需要用户做选择的这一步，复用主对话 ask_user 的内联提问卡片（bubble ask-inline）
+      if (role === 'assistant' && isLast && m.chips && m.chips.length && !ob.busy && !ob.thinking) {
+        askCard = true;
+        bubbleHtml = '<div class="bubble ask-inline team-onboard-ask">' +
+          '<div class="ask-inline-q">' + esc(m.content || '') + '</div>' +
+          '<div class="ask-options">' + m.chips.map(function (c) {
+            return '<button type="button" class="ask-option" data-onboard-chip="' +
+              esc(String(c.act || '')) + '">' + esc(c.label || '') + '</button>';
+          }).join('') + '</div>' +
+          '<div class="ask-onboard-hint">' + T('也可以直接在下方输入框里回答') + '</div>' +
+        '</div>';
+      }
+      html += '<div class="team-chat-msg ' + role + (askCard ? ' is-ask' : '') +
+        (thinking ? ' is-thinking' : '') + '">' + bubbleHtml + '</div>';
+    });
+    if (ob.busy) {
+      html += '<div class="team-chat-pending">' + T('队长正在组建团队…') + '</div>';
+    } else if (ob.thinking) {
+      html += '<div class="team-chat-pending">' + T('队长正在思考…') + '</div>';
+    }
+    box.innerHTML = html;
+    box.scrollTop = box.scrollHeight;
+    box.querySelectorAll('[data-onboard-chip]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (ob.busy || ob.thinking) return;
+        teamOnboardChip(btn.getAttribute('data-onboard-chip'));
+      });
+    });
+    renderTeamBrainstorm();
+  }
+
+  function renderTeamView() {
+    const tv = teamViewState();
+    const hasTeam = !!tv.team;
+    // 侧面板：团队名单；主面板：组队访谈 / 队长与员工对话
+    const sideRoster = $('#teamSideRoster');
+    const sideEmpty = $('#teamSideEmpty');
+    // 侧栏始终显示队长行，哪怕团队还没组建
+    if (sideRoster) sideRoster.hidden = false;
+    if (sideEmpty) sideEmpty.hidden = true;
+    const sideName = $('#teamSideName');
+    const sideGoal = $('#teamSideGoal');
+    if (sideName) sideName.textContent = hasTeam ? (tv.team.name || 'Agent Team') : 'Agent Team';
+    if (sideGoal) sideGoal.textContent = hasTeam ? (tv.team.goal || '') : T('等待组建团队');
+    const onboarding = $('#teamOnboarding');
+    const built = $('#teamBuilt');
+    if (onboarding) onboarding.hidden = hasTeam;
+    if (built) built.hidden = !hasTeam;
+    if (hasTeam && built) {
+      const nameEl = $('#teamBuiltName');
+      const goalEl = $('#teamBuiltGoal');
+      if (nameEl) nameEl.textContent = tv.team.name || 'Agent Team';
+      if (goalEl) goalEl.textContent = tv.team.goal || '';
+      renderTeamRoster();
+      renderTeamChat();
+    } else {
+      renderTeamRoster();
+      renderTeamOnboarding();
+    }
+    renderTeamBrainstorm();
+  }
+
+  async function loadTeamWorkspace() {
+    const tv = teamViewState();
+    try {
+      const res = await teamApi('list');
+      const teams = (res && res.ok && Array.isArray(res.teams)) ? res.teams : [];
+      if (!tv.teamId || !teams.some(function (t) { return t.id === tv.teamId; })) {
+        tv.teamId = teams.length ? teams[0].id : '';
+      }
+      if (tv.teamId) {
+        const detail = await teamApi('get', { id: tv.teamId });
+        if (detail && detail.ok) tv.team = detail.team;
+      } else {
+        tv.team = null;
+      }
+    } catch (e) {
+      tv.team = tv.team || null;
+    }
+    if (tv.team) tv.onboard = null;
+    tv.loaded = true;
+    renderTeamView();
+    if (tv.team && tv.team.status === 'running') startTeamViewPoll();
+  }
+
+  function startTeamViewPoll() {
+    const tv = teamViewState();
+    if (tv.pollTimer) return;
+    tv.pollTimer = setInterval(async function () {
+      if (S.view !== 'team' || !tv.team) {
+        clearInterval(tv.pollTimer);
+        tv.pollTimer = 0;
+        return;
+      }
+      const res = await teamApi('get', { id: tv.team.id });
+      if (res && res.ok && res.team) {
+        tv.team = res.team;
+        renderTeamView();
+        if (res.team.status !== 'running') {
+          clearInterval(tv.pollTimer);
+          tv.pollTimer = 0;
+        }
+      }
+    }, 1800);
+  }
+
+  async function refreshTeamWorkspace() {
+    const tv = teamViewState();
+    if (!tv.teamId) return;
+    const res = await teamApi('get', { id: tv.teamId });
+    if (res && res.ok && res.team) {
+      tv.team = res.team;
+      tv.onboard = null;
+      if (S.view === 'team') renderTeamView();
+      if (res.team.status === 'running') startTeamViewPoll();
+    }
+  }
+
+  function scheduleTeamWorkspaceRefresh(delay) {
+    clearTimeout(S.team.viewRefreshTimer);
+    S.team.viewRefreshTimer = setTimeout(refreshTeamWorkspace, delay || 300);
+  }
+
+  async function sendTeamChat() {
+    const tv = teamViewState();
+    const input = $('#teamChatInput');
+    if (!input || tv.busy) return;
+    const text = String(input.value || '').trim();
+    const hasAttach = tv.attachments.length > 0;
+    if (!text && !hasAttach) { input.focus(); return; }
+    if (text.length > 4000) { toast(T('消息最多 4000 字')); return; }
+    if (!tv.team) {
+      // 组队访谈阶段：把输入框内容当作对队长当前问题的回答
+      if (tv.onboard && (tv.onboard.busy || tv.onboard.thinking)) return;
+      if (hasAttach) {
+        toast(T('组队访谈阶段暂不支持附件，直接输入回答即可'));
+        return;
+      }
+      input.value = '';
+      autoGrowTeam();
+      teamOnboardText(text);
+      return;
+    }
+    const attachments = tv.attachments.map(function (a) {
+      if (a.type === 'file') return { type: 'file', name: a.name, text: a.text };
+      return { type: 'image', data: a.base64 };
+    });
+    const attachmentMeta = tv.attachments.map(function (a) {
+      return a.type === 'file' ? { type: 'file', name: a.name } : { type: 'image' };
+    });
+    input.value = '';
+    autoGrowTeam();
+    tv.attachments = [];
+    renderTeamAttachments();
+    tv.busy = true;
+    tv.lastUser = text;
+    const targetId = tv.agentId;
+    tv.pending = {
+      agentId: targetId, content: text, brainstorm: !!tv.brainstorm,
+      attachments: attachmentMeta,
+    };
+    setTeamComposerBusy(true);
+    renderTeamChat();
+    let res = null;
+    try {
+      res = await teamApi('agent_chat', {
+        team_id: tv.team.id, agent_id: targetId, text: text,
+        brainstorm: !!tv.brainstorm, attachments: attachments,
+      });
+    } catch (e) { res = null; }
+    tv.busy = false;
+    tv.pending = null;
+    setTeamComposerBusy(false);
+    if (!res || !res.ok) {
+      toast((res && res.error) || T('发送失败'));
+      if (S.view === 'team') renderTeamChat();
+      return;
+    }
+    if (res.team) tv.team = res.team;
+    renderTeamRoster();
+    if (S.view === 'team') renderTeamChat();
+    if (S.view === 'team') input.focus();
+  }
+
+  function bindTeamWorkspace() {
+    const tv = teamViewState();
+    // 头脑风暴：作为加号菜单里的技能项加入 / 移除（与主对话技能一致）
+    const brainstormRow = $('#teamBrainstormSkill');
+    if (brainstormRow) brainstormRow.addEventListener('click', function () {
+      closeMenus();
+      if (!tv.team) {
+        toast(T('组建团队后即可加入头脑风暴'));
+        return;
+      }
+      tv.brainstorm = !tv.brainstorm;
+      renderTeamBrainstorm();
+      if (S.view === 'team' && tv.team) renderTeamChat();
+      toast(tv.brainstorm ? T('已加入技能：头脑风暴') : T('已移除技能：头脑风暴'));
+      const input = $('#teamChatInput');
+      if (input) input.focus();
+    });
+
+    /* 复刻主对话输入框：发送、附件、语音、截图、模型与思考等级 */
+    const teamInput = $('#teamChatInput');
+    const sendBtn = $('#teamChatSendBtn');
+    if (sendBtn) sendBtn.addEventListener('click', function () {
+      if (S.voiceActive && S.voiceFieldEl && S.voiceFieldEl.id === 'teamChatInput') {
+        stopVoiceCapture();
+        return;
+      }
+      sendTeamChat();
+    });
+    if (teamInput) {
+      teamInput.addEventListener('input', function () {
+        autoGrowTeam();
+        if (S.settings && effortIndex(S.settings.reasoning_effort) === effortLevels().length - 1 &&
+            S.teamPromptLight) {
+          S.teamPromptLight.charge(0.38);
+        }
+      });
+      teamInput.addEventListener('keydown', function (e) {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          if (S.voiceActive) return;
+          sendTeamChat();
+        }
+      });
+      teamInput.addEventListener('blur', function () {
+        setTimeout(function () {
+          const menu = $('#teamModelMenu');
+          if (menu && !menu.hidden) closeMenus();
+        }, 120);
+      });
+    }
+    const plusBtn = $('#teamPlusBtn');
+    if (plusBtn) plusBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      togglePop('#teamPlusMenu');
+    });
+    document.querySelectorAll('#teamPlusMenu .menu-row').forEach(function (row) {
+      row.addEventListener('click', function () {
+        const act = row.dataset.act;
+        closeMenus();
+        if (act === 'file') pickFileReference($('#teamChatInput'));
+        else if (act === 'shot') capture(undefined, { team: true });
+        else if (act === 'region') capture('region', { team: true });
+      });
+    });
+    const teamModelBtn = $('#teamModelPill');
+    if (teamModelBtn) teamModelBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      openModelMenu('team');
+    });
+    const teamEffortBtn = $('#teamEffortBtn');
+    if (teamEffortBtn) teamEffortBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      const menu = $('#teamEffortMenu');
+      if (menu && !menu.hidden) { closeMenus(); return; }
+      openEffortMenu('team');
+    });
+    const teamShotBtn = $('#teamShotBtn');
+    if (teamShotBtn) teamShotBtn.addEventListener('click', function () {
+      capture(undefined, { team: true });
+    });
+    const teamRegionBtn = $('#teamRegionBtn');
+    if (teamRegionBtn) teamRegionBtn.addEventListener('click', function () {
+      capture('region', { team: true });
     });
   }
 
@@ -15383,6 +16164,7 @@
       syncSideGooeyLabels();
       applyComputerState(S.computer.state || 'idle');
       if (S.view === 'computer') renderComputerWorkspace();
+      if (S.view === 'team') renderTeamView();
       if (S.plan.open) { renderPlanModel(); renderPlanWorkspace(false); }
       setOrbState(orb.state);
     });

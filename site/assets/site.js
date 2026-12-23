@@ -34,17 +34,17 @@
     "放入即用": "Drop-in",
     "插件放入即用": "Drop-in plugins",
     "多窗口": "Multi-window",
-    "本地优先 · Windows 桌面 AI 助手 · 0.4.0 Agent 循环 V4":
-      "Local-first · Windows desktop AI assistant · 0.4.0 Agent loop V4",
+    "本地优先 · Windows 桌面 AI 助手 · 0.5.0 灵动岛语音与 Agent Team":
+      "Local-first · Windows desktop AI assistant · 0.5.0 Island voice & Agent Team",
     "把电脑交给 AI，": "Hand your PC to AI,",
-    "把能力交给插件。": "plugins add the rest.",
+    "把桌面交给团队与插件。": "the desktop runs on teams and plugins.",
     "说一句「帮我把网修好」或「给我做一个用量面板」，Nexus 就去做。Agent 循环 V4 先理解、再规划，分头构建并独立审查；模型电脑在一次性 Windows 工作区里跑命令、开浏览器；30+ 个内置工具与可热加载的插件，把文件和桌面操作都接上。":
       "Say “fix my network” or “build me a usage panel” and Nexus does it. Agent loop V4 understands, plans, builds in parallel and reviews independently; Model computer runs commands and browsers inside a disposable Windows workspace; 30+ built-in tools and hot-loadable plugins cover files and desktop control.",
     "Agent V4 五阶段": "Agent V4 · 5 stages",
-    "8 家厂商 + 自定义": "8 providers + custom",
+    "10 家厂商 + 自定义": "10 providers + custom",
     "五阶段": "5 stages",
     "一次性": "Disposable",
-    "8 家 + 自定义": "8 + custom",
+    "10 家 + 自定义": "10 + custom",
     "实机演示": "Product demo",
     "40 秒，看它把一件事做完": "40 seconds, one job done",
     "Agent 循环 V4 先理解、再规划，分头构建并独立审查；模型电脑在一次性 Windows 工作区里执行；最后用插件面板查看结果。":
@@ -157,7 +157,7 @@
     "接口地址": "Base URL",
     "保存并设为当前": "Save and use",
     "清除 Key": "Clear key",
-    "0.4.0 新能力": "New in 0.4.0",
+    "0.5.0 新能力": "New in 0.5.0",
     "从会聊天，到能把事做完": "From chatting to getting it done",
     "Agent 循环 V4 把复杂任务拆成五步；模型电脑给出一次性 Windows 工作区；桌面体验把日常摩擦一并处理。":
       "Agent loop V4 breaks complex work into five stages; Model computer gives it a disposable Windows workspace; desktop polish removes everyday friction.",
@@ -275,7 +275,7 @@
     "依赖": "Dependencies",
     "内置 WebView2 运行时": "Bundled WebView2 runtime",
     "模型接入": "Model access",
-    "8 家厂商 + 自定义": "8 providers + custom",
+    "10 家厂商 + 自定义": "10 providers + custom",
     "数据位置": "Data location",
     "本机数据目录": "Local data folder",
     "你可能想知道": "Things you may ask",
@@ -318,6 +318,56 @@
       "Desktop experience: chat sidebar sorting and grouping, settings search, narrow-window top bar, automatic game guard",
     "模型接入：8 家厂商 + 自定义，模型目录按各家官方文档更新至 2026 年 12 月":
       "Model access: 8 providers plus custom; catalogs updated from official docs through December 2026"
+    ,
+    "说一句「小白，帮我打开嘉立创 EDA」或「给我做一个用量面板」，Nexus 就去做。顶部灵动岛待机监听、喊名字唤醒，支持语音打断与声纹门控；Agent Team 在独立工作区里组队分工；插件开放 67 个界面表面；模型电脑在一次性 Windows 工作区里批量执行；Agent 循环 V4 按五步把事做完。":
+      "Say “Hey, open JLC EDA” or “build me a usage panel” and Nexus does it. The top island listens for its name, wakes on call, and supports voice barge-in and voiceprint gating; Agent Team splits work in its own workspace; plugins open up 67 UI surfaces; Model computer executes batches inside a disposable Windows workspace; Agent loop V4 finishes the job in five stages.",
+    "语音在顶部，团队在侧栏，能力在插件里": "Voice on top, team at the side, capabilities in plugins",
+    "0.5.0 把灵动岛语音、Agent Team、插件全量开放与模型电脑批量执行装进桌面；Agent 循环 V4 继续把复杂任务拆成五步。":
+      "0.5.0 brings island voice, Agent Team, fully open plugin surfaces and batched model-computer execution to the desktop; Agent loop V4 keeps breaking complex work into five stages.",
+    "顶部灵动岛语音": "Top-island voice",
+    "待机监听助手名字，喊名字即可唤醒；支持语音打断、自适应 VAD 与声纹门控，配色实时预览。":
+      "Listens for the assistant name while idle and wakes on call; voice barge-in, adaptive VAD and voiceprint gating, with a live wave-palette preview.",
+    "喊名字唤醒，直接执行桌面任务": "Wake on name, run desktop tasks directly",
+    "语音打断、自适应 VAD 与声纹门控": "Voice barge-in, adaptive VAD and voiceprint gating",
+    "电脑控制工作区一键清空当前上下文": "Clear the current context in the computer-control workspace",
+    "单团队独立工作区": "A single team in its own workspace",
+    "队长通过聊天式访谈了解项目并自动划分群组与成员，按 Agent 切换上下文，主对话不再被团队建议打断。":
+      "The lead interviews you in chat and assigns groups and members automatically; switch context per agent, and the main chat is no longer interrupted by team suggestions.",
+    "队长对话式组队": "Chat-style team onboarding by the lead",
+    "并行分工与成员互通": "Parallel work and peer messages",
+    "「职能 + agent」统一命名": "Consistent “role + agent” naming",
+    "67 个界面表面开放": "67 UI surfaces opened up",
+    "插件不只加工具：可挂载设置页、按钮、输入框动作、右侧标签与团队角色，停用自动回滚。":
+      "Plugins do more than add tools: they can mount settings pages, buttons, composer actions, right-side tabs and team roles, and roll back automatically when disabled.",
+    "声明式 contributions 挂载": "Declarative contributions mounts",
+    "依赖树与版本约束": "Dependency tree and version constraints",
+    "ZIP / 文件夹 / 链接安装": "ZIP / folder / URL install",
+    "灵动岛语音": "Island voice",
+    "Agent Team": "Agent Team",
+    "插件表面": "Plugin surfaces",
+    "模型电脑": "Model computer",
+    "批量自动化": "Batched automation",
+    "指针批量点击、Unicode 文本输入、界面树批量操作、网页自动化与等待感知，在一次调用内完成序列。":
+      "Batched pointer clicks, Unicode text input, UI-tree batches, browser automation and smart waiting — all in a single call.",
+    "67 个界面表面与停用回滚": "67 UI surfaces with rollback on disable",
+    "顶部灵动岛语音：待机监听、喊名字唤醒、语音打断与声纹门控；电脑控制工作区独立保存指令并支持一键清空当前上下文；默认允许录屏与截图捕获":
+      "Top-island voice: idle listening, wake on name, voice barge-in and voiceprint gating; the computer-control workspace keeps commands separate and clears the current context in one click; recording and screenshots are allowed by default",
+    "Agent Team：独立工作区中的单个团队，队长对话式组队、并行分工、成员互通与按 Agent 切换上下文；员工使用「职能 + agent」命名":
+      "Agent Team: a single team in its own workspace with chat-style onboarding, parallel work, peer messages and per-agent context; members use “role + agent” naming",
+    "插件全量开放：67 个界面表面与声明式 contributions，可扩展或替换设置页、按钮、输入框动作、右侧标签与团队角色；右侧插件工作区提供依赖树、版本约束与 ZIP / 文件夹 / 链接安装":
+      "Open plugin surfaces: 67 UI surfaces with declarative contributions that extend or replace settings pages, buttons, composer actions, right tabs and team roles; the right-panel Plugins workspace adds a dependency tree, version constraints and ZIP / folder / URL install",
+    "模型电脑与批量控制：低延迟通讯、批量指针 / 键盘 / 界面树、浏览器自动化、等待感知与模型电脑鼠标隔离":
+      "Model computer and batched control: low-latency transport, batched pointer / keyboard / UI-tree actions, browser automation, smart waiting and cursor isolation",
+    "Agent 循环 V4：五阶段默认流程、结合最近对话识别切入工作、三份文档落盘与二次对齐、阶段完成门禁与零改动门禁":
+      "Agent loop V4: five-stage default flow, recent-conversation detection for starting work, three documents written to disk and confirmed, a stage gate and a zero-change delivery gate",
+    "模型与界面：内置厂商扩至 10 家（含 Baseten、OpenRouter 与 DeepSeek V4.1 Flash 1017 / 1214 快照）；上下文五类、思考折叠、Signal Orb 规划工作区、F11 全屏、设置搜索":
+      "Models and UI: built-in providers grow to 10 (including Baseten, OpenRouter and DeepSeek V4.1 Flash 1017 / 1214 snapshots); five context categories, thinking folds, the Signal Orb planning workspace, F11 fullscreen and settings search",
+    "内置小米 MiMo、火山方舟、DeepSeek、硅基流动、Kimi、智谱 GLM、MiniMax、通义千问、Baseten、OpenRouter 10 家厂商，另可自定义 OpenAI 兼容或 Anthropic 兼容接口。每家 Key 独立保存，可同时配置多家。":
+      "MiMo, Volcano Ark, DeepSeek, SiliconFlow, Kimi, Zhipu GLM, MiniMax, Qwen, Baseten and OpenRouter are built in (10 providers), plus custom OpenAI- or Anthropic-compatible endpoints. Each key is stored separately, and several can be active at once.",
+    "模型电脑不是远程桌面，也不是把宿主键鼠交出去。它是右侧面板里的独立 Windows 工作区，模型在里面批量执行指针、键盘、界面树与浏览器操作；关闭后一切归零。":
+      "Model computer is not remote desktop and does not take over your mouse and keyboard. It is a separate Windows workspace in the right panel where the model runs batched pointer, keyboard, UI-tree and browser actions; closing it resets everything.",
+    "把插件文件夹或 ZIP 放进 Plugins，几秒内自动加载。插件可以注册工具、技能、命令、独立面板，也可以声明式挂载 67 个界面表面；右侧插件工作区提供依赖树、版本约束与链接安装，内置插件创作让 AI 按规范写新插件。":
+      "Drop a plugin folder or ZIP into Plugins and it loads within seconds. Plugins can register tools, skills, commands and standalone panels, and declaratively mount 67 UI surfaces; the right-panel Plugins workspace adds a dependency tree, version constraints and URL install, while the built-in Plugin Creator lets the AI write new plugins to spec."
   };
 
   function lang() {
@@ -354,8 +404,8 @@
       var wantGif = code === "en" ? "assets/nexus-demo-en.gif" : "assets/nexus-demo.gif";
       if (film.getAttribute("src") !== wantGif) film.setAttribute("src", wantGif);
       film.setAttribute("alt", code === "en"
-        ? "Nexus 0.4.0 demo: Agent loop V4, Model computer and plugin panels"
-        : "Nexus 0.4.0 实机演示：Agent 循环 V4、模型电脑与插件面板");
+        ? "Nexus demo: Agent loop V4, Model computer and plugin panels"
+        : "Nexus 实机演示：Agent 循环 V4、模型电脑与插件面板");
     }
     var title = document.getElementById("demoTitle");
     if (title) title.textContent = state.sessionTitle || T("新对话");
@@ -402,6 +452,12 @@
     { id: "qwen", name: "通义千问", nameEn: "Qwen", short: "千问", color: "#2563eb", mark: "Q", icon: "assets/providers/qwen.png",
       base: "https://dashscope.aliyuncs.com/compatible-mode/v1",
       models: [["qwen4-max", "Qwen4 Max"], ["qwen4-35b-a3b", "Qwen4 35B A3B"], ["qwen3.8-flash", "Qwen3.8 Flash"]] },
+    { id: "baseten", name: "Baseten", nameEn: "Baseten", short: "Baseten", color: "#0f766e", mark: "B", icon: "",
+      base: "https://inference.baseten.co/v1",
+      models: [["deepseek-ai/DeepSeek-V4.1-Flash-1017", "DeepSeek V4.1 Flash 1017"], ["deepseek-ai/DeepSeek-V4.1-Flash-1214", "DeepSeek V4.1 Flash 1214"]] },
+    { id: "openrouter", name: "OpenRouter", nameEn: "OpenRouter", short: "OpenRouter", color: "#6366f1", mark: "OR", icon: "",
+      base: "https://openrouter.ai/api/v1",
+      models: [["deepseek/deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash 1017"], ["deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash 1214"]] },
     { id: "custom", name: "自定义", nameEn: "Custom", short: "自定义", color: "#64748b", mark: "+", icon: "",
       base: "", models: [] }
   ];
@@ -1014,7 +1070,7 @@
     renderProviderGrid();
   }
 
-  /* ---------------- 网页试用：0.4.0 界面 ---------------- */
+  /* ---------------- 网页试用：0.5.0 界面 ---------------- */
   var DEMO_PLUGINS = [
     { id: "usage", icon: "◔", zh: "Token 用量", en: "Token Usage" },
     { id: "creator", icon: "◆", zh: "插件创作", en: "Plugin Creator" },
@@ -1393,7 +1449,7 @@
     if (copySha) {
       copySha.addEventListener("click", async function () {
         var shaEl = document.getElementById("shaText");
-        var value = (shaEl && shaEl.title) || "A276636DA35B81A7081F28DEA50220930BE5B72DA7B932F4E8CFAAF92D7E00D0";
+        var value = (shaEl && shaEl.title) || "B77043C14933E9C98618E9CD2A07805336A9BF923B96609BB4E0D7BA9EDF120D";
         try {
           await navigator.clipboard.writeText(value);
         } catch (e) {

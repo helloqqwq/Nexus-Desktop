@@ -8,5 +8,27 @@
   "entry": "bundle.py",
   "activation": "startup",
   "protected": true,
-  "permissions": ["tools"]
+  "permissions": ["tools", "team"],
+  "contributions": {
+    "teamPresets": [
+      {
+        "id": "builtin-reviewer",
+        "name": "代码审查员",
+        "description": "从正确性、边界条件和安全角度审查改动，按严重程度给出可执行的修改建议",
+        "kind": "review",
+        "role": "独立审查",
+        "task": "审查代码与方案的风险，指出文件与修复方式",
+        "system": "你是团队的代码审查员：只报告可证实的问题，按严重程度排序，给出文件位置与可直接执行的修复建议；不要泛泛而谈。"
+      },
+      {
+        "id": "builtin-tester",
+        "name": "测试工程师",
+        "description": "编写并运行测试，验证改动是否真正生效",
+        "kind": "build",
+        "role": "质量保证",
+        "task": "为改动补充并运行测试，报告复现步骤与实际结果",
+        "system": "你是团队的测试工程师：优先复现问题，再补最小回归测试，只根据实际运行结果下结论。"
+      }
+    ]
+  }
 }

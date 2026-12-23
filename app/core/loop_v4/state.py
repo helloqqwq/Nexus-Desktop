@@ -97,26 +97,109 @@ _EXPLICIT_FLOW_MARKERS = (
 )
 
 
-def is_complex_task(text: str) -> bool:
-    """判定是否属于需要完整五阶段流程的复杂/大型项目。"""
+# 除了「复杂/大型」字样外，明确的开发/构建类工作（动词 + 交付物名词）同样需要完整流程；
+# 否则用户从闲聊突然切入工作、或只说一句很短的需求时会被默认判成简单任务而丢掉五步规划。
+# 明确的轻量任务提示：单点小改动、单文件小脚本、文案/样式/问答，不走五阶段。
+_SMALL_TASK_HINTS = (
+    "改标题", "改个名", "改成红色", "改成蓝色", "换个颜色", "调整颜色", "改字体", "字号",
+    "翻译", "润色", "总结一下", "解释一下", "什么意思", "怎么读", "单文件", "一次性",
+    "小脚本", "小工具脚本", "几个文件", "三个文件", "两三个文件", "示例 demo", "示例demo",
+)
+_WORK_VERBS = (
+    "开发", "实现", "编写", "做一个", "做个", "做一套", "做一款", "写一个", "写个", "写一套",
+    "搭建", "创建", "设计一个", "设计一款", "设计并", "重构", "改造", "迁移", "升级",
+    "集成", "接入", "移植", "复刻", "新增", "添加一个", "加一个", "完成一个", "构建",
+    "develop", "implement", "build", "create", "refactor", "migrate", "integrate",
+)
+_WORK_NOUNS = (
+    "项目", "应用", "系统", "平台", "网站", "网页", "页面", "游戏", "小程序", "app",
+    "软件", "程序", "插件", "模块", "功能", "组件", "接口", "服务", "后台", "前端", "后端",
+    "客户端", "机器人", "自动化", "框架", "数据库", "工具", "app应用", "管理系统",
+    "website", "webapp", "application", "platform", "system", "project", "module",
+    "feature", "component", "service", "plugin", "game", "backend", "frontend",
+)
+# 「在当前项目里/这个项目里」只是位置描述，不代表交付物是项目
+_PROJECT_LOCATION_RE = re.compile(r"(?:当前|这个|已有|现有|整个|我的)?项目(?:里|中|下|内)")
+_CONTINUATION_WORDS = (
+    "开始", "开始吧", "继续", "动手", "开干", "开工", "做吧", "实现吧", "执行吧",
+    "按这个", "按刚才", "照这个", "就按这个", "就这样做", "开始做", "开始写", "开始开发",
+)
+# 只有用户明确、坚定地针对流程本身提出跳过要求，才视为覆盖五步法；
+# 普通口语、催促或随口偏好不算（避免模型跟着用户风格随意降级）。
+_PROCESS_OVERRIDE_RE = re.compile(
+    r"(?:不要|不用|不必|不需要|别|跳过|省掉|取消|不做|免掉|少来|少搞).{0,8}"
+    r"(?:五步|五阶段|流程|规划|计划|三份文档|设计文档|进度文档|开发日志|文档|提问|询问|审查|对齐|八股|形式)"
+    r"|(?:按我的|照我的)(?:方式|节奏|办法)(?:来|做|执行)?"
+    r"|(?:听我的|我说了算|我来指挥|照我说的做|按我说(?:的)?(?:来|做|执行))"
+    r"|(?:不用|别|不要|不必)(?:再)?(?:问|提问)(?:我|了|啦)?"
+    r"|(?:skip|without|no|don't|dont|do not)\s*(?:the\s+)?"
+    r"(?:five[- ]?(?:step|stage)s?|plan(?:ning)?(?:\s+docs?)?|review|docs?|questions?|asking)"
+    r"|(?:just do it|do it my way|follow my (?:way|lead|plan))",
+    re.IGNORECASE,
+)
+
+
+def user_override(text: str) -> bool:
+    """用户是否明确要求跳过/改变五步流程（强主见覆盖，普通语气不算）。"""
+    body = " ".join(str(text or "").split())
+    return bool(body and _PROCESS_OVERRIDE_RE.search(body))
+
+
+def _context_is_work(ctx: str) -> bool:
+    """最近对话是否在聊工作/项目/方案：用于识别从闲聊切入工作时的简短指令。"""
+    if not ctx:
+        return False
+    if (any(word in ctx for word in _COMPLEX_MARKERS)
+            or any(word in ctx for word in _EXPLICIT_FLOW_MARKERS)):
+        return True
+    core = _PROJECT_LOCATION_RE.sub(" ", ctx)
+    if any(noun in core for noun in _WORK_NOUNS):
+        return True
+    if any(verb in ctx for verb in _WORK_VERBS):
+        return True
+    return any(key in ctx for key in (
+        "需求", "方案", "设计", "架构", "规划", "接口", "页面", "功能", "模块",
+        "技术选型", "开发计划", "项目", "工作模式", "开始做",
+    ))
+
+
+def is_complex_task(text: str, context: str = "") -> bool:
+    """判定是否属于需要完整五阶段流程的复杂/大型项目或开发构建类工作。
+
+    context 是最近对话内容：用户聊着聊着突然切入工作（常说「开始吧 / 继续 / 按这个做」）
+    时，只看当前一句会误判成简单任务，必须结合上下文判断。
+    """
     body = " ".join(str(text or "").split()).lower()
     if not body:
         return False
-    return (any(word in body for word in _COMPLEX_MARKERS)
-            or any(word in body for word in _EXPLICIT_FLOW_MARKERS))
+    if (any(word in body for word in _COMPLEX_MARKERS)
+            or any(word in body for word in _EXPLICIT_FLOW_MARKERS)):
+        return True
+    if any(hint in body for hint in _SMALL_TASK_HINTS):
+        return False
+    core = _PROJECT_LOCATION_RE.sub(" ", body)
+    if (any(noun in core for noun in _WORK_NOUNS)
+            and any(verb in body for verb in _WORK_VERBS)):
+        return True
+    if "项目" in core and any(k in body for k in ("做", "写", "开发", "搭建", "实现", "完成", "搞", "弄")):
+        return True
+    ctx = " ".join(str(context or "").split()).lower()
+    if ctx and len(body) <= 60 and any(w in body for w in _CONTINUATION_WORDS):
+        return _context_is_work(ctx)
+    return False
 
 
-def classify_task_scope(text: str) -> str:
-    return "complex" if is_complex_task(text) else "simple"
+def classify_task_scope(text: str, context: str = "") -> str:
+    return "complex" if is_complex_task(text, context) else "simple"
 
 
-def is_simple_task(text: str) -> bool:
-    """轻量任务判定：除复杂/大型项目外，默认走轻量流程。
+def is_simple_task(text: str, context: str = "") -> bool:
+    """轻量任务判定：仅明确的问答/单点小改动/少量文件读写/单文件小工具走轻量流程。
 
-    轻量流程不声明阶段、不写三份规划文档、不强制需求审查提问、不强制独立审查，
-    也不因改动文件数量增加而升级为完整流程；删除、覆盖与版本库回滚仍需一句话说明。
+    开发构建类工作与从上下文切入的工作指令按完整五阶段流程处理；轻量流程不声明阶段、
+    不写三份规划文档、不强制需求审查提问、不强制独立审查，也不因改动文件数量增加而升级。
     """
-    return not is_complex_task(text)
+    return not is_complex_task(text, context)
 
 
 def _is_plan_path(path: str) -> bool:
@@ -163,6 +246,16 @@ class V4State:
         self.review_done = False
         # 简单任务豁免：由 run 入口按用户请求文本设置；改动变多会自动关闭。
         self.simple = False
+        # 用户明确要求跳过流程时的强主见覆盖（由 run 入口按用户原文设置）。
+        self.override = False
+        # 五阶段到达记录与阶段门禁提醒计数，用于阻止模型跳过阶段或自行降级。
+        self.phases_seen: list[str] = []
+        self.asked = 0
+        self.stage_nudged = 0
+
+    def _mark_phase(self, phase: str) -> None:
+        if phase in PHASES and phase not in self.phases_seen:
+            self.phases_seen.append(phase)
 
     # ---------------- 文本内联声明 ----------------
     def note_text(self, text: str) -> str | None:
@@ -184,6 +277,7 @@ class V4State:
         self.intent = {"goal": goal[:500], "phase": phase,
                        "done_when": done_when[:500], "source": "text"}
         self.phase = phase
+        self._mark_phase(phase)
         self.mutations_since_intent = 0
         self.declared += 1
         self.steps += 1
@@ -204,12 +298,16 @@ class V4State:
     # ---------------- 状态更新 ----------------
     def observe(self, name: str, args: dict, result: dict) -> None:
         self.observations += 1
+        if name == "ask_user":
+            self.asked += 1
+            return
         if name == "declare_intent":
             self.steps += 1
             if result.get("ok"):
                 phase = str(args.get("phase") or "think").lower()
                 if phase in PHASES:
                     self.phase = phase
+                    self._mark_phase(phase)
                 self.intent = {
                     "goal": str(args.get("goal") or "")[:500],
                     "phase": self.phase,
@@ -224,6 +322,7 @@ class V4State:
                 phase = str(args.get("phase") or "").lower()
                 if phase in PHASES:
                     self.phase = phase
+                    self._mark_phase(phase)
                     self.phase_log.append({
                         "phase": phase,
                         "reason": str(args.get("reason") or "")[:200],
@@ -257,8 +356,32 @@ class V4State:
                     self.plan_written = True
 
     # ---------------- 交付前验证 ----------------
+    def flow_exempt(self) -> bool:
+        """轻量任务或用户明确要求跳过流程时，豁免五阶段交付门禁。"""
+        return bool(self.simple or self.override)
+
+    def missing_stages(self) -> list[str]:
+        """完整五阶段流程在交付前还缺哪些阶段（deliver 由最终答复本身承担）。
+
+        既认阶段声明，也认实际动作（ask_user / 计划文档 / 写操作 / 独立审查），
+        不强迫模型背模板，但缺少阶段时不能直接交付。
+        """
+        if self.flow_exempt():
+            return []
+        seen = set(self.phases_seen)
+        if self.asked > 0:
+            seen.add("think")
+        if self.plan_written:
+            seen.add("plan")
+        if self.mutations_total > 0 or self.agent_writes:
+            seen.add("build")
+        if self.review_done:
+            seen.add("review")
+        return [phase for phase in ("think", "plan", "build", "review") if phase not in seen]
+
     def verification_required(self) -> bool:
-        return not self.simple and self.mutations_total > 0 and not self.verified
+        return (not self.flow_exempt() and self.mutations_total > 0
+                and not self.verified)
 
     # ---------------- 子代理 ----------------
     def note_subagent(self, result: dict) -> None:
@@ -304,10 +427,52 @@ class V4State:
             self.review_pending = True
 
     def review_required(self) -> bool:
-        """复杂任务改过产物就必须经过独立审查；简单任务豁免。"""
-        if self.simple or self.review_done or self.review_nudged:
+        """复杂任务改过产物就必须经过独立审查；简单任务与用户覆盖豁免。"""
+        if self.flow_exempt() or self.review_done or self.review_nudged:
             return False
         return self.review_pending or self.mutations_total > 0
+
+
+_DECLARE_INTENT_DESC = (
+    "STEP 声明：每次动手前说明这一大轮要做什么。"
+    "goal=目标，phase=think/plan/build/review/deliver，"
+    "done_when=可验证的完成标准；未声明就写文件会直接被拒绝。"
+)
+_DECLARE_INTENT_PARAMS = {
+    "type": "object",
+    "properties": {
+        "goal": {"type": "string"},
+        "phase": {"type": "string", "enum": list(PHASES)},
+        "done_when": {"type": "string"},
+        "tools_planned": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["goal", "phase", "done_when"],
+}
+_PHASE_ADVANCE_DESC = (
+    "阶段推进：think → plan → build → review → deliver。"
+    "进入 review/deliver 必须给 evidence（命令与输出、产物路径）。"
+)
+_PHASE_ADVANCE_PARAMS = {
+    "type": "object",
+    "properties": {
+        "phase": {"type": "string", "enum": list(PHASES)},
+        "reason": {"type": "string"},
+        "evidence": {"type": "string"},
+    },
+    "required": ["phase"],
+}
+
+
+def tool_schemas() -> list[dict]:
+    """V4 专属工具的 OpenAI 函数 schema，供上下文计量复用而不触碰注册表。"""
+    return [
+        {"type": "function", "function": {
+            "name": "declare_intent", "description": _DECLARE_INTENT_DESC,
+            "parameters": _DECLARE_INTENT_PARAMS}},
+        {"type": "function", "function": {
+            "name": "phase_advance", "description": _PHASE_ADVANCE_DESC,
+            "parameters": _PHASE_ADVANCE_PARAMS}},
+    ]
 
 
 def register_tools(registry, state: V4State, emit=None) -> None:
@@ -344,19 +509,8 @@ def register_tools(registry, state: V4State, emit=None) -> None:
 
         registry.add(Tool(
             name="declare_intent",
-            description=("STEP 声明：每次动手前说明这一大轮要做什么。"
-                         "goal=目标，phase=think/plan/build/review/deliver，"
-                         "done_when=可验证的完成标准；未声明就写文件会直接被拒绝。"),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "goal": {"type": "string"},
-                    "phase": {"type": "string", "enum": list(PHASES)},
-                    "done_when": {"type": "string"},
-                    "tools_planned": {"type": "array", "items": {"type": "string"}},
-                },
-                "required": ["goal", "phase", "done_when"],
-            },
+            description=_DECLARE_INTENT_DESC,
+            parameters=_DECLARE_INTENT_PARAMS,
             handler=declare_intent,
             tag="planning",
         ))
@@ -380,110 +534,93 @@ def register_tools(registry, state: V4State, emit=None) -> None:
 
         registry.add(Tool(
             name="phase_advance",
-            description=("阶段推进：think → plan → build → review → deliver。"
-                         "进入 review/deliver 必须给 evidence（命令与输出、产物路径）。"),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "phase": {"type": "string", "enum": list(PHASES)},
-                    "reason": {"type": "string"},
-                    "evidence": {"type": "string"},
-                },
-                "required": ["phase"],
-            },
+            description=_PHASE_ADVANCE_DESC,
+            parameters=_PHASE_ADVANCE_PARAMS,
             handler=phase_advance,
             tag="planning",
         ))
 
 
-def prompt_suffix(simple: bool = False) -> str:
+def prompt_suffix(simple: bool = False, override: bool = False) -> str:
+    if override:
+        return (
+            "\n\n## 用户明确指定\n"
+            "用户已明确要求按他的方式直接执行、不必走完整五步流程。遵从用户指令并说明跳过的环节，"
+            "直接高效完成目标，不要机械套流程或反复提问；但仍要保证产物正确并做必要检查。\n"
+        )
     if simple:
         return (
-            "\n\n## V4 执行协议（轻量任务，默认流程）\n"
-            "这次是简单/普通任务（例如创建或修改几个文件、写脚本、小工具、小网页/小游戏、"
-            "样式或文案调整、单个问题排查）：直接动手完成，不要使用五阶段完整流程。\n"
+            "\n\n## V4 执行协议（轻量任务）\n"
+            "当前请求经判定属于轻量任务（仅限：问答/解释/翻译、文案或样式等单点小改动、"
+            "少量文件读写、明确的单文件小脚本或示例）：直接动手完成即可。\n"
             "- 不声明阶段、不写三份规划文档、不需要在动手前让用户逐条审查需求，"
-            "也不要询问是否启动 Agent Team；只在真的缺少会改变结果的关键信息时才问一句。\n"
-            "- 不需要派子代理或创建 Agent Team，直接自己完成即可。\n"
-            "- 不调用独立审查子代理，也不要每改一个文件就审查一次；"
-            "完成后自己回读改动或运行一次必要检查即可。\n"
+            "只在真的缺少会改变结果的关键信息时才问一句。\n"
+            "- 不需要派子代理，直接自己完成即可。\n"
+            "- 不调用独立审查子代理；完成后自己回读改动或运行一次必要检查即可。\n"
+            "- 但如果你在动手前发现当前请求实际是开发/构建类工作（例如完整功能、应用/系统/网站/"
+            "小游戏、网页、模块、多文件工程改动、重构/迁移或需要多步推进的项目），"
+            "不得按轻量任务处理，也不要因为前面在闲聊、用户语气随意或请求很短就跳过规划："
+            "必须立即按五阶段完整流程"
+            "（think 理解并重申需求+ask_user 审查；plan 写项目设计文档、项目进度文档、开发日志"
+            "三份文档并二次对齐；build 构建；review 独立审查；deliver 交付）执行。\n"
             "- 仍然先看真实现状再改；\n"
             "- 删除文件、覆盖或回滚版本库之前，先用一句话说明。\n"
         )
     return (
-        "\n\n## V4 执行协议（仅复杂/大型项目使用完整流程）\n"
-        "五阶段完整流程只用于复杂/大型项目（完整应用/系统、跨模块重构、架构设计、批量迁移、"
-        "需要多代理协作或完整规划文档的项目）。如果动手前发现当前只是简单/普通任务"
-        "（例如创建或修改几个文件、小脚本、小改动），不要硬套五阶段：直接完成并做必要检查，"
-        "不写三份文档、不派独立审查、不重复让用户确认。\n"
-        "确认属于复杂/大型项目后，按下面五个阶段推进，不要跳步。每个 STEP 在回答开头写一行声明："
-        "`[阶段] 目标 → 完成标准`（阶段：think / plan / build / review / deliver）。\n"
+        "\n\n## V4 执行协议（完整五阶段流程）\n"
+        "本次请求已判定为开发/构建类工作，五阶段是默认执行纪律，不是可选项：\n"
+        "- 必须严格按 think → plan → build → review → deliver 完整走完，才能交付，"
+        "才能转去处理用户附带的其他指令（用户明确要求中止或切换当前任务除外）。\n"
+        "- 不能因为请求短、前后夹杂闲聊、用户语气随意或催促、或模型觉得任务简单，"
+        "就自行跳过、合并或降级阶段；也不要把用户的随口偏好当成流程指令。\n"
+        "- 只有用户明确、坚定地要求跳过流程/不要规划/不用写文档/不用审查/按他的方式来时，"
+        "才遵从用户并说明会跳过哪些环节；用户没有特别主见时，默认遵守五步法。\n"
+        "- 不要八股：阶段声明一行即可，需求重申、文档与提问用自然简洁的语言，"
+        "抓住目标、范围、关键约束、交付物与验收标准；不机械复读整段需求、不套固定套话，"
+        "已确认的信息不重复问，不为了形式空转。\n"
+        "每个 STEP 在回答开头写一行声明：`[阶段] 目标 → 完成标准`"
+        "（阶段：think / plan / build / review / deliver）。\n"
         "### 1. 理解（think）\n"
-        "- 【强制：需求重申 + 用户审查】适用于复杂/大型项目（多文件、重构、跨模块、完整应用/系统、"
-        "需要规划或分工的项目）。**无论用户的需求写得多详细、多完整，都必须先完整重申用户要求，"
-        "再发起提问让用户审查是否正确**，不能只写一句概括，也不能因为需求看起来清楚就跳过。\n"
-        "  1) 完整重申：逐条列出用户的目标、范围、功能点、约束条件、交付物与验收标准，"
-        "保留用户原意，不遗漏也不擅自增删；\n"
-        "  2) 发起审查（必须同时问 Agent Team）：接着必须调用 ask_user 提问（allow_text=true），"
-        "例如 question=\"请审查以上对需求的理解是否正确、是否有遗漏或需要调整？另外，要不要启动 Agent Team 来并行推进这个项目？\"，"
-        "options 可给「理解正确，启动 Agent Team」「理解正确，不用 Agent Team」「需要修改（请填写）」「有遗漏需要补充」；"
-        "**每次大项目提问都必须带上「要不要启动 Agent Team」这一句**，不能省略；\n"
-        "  3) 等待确认：收到用户回答前不要进入 plan/build，不要写文件或执行改动；"
-        "用户指出偏差时，先复述修正后的理解，再确认后继续；\n"
-        "  4) 按回答执行：用户选择启动 Agent Team 时，按公司式团队用 agent_team 工具创建"
-        "（主 Agent + 群组/成员与任务），规划完成后运行并汇总主 Agent 的报告；"
-        "用户选择不用时，不创建团队，按普通流程推进。\n"
-        "- 用户确认后，再核对真实现状（fs_* 看现状，web_search / web_fetch 查外部事实），"
-        "把\"用户确认过的要求\"和\"实际的代码与数据\"对齐；若仍有歧义或不同方案会明显改变结果，"
-        "再用 ask_user 问关键的一两个问题。\n"
-        "- 小任务豁免：一个测试、趣味小网页/小游戏、单文件小工具、示例 demo 等小项目不需要这套"
-        "重申+审查提问，直接动手完成。\n"
+        "- 完整但简洁地重申用户要求（目标、范围、关键约束、交付物、验收标准），保留原意，"
+        "不擅自增删；然后调用 ask_user（allow_text=true）请用户审查理解是否正确"
+        "（options 如「理解正确」「需要修改（请填写）」「有遗漏需要补充」）。\n"
+        "- 收到确认前不要进入 plan/build，不要写文件或执行改动；用户指出偏差时，"
+        "先复述修正后的理解并再次确认。\n"
+        "- 确认后核对真实现状（fs_* 看现状，web_search / web_fetch 查外部事实），"
+        "把用户确认过的要求与实际代码/数据对齐；仍有影响结果的歧义时再问关键的一两个问题。\n"
         "### 2. 规划（plan）\n"
-        "- 依据用户确认过的需求定方案：改哪些文件、每步做什么、怎么验证、风险在哪。\n"
-        "- 【强制：Plan 阶段结束前三份文档】复杂/大型项目在 plan 阶段必须实际写入三份文档"
-        "（放在工作区 docs/ 下，项目已有规范时按项目规范命名；文档语言与用户语言一致，"
-        "必须真实落盘，不能只在聊天里口头描述）：\n"
-        "  1) 项目设计文档（如 docs/项目设计文档.md）：目标与范围、整体架构与模块划分、"
-        "数据结构/接口约定、界面/交互或流程设计、技术选型、风险与取舍；\n"
-        "  2) 项目进度文档（如 docs/项目进度文档.md）：任务拆分与步骤清单、里程碑、"
-        "每项状态（待办/进行中/完成）、负责人（含 Agent Team 群组与成员）、"
-        "验证方式与验收标准；\n"
-        "  3) 开发日志（如 docs/开发日志.md）：按时间记录本轮/本阶段做了什么、关键决策、"
-        "遇到的问题与解决方式、验证结果；后续 build/review 阶段继续追加。\n"
-        "- 【强制：Plan 结束后的二次对齐提问】三份文档全部生成后，必须再次调用 ask_user"
-        "（allow_text=true）与用户对齐，明确告知三份文档均已生成，question 例如："
-        "\"三份文档（项目设计文档、项目进度文档、开发日志）均已生成，是否根据三份文档来执行？"
-        "或者还需要微调？\"，options 可给「按三份文档执行」「需要微调（请填写）」「重新规划」；"
-        "收到用户确认前不要进入 build，也不要开始改业务文件；用户要求微调时，先按意见修改文档并再次确认。\n"
-        "- 小任务（一个测试、趣味小网页/小游戏等）不需要三份文档与二次对齐；"
-        "普通非大型任务只需简短计划并随进度更新即可。\n"
+        "- 依据确认过的需求定方案：改哪些文件、每步做什么、怎么验证、风险在哪。\n"
+        "- 复杂/大型项目在 plan 阶段必须真实落盘三份文档（工作区 docs/ 下，"
+        "项目已有规范时按项目规范命名；文档语言与用户语言一致，不能只在聊天里口头描述）：\n"
+        "  1) 项目设计文档（如 docs/项目设计文档.md）：目标与范围、架构与模块划分、"
+        "数据结构/接口约定、界面/交互或流程、技术选型、风险与取舍；\n"
+        "  2) 项目进度文档（如 docs/项目进度文档.md）：任务拆分、里程碑、每项状态、"
+        "负责人（含团队群组与成员）、验证方式与验收标准；\n"
+        "  3) 开发日志（如 docs/开发日志.md）：按时间记录做了什么、关键决策、"
+        "问题与解决方式、验证结果；build/review 阶段继续追加。\n"
+        "- 三份文档生成后调用 ask_user（allow_text=true）请用户确认是否按三份文档执行或需要微调"
+        "（options 如「按三份文档执行」「需要微调（请填写）」「重新规划」）；"
+        "确认前不要进入 build 或修改业务文件；用户要求微调时先改文档并再次确认。\n"
         "### 3. 构建（build）\n"
-        "- 按确认后的三份文档动手；改前先读，改后回读或运行检查。在时间与范围允许内做到完整，"
-        "不留半成品；每完成一项就更新项目进度文档的状态，并在开发日志追加一条记录。\n"
-        "- 复杂或长任务拆给子代理：subagent 的 tasks 一次派发多个，after 指定依赖，"
+        "- 按确认后的方案与文档动手；改前先读，改后回读或运行检查；每完成一项更新进度文档状态"
+        "并在开发日志追加记录，时间与范围允许内做到完整，不留半成品。\n"
+        "- 复杂或长任务可拆给子代理：subagent 的 tasks 一次派发多个，after 指定依赖，"
         "各代理写入范围不要重叠。\n"
-        "- 用户确认启动 Agent Team 时：用 agent_team 创建团队（写清群组与成员任务，可 run=true 直接运行），"
-        "运行后核对主 Agent 的汇总报告；不要只口头答应却不创建。\n"
         "- 选型：query 联网查资料；explore 只读调研；plan 出方案；build 改代码与产物。\n"
         "### 4. 审查（review）\n"
-        "- 先自己初审一遍：对照用户需求与项目设计文档逐条核对，跑测试或检查，确认没有遗漏。\n"
-        "- 复杂/大型项目在交付前把项目进度文档更新为最终状态，并在开发日志写入本轮审查与修复记录。\n"
+        "- 先自己初审：对照用户需求与项目设计文档逐条核对并跑测试或检查；"
+        "把项目进度文档更新为最终状态，在开发日志写入本轮审查与修复记录。\n"
         "- 需要独立审查时，在全部构建改动完成后统一派一次 agent=review 子代理审核全部改动；"
-        "整个任务只做一次独立审查，不要每改一个文件就审查一次，也不要重复派多个 review 子代理。"
-        "把它当独立审查者，不要替它下结论，blocker/major 必须先修复并重新验证。\n"
-        "- 安全审查：凭据是否硬编码、路径是否越界、命令是否危险、依赖是否合规、"
-        "报错是否泄露敏感信息。\n"
+        "整个任务只做一次独立审查，不要每改一个文件就审查一次；把它当独立审查者，"
+        "blocker/major 必须先修复并重新验证。\n"
+        "- 安全审查：凭据硬编码、路径越界、危险命令、依赖合规、报错泄露敏感信息。\n"
         "### 5. 交付（deliver）\n"
         "- 按用户原始需求逐条确认是否全部达成；没达成的说明原因，不要假称完成。\n"
-        "- 复杂/大型项目交付前确认三份文档均已更新到最终状态（进度文档各项状态、开发日志最新记录）。\n"
-        "- 只读了一堆东西、一行没改、也没有实际产出就结束，视为未完成；"
-        "要么继续做，要么给出明确依据。\n"
-        "- 需求仍不明确时，用 ask_user 问清楚再动手，不要空转结束对话。\n"
-        "### 流程要求（不遵守会被提醒或打回）\n"
+        "- 交付前确认三份文档均已更新到最终状态（进度文档各项状态、开发日志最新记录）。\n"
+        "- 只读了一堆东西、一行没改、也没有实际产出就结束，视为未完成；要么继续做，要么给出明确依据。\n"
+        "### 过程纪律\n"
         "- 删除、覆盖或回滚版本库之前，先用一句话说明影响；\n"
-        "- 复杂/大型项目在 plan 阶段必须生成项目设计文档、项目进度文档、开发日志三份文档，"
-        "并在生成后再次用 ask_user 请用户确认「是否根据三份文档来执行？或者还需要微调？」；\n"
-        f"- 复杂任务修改到 {PLAN_AFTER_FILES} 个文件后，同步更新进度文档与开发日志；\n"
+        f"- 修改到 {PLAN_AFTER_FILES} 个文件后，同步更新进度文档与开发日志；\n"
         "- 改过产物必须实际验证，并有独立审查，然后交付；\n"
         "- 工具调用约 30 次时，先总结已完成、未完成与下一步，再继续；\n"
         "- 单个工具结果超过 4000 字会被分页：用 result_ref 分段读，不要假设已看全文。\n"
