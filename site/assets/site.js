@@ -89,7 +89,7 @@
       "Skills are prompts and procedures for reusing a way of working. Plugins register tools, slash commands, standalone panels, or main-window UI for adding real capabilities. They work well together.",
     "从 GitHub 下载安装包": "Download from GitHub",
     "查看源代码": "View source",
-    "版权所有 · MIT 开源": "All rights reserved · MIT licensed",
+    "版权所有 · MITNC-1.0 许可": "All rights reserved · MITNC-1.0 licensed",
     "当前版本": "Current version",
     "发布日期": "Released",
     "发布渠道": "Channels",
@@ -1449,7 +1449,7 @@
     if (copySha) {
       copySha.addEventListener("click", async function () {
         var shaEl = document.getElementById("shaText");
-        var value = (shaEl && shaEl.title) || "B77043C14933E9C98618E9CD2A07805336A9BF923B96609BB4E0D7BA9EDF120D";
+        var value = (shaEl && shaEl.title) || "A7EA972B0BA79027403C0EC1003CB2EA26A0A4B486FE0E6F2DA0434F7D36F048";
         try {
           await navigator.clipboard.writeText(value);
         } catch (e) {

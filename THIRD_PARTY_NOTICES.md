@@ -1,6 +1,6 @@
 # 第三方组件声明 / Third-Party Notices
 
-Nexus 的源代码以 MIT 许可证发布（见 [LICENSE](LICENSE)）。官方安装包内含以下第三方组件，它们各自遵循自己的许可证。各项目的完整许可证文本可在其官方仓库或安装包内找到。
+Nexus 的源代码以 MITNC-1.0（MIT + NO CLAUDE）许可证发布（见 [LICENSE](LICENSE)）；该许可仅适用于 Nexus 自身源代码。官方安装包内含以下第三方组件，它们各自遵循自己的许可证。各项目的完整许可证文本可在其官方仓库或安装包内找到。
 
 ## Python 运行时依赖
 
@@ -40,7 +40,7 @@ Nexus 的源代码以 MIT 许可证发布（见 [LICENSE](LICENSE)）。官方�
 
 ## 商标与厂商图标
 
-`app/web/assets/providers/` 与 `site/assets/providers/` 中的各模型厂商图标，其版权与商标归对应公司所有。Nexus 仅在界面中用它标识用户所配置的模型服务，不表示任何隶属、合作或背书关系。这些图标不在 MIT 许可证覆盖范围内。
+`app/web/assets/providers/` 与 `site/assets/providers/` 中的各模型厂商图标，其版权与商标归对应公司所有。Nexus 仅在界面中用它标识用户所配置的模型服务，不表示任何隶属、合作或背书关系。这些图标不在 MITNC-1.0 许可证覆盖范围内。
 
 ## 按需下载的视频运行时
 

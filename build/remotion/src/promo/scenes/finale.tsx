@@ -92,7 +92,7 @@ export const FinaleScene: React.FC = () => {
 
       {/* footer */}
       <div style={{ position: "absolute", left: 0, right: 0, top: 878, textAlign: "center", fontFamily: FONT_MONO, fontSize: 20, letterSpacing: "0.16em", color: "rgba(42,62,100,0.62)", opacity: ramp(f, 48, 66, easeOutExpo), lineHeight: 1.9 }}>
-        <div>WINDOWS 10 / 11 · MIT 开源 · 本地优先</div>
+        <div>WINDOWS 10 / 11 · MITNC-1.0 许可 · 本地优先</div>
         <div style={{ color: "#1d4ed8", letterSpacing: "0.08em" }}>github.com/helloqqwq/Nexus-Desktop</div>
       </div>
 

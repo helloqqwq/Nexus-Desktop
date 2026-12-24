@@ -297,7 +297,7 @@ def render_readme(ver: str) -> None:
 
 
 def copy_docs() -> None:
-    """把发行必需的说明与许可证文件放进产物根目录（MIT 要求随附版权声明）。"""
+    """把发行必需的说明与许可证文件放进产物根目录（MITNC-1.0 要求随附版权与许可声明）。"""
     for name in ("README.md", "README.html", "LICENSE", "THIRD_PARTY_NOTICES.md"):
         src = ROOT / name
         if src.is_file():

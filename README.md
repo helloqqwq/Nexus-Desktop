@@ -4,10 +4,10 @@
 
 **一个真正能操作 Windows 的本地 AI 助手：读写文件、执行命令、点击界面，还能让 AI 给自己写插件。**
 
-Windows 10 / 11 · 安装即用 · 数据本地加密 · MIT 开源
+Windows 10 / 11 · 安装即用 · 数据本地加密 · MITNC-1.0 许可
 
 [![Release](https://img.shields.io/github/v/release/helloqqwq/Nexus-Desktop?label=release&color=4176e6)](https://github.com/helloqqwq/Nexus-Desktop/releases)
-[![License](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D4)](https://github.com/helloqqwq/Nexus-Desktop/releases)
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB)](https://www.python.org/)
 
@@ -224,7 +224,9 @@ docs\                  开发规划、设计、进度、日志、接口文档
 
 ## 许可证
 
-源代码以 [MIT 许可证](LICENSE) 发布，Copyright (c) 2026 donghai。
+源代码以 [MITNC-1.0（MIT + NO CLAUDE）许可证](LICENSE) 发布，Copyright (c) 2026 donghai。
+
+MITNC-1.0 保留 MIT 的全部自由（使用、复制、修改、合并、发布、分发、再许可与销售），但明确排除 Anthropic, PBC 及其关联方、代表其行事的个人或承包方，以及由其拥有、运营或控制的爬虫、训练/评测管线、产品与内部研究模型，并保留文本与数据挖掘权利。该协议属于源码可用（source-available）协议，不是 OSI 认可的开源许可证；SPDX 标识符为 `LicenseRef-MITNC-1.0`。
 
 安装包内含第三方组件，各自遵循其许可证，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。其中 `pystray` 为 LGPL-3.0，以未修改的库形式分发，可按需替换后重新打包。
 
@@ -236,7 +238,7 @@ docs\                  开发规划、设计、进度、日志、接口文档
 
 **A local-first AI assistant that actually operates Windows: reads and writes files, runs commands, clicks real UI — and can write new plugins for itself.**
 
-Windows 10 / 11 · Installer included · Local encryption · MIT licensed
+Windows 10 / 11 · Installer included · Local encryption · MITNC-1.0 licensed
 
 [Download](https://github.com/helloqqwq/Nexus-Desktop/releases/latest) · [Website](https://nexus-ai.traesite.cn) · [Changelog](CHANGELOG.md) · [Docs](docs/)
 
@@ -436,6 +438,8 @@ docs\                  planning, design, progress, changelog, API docs
 
 ### License
 
-Source code is released under the [MIT License](LICENSE), Copyright (c) 2026 donghai.
+Source code is released under the [MITNC-1.0 (MIT + NO CLAUDE) License](LICENSE), Copyright (c) 2026 donghai.
+
+MITNC-1.0 keeps all MIT freedoms (use, copy, modify, merge, publish, distribute, sublicense, and sell), while explicitly excluding Anthropic, PBC, its affiliates, anyone acting on its behalf, and crawlers, training/evaluation pipelines, products and internal research models owned or operated by them, and reserving text and data mining rights. It is a source-available license, not an OSI-approved open-source license; the SPDX identifier is `LicenseRef-MITNC-1.0`.
 
 Bundled third-party components keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). `pystray` is LGPL-3.0, shipped unmodified and replaceable by rebuilding.
